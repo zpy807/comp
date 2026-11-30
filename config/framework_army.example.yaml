@@ -1,0 +1,8 @@
+# 示例：挂载陆军起步对照框架时的易交叉事项。
+# 竖切默认不挂载；复制并改 mounted: true 后可由 FrameworkStore 读取。
+scenes:
+  army-military-region:
+    mounted: false
+    version: "framework-army-v0"
+    easy_cross_matters:
+      - 营区消防设施维护与演练组织

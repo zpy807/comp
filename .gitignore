@@ -6,3 +6,27 @@ Thumbs.db
 *.swo
 .vscode/
 .idea/
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+dist/
+build/
+
+# App data
+data/
+*.db
+
+# Node
+apps/web/node_modules/
+apps/weknora-web/node_modules/
+apps/weknora-web/dist/
+apps/web/dist/
+
+# Env
+.env
+.env.local

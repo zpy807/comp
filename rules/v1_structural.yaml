@@ -1,0 +1,16 @@
+version: v1
+description: 结构硬规则包（不依赖对照框架）
+vague_patterns:
+  - 有关
+  - 相关
+  - 配合做好
+  - 做好有关
+  - 加强协作
+upstream_markers:
+  - 申报
+  - 呈报
+downstream_markers:
+  - 审批
+  - 批复
+  - 把关
+  - 审核

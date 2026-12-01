@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 
 from common.models import DutyItem
+from duty_engine.provenance import evidence_from_item
 from duty_engine.rules import LEAD_ROLES, SUPPORT_ROLES
 from duty_engine.types import StrategyHit
 
@@ -22,6 +23,7 @@ class DutyGraphEngine:
         hits: list[StrategyHit] = []
         hits.extend(self._multi_lead(by_matter))
         hits.extend(self._support_without_lead(by_matter))
+        hits.extend(self._vacuum(by_matter))
         hits.extend(self._orphan_role(items))
         hits.extend(self._handoff_break(items))
         return hits
@@ -67,11 +69,39 @@ class DutyGraphEngine:
                         evidence=[self._edge(i) for i in supports],
                         channel="graph",
                         confidence="high",
+                        conflict_type="真空",
                         cluster_key=matter,
                         strategy="graph_suspended",
                         score=0.92,
                     )
                 )
+        return out
+
+    def _vacuum(self, by_matter: dict[str, list[DutyItem]]) -> list[StrategyHit]:
+        """无主办边、无配合边，且多家都写了该事项 → 真空（难落责）。"""
+        out: list[StrategyHit] = []
+        for matter, group in by_matter.items():
+            leads = [i for i in group if i.role in LEAD_ROLES]
+            supports = [i for i in group if i.role in SUPPORT_ROLES]
+            depts = sorted({i.department_name for i in group})
+            if leads or supports or len(depts) < 2:
+                continue
+            out.append(
+                StrategyHit(
+                    finding_key=f"hard_to_assign:{matter}",
+                    category="hard_to_assign",
+                    matter=matter,
+                    summary=f"图谱：事项「{matter}」无主办边（真空），{len(depts)} 个部门均未落主责",
+                    departments=depts,
+                    evidence=[self._edge(i) for i in group],
+                    channel="graph",
+                    confidence="high",
+                    conflict_type="真空",
+                    cluster_key=matter,
+                    strategy="graph_vacuum",
+                    score=0.93,
+                )
+            )
         return out
 
     def _orphan_role(self, items: list[DutyItem]) -> list[StrategyHit]:
@@ -135,11 +165,4 @@ class DutyGraphEngine:
 
     @staticmethod
     def _edge(item: DutyItem) -> dict:
-        return {
-            "type": "dept_matter_role",
-            "department": item.department_name,
-            "matter": item.matter_title,
-            "role": item.role,
-            "text": item.duty_text,
-            "source_ref": item.source_ref,
-        }
+        return evidence_from_item(item, type="dept_matter_role")

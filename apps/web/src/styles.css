@@ -33,6 +33,10 @@ body {
   min-height: 100vh;
 }
 
+.shell--embed {
+  grid-template-columns: 1fr;
+}
+
 .side {
   background: linear-gradient(180deg, var(--bg0), var(--bg1));
   color: #e7f1ed;

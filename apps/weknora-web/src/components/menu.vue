@@ -95,7 +95,7 @@
                         <div class="menu_item-box">
                             <div class="menu_icon" :class="`menu_icon--${item.icon}`">
                                 <img class="icon"
-                                    :src="getImgSrc(item.icon == 'zhishiku' ? knowledgeIcon : item.icon == 'agent' ? agentIcon : item.icon == 'artifact' ? artifactIcon : item.icon == 'automation' ? automationIcon : item.icon == 'toolbox' ? toolboxIcon : item.icon == 'organization' ? organizationIcon : item.icon == 'logout' ? logoutIcon : item.icon == 'setting' ? settingIcon : prefixIcon)"
+                                    :src="getImgSrc(item.icon == 'zhishiku' ? knowledgeIcon : item.icon == 'duty' ? dutyIcon : item.icon == 'agent' ? agentIcon : item.icon == 'artifact' ? artifactIcon : item.icon == 'automation' ? automationIcon : item.icon == 'toolbox' ? toolboxIcon : item.icon == 'organization' ? organizationIcon : item.icon == 'logout' ? logoutIcon : item.icon == 'setting' ? settingIcon : prefixIcon)"
                                     alt="">
                             </div>
                             <template v-if="!uiStore.sidebarCollapsed">
@@ -122,8 +122,29 @@
                 </t-tooltip>
             </div>
 
-            <!-- 历史会话：按来源筛选后统一按日期分组展示 -->
+            <!-- 职责审核子菜单 / 历史会话 -->
             <div class="submenu" v-if="!uiStore.sidebarCollapsed">
+                <template v-if="isDutySection">
+                    <div class="timeline_header session-list-row session-list-row--flat">
+                        <span class="session-list-row__body">
+                            <span class="timeline_header-label">{{ t('menu.dutyAudit') }}</span>
+                        </span>
+                    </div>
+                    <div
+                        v-for="child in dutyMenuChildren"
+                        :key="child.path"
+                        class="submenu_item_p session-chat-row"
+                        :class="{ 'session-chat-row--active': isDutyChildActive(child.path) }"
+                        @click="gotopage(child.path)"
+                    >
+                        <div class="session-list-row session-list-row--flat">
+                            <div class="session-list-row__body">
+                                <span class="submenu_title">{{ child.title || child.titleKey }}</span>
+                            </div>
+                        </div>
+                    </div>
+                </template>
+                <template v-else>
                 <!-- Stable, always-mounted source filter: reserving its row here
                      (instead of embedding it in the first date group, which
                      appears/disappears while a bucket loads) prevents the
@@ -191,11 +212,12 @@
                         </div>
                     </template>
                 </div>
+                </template>
             </div>
         </div>
 
         <!-- 批量管理底部操作条：固定在侧栏底部、用户头像上方 -->
-        <div v-if="batchMode && !uiStore.sidebarCollapsed" class="batch-inline-footer">
+        <div v-if="batchMode && !isDutySection && !uiStore.sidebarCollapsed" class="batch-inline-footer">
             <div class="batch-footer-left">
                 <t-checkbox :checked="isAllBatchSelected" :indeterminate="isBatchIndeterminate"
                     :disabled="batchDeleting" @change="toggleBatchSelectAll">
@@ -397,6 +419,21 @@ const { menuArr, visibleMenuArr } = storeToRefs(usemenuStore);
 let activeSubmenu = ref<string>('');
 const isLiteEdition = ref(false);
 
+const isDutySection = computed(() =>
+    route.name === 'dutyAudit' || String(route.path || '').includes('/duty-audit'),
+);
+
+const dutyMenuChildren = computed(() => {
+    const dutyMenu = (menuArr.value as unknown as MenuItem[]).find((item: MenuItem) => item.path === 'duty-audit');
+    return (dutyMenu?.children || []).filter((child: any) => typeof child.path === 'string' && child.path.startsWith('duty-audit/'));
+});
+
+const isDutyChildActive = (childPath: string) => {
+    const page = String(route.params.page || '');
+    const suffix = childPath.replace(/^duty-audit\//, '');
+    return page === suffix || String(route.path || '').endsWith(`/${suffix}`);
+};
+
 // 批量管理状态
 const batchMode = ref(false)
 const batchSelectedIds = ref<string[]>([])
@@ -458,6 +495,8 @@ const isMenuItemActive = (itemPath: string): boolean => {
             return currentRoute === 'knowledgeBaseList' ||
                 currentRoute === 'knowledgeBaseDetail' ||
                 currentRoute === 'knowledgeBaseSettings';
+        case 'duty-audit':
+            return currentRoute === 'dutyAudit' || String(route.path || '').includes('/duty-audit');
         case 'agents':
             return currentRoute === 'agentList';
         case 'toolbox':
@@ -494,7 +533,7 @@ const getIconActiveState = (itemPath: string) => {
 };
 
 // 分离上下两部分菜单（使用 visibleMenuArr 以便 lite 模式过滤 logout）
-const TOP_MENU_PATHS = new Set(['creatChat', 'knowledge-bases', 'artifacts', 'agents', 'automations', 'toolbox', 'organizations']);
+const TOP_MENU_PATHS = new Set(['creatChat', 'knowledge-bases', 'duty-audit', 'artifacts', 'agents', 'automations', 'toolbox', 'organizations']);
 
 const topMenuItems = computed<MenuItem[]>(() => {
     return (visibleMenuArr.value as unknown as MenuItem[]).filter((item: MenuItem) => TOP_MENU_PATHS.has(item.path));
@@ -1155,6 +1194,7 @@ let artifactIcon = ref('artifact.svg');
 let toolboxIcon = ref('toolbox.svg');
 let automationIcon = ref('automation.svg');
 let organizationIcon = ref('organization.svg');
+let dutyIcon = ref('duty.svg');
 let pathPrefix = ref(route.name)
 const getIcon = (path: string) => {
     // 根据当前路由状态更新所有图标
@@ -1164,6 +1204,7 @@ const getIcon = (path: string) => {
     const agentsActiveState = route.name === 'agentList';
     const artifactsActiveState = route.name === 'artifactLibrary';
     const organizationsActiveState = route.name === 'organizationList';
+    const dutyActiveState = route.name === 'dutyAudit' || String(route.path || '').includes('/duty-audit');
 
     // 知识库图标：只在知识库页面显示绿色
     knowledgeIcon.value = kbActiveState.isKbActive ? 'zhishiku-green.svg' : 'zhishiku.svg';
@@ -1179,6 +1220,7 @@ const getIcon = (path: string) => {
 
     // 组织图标：只在组织页面显示绿色
     organizationIcon.value = organizationsActiveState ? 'organization-green.svg' : 'organization.svg';
+    dutyIcon.value = dutyActiveState ? 'duty-green.svg' : 'duty.svg';
 
     // 对话图标：只在对话创建页面显示绿色，其他情况显示默认
     prefixIcon.value = creatChatActiveState.isCreatChatActive ? 'prefixIcon-green.svg' : 'prefixIcon.svg';
@@ -1199,6 +1241,9 @@ const handleMenuClick = async (path: string) => {
         } else {
             router.push('/platform/knowledge-bases')
         }
+    } else if (path === 'duty-audit') {
+        router.push('/platform/duty-audit/workbench')
+        getIcon('duty-audit')
     } else if (path === 'agents') {
         router.push('/platform/agents')
     } else if (path === 'organizations') {

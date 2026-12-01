@@ -55,15 +55,22 @@ pytest -q
 ```powershell
 # 终端 1
 .\.venv\Scripts\Activate.ps1
-uvicorn apps.api.main:app --app-dir . --reload --port 8000
+$env:PYTHONPATH="packages;."
+uvicorn apps.api.main:app --host 127.0.0.1 --port 8000
 
-# 终端 2
+# 终端 2：WeKnora 官方 Vue 前台（知识库/对话/智能体/自动化等）
+cd apps\weknora-web
+npm install
+npm run dev -- --host 127.0.0.1 --port 5174
+
+# 终端 3（可选）：职责审核 / 金标评测等平台页
 cd apps\web
 npm install
-npm run dev
+npm run dev -- --host 127.0.0.1 --port 5173
 ```
 
-浏览器打开 http://127.0.0.1:5173 。先跑知识底座验收脚本，再在「知识库 / 检索试用 / 权限审计」页操作；身份可用 `Bearer admin|approver|reviewer|submitter`。
+- WeKnora 前台：http://127.0.0.1:5174 （代理默认打到 `8000`；浏览器联调会软登录 `admin@local` / `admin`）
+- 职责审核前台：http://127.0.0.1:5173 ；身份可用 `Bearer admin|approver|reviewer|submitter`
 
 ## 5. Git 与 Project Context
 

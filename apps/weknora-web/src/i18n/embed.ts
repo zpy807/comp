@@ -2730,17 +2730,16 @@ export function normalizeEmbedLocale(raw: string): EmbedLocale {
   if (s.startsWith('ko')) return 'ko-KR'
   if (s.startsWith('ja')) return 'ja-JP'
   if (s.startsWith('ru')) return 'ru-RU'
-  // 繁中變體必須排在通用 'zh' 規則之前，否則 zh-TW / zh-HK / zh-Hant
-  // 會全部被 'zh' 規則吞掉、塌陷成 zh-CN。
+  // 本部署中文界面统一简体；繁体变体也落到 zh-CN
   if (
     s.startsWith('zh-tw') ||
     s.startsWith('zh-hk') ||
     s.startsWith('zh-mo') ||
-    s.startsWith('zh-hant')
+    s.startsWith('zh-hant') ||
+    s.startsWith('zh')
   ) {
-    return 'zh-TW'
+    return 'zh-CN'
   }
-  if (s.startsWith('zh')) return 'zh-CN'
   const exact = SUPPORTED_LOCALES.find((l) => l.toLowerCase() === s)
   return exact || 'zh-CN'
 }

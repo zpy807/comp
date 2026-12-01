@@ -8,7 +8,6 @@ from weknora.agent.errors import ConfigError
 
 # 执行时必须失败的能力名（已实现的 web/wiki/graph/data/collab 已移出）
 STUB_REASONS: dict[str, str] = {
-    "search_memory": "long-term memory search is disabled in Scope A",
     "shell_exec": "sandbox/shell_exec is disabled in Scope A (settings.sandbox off)",
     "shell_exec_async": "sandbox/shell_exec_async is disabled in Scope A",
     "read_file": "sandbox/skills read_file is disabled in Scope A",

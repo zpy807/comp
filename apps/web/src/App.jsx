@@ -9,6 +9,10 @@ import {
   ReportCenterPanel,
   RulesPanel,
 } from "./PlatformPanels.jsx";
+import ObservabilityPanel from "./ObservabilityPanel.jsx";
+import ChatExperiencePanel from "./ChatExperiencePanel.jsx";
+import MemoryPanel from "./MemoryPanel.jsx";
+import AutomationPanel from "./AutomationPanel.jsx";
 import { makeWeknoraApi } from "./weknoraApi.js";
 
 const NAV = [
@@ -20,6 +24,10 @@ const NAV = [
   { id: "eval", label: "金标评测" },
   { id: "rules", label: "规则治理" },
   { id: "auditLog", label: "权限审计" },
+  { id: "observability", label: "可观测性" },
+  { id: "chatExperience", label: "对话体验" },
+  { id: "memory", label: "长期记忆" },
+  { id: "automation", label: "自动化" },
   { id: "plugins", label: "扩展位" },
   { id: "chat", label: "混合检索" },
   { id: "agent", label: "Agent" },
@@ -403,6 +411,14 @@ export default function App() {
         {active === "eval" && <EvalPanel api={dutyApi} wrap={wrap} setMsg={setMsg} />}
         {active === "rules" && <RulesPanel api={dutyApi} wrap={wrap} setMsg={setMsg} />}
         {active === "auditLog" && <AuditLogPanel api={dutyApi} wrap={wrap} />}
+        {active === "observability" && (
+          <ObservabilityPanel api={api} wrap={wrap} setMsg={setMsg} />
+        )}
+        {active === "chatExperience" && (
+          <ChatExperiencePanel api={api} wrap={wrap} setMsg={setMsg} />
+        )}
+        {active === "memory" && <MemoryPanel api={api} wrap={wrap} setMsg={setMsg} />}
+        {active === "automation" && <AutomationPanel api={api} wrap={wrap} setMsg={setMsg} />}
         {active === "plugins" && <PluginsPanel api={dutyApi} wrap={wrap} />}
 
         {active === "settings" && (

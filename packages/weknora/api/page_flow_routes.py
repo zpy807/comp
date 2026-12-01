@@ -21,10 +21,15 @@ from weknora.agent.errors import ConfigError
 from weknora.agent.quick_answer import run_quick_answer
 from weknora.agent.resume_scheduler import iter_resume_sse
 from weknora.agent.types import CustomAgentConfig
+from weknora.services.chat_history import ChatHistoryService
 from weknora.services.chunk import ChunkService
 from weknora.services.custom_agent import CustomAgentService
 from weknora.services.knowledge import KnowledgeService
+from weknora.services.memory import MemoryService
 from weknora.services.retriever import HybridSearchService
+from weknora.services.session import SessionService
+from weknora.services.session_steer import SessionSteerService
+from weknora.services.temporary_document import TemporaryDocumentService, attachment_wait_timeout_sec
 from weknora.services.util import new_id
 from common.adapters import LocalFileStore
 
@@ -61,9 +66,18 @@ class ChatBody(BaseModel):
     agent_id: str | None = None
     agent_source_tenant_id: str | int | None = None
     web_search_enabled: bool = False
+    local_browser_enabled: bool = False
     summary_model_id: str | None = None
     mentioned_items: list[dict[str, Any]] = Field(default_factory=list)
     tag_ids: list[str] = Field(default_factory=list)
+    mcp_service_ids: list[str] = Field(default_factory=list)
+    skill_names: list[str] = Field(default_factory=list)
+    images: list[Any] = Field(default_factory=list)
+    attachment_ids: list[str] = Field(default_factory=list)
+    attachment_uploads: list[Any] = Field(default_factory=list)
+    reasoning_effort: str = ""
+    page_context: dict[str, Any] | None = None
+    assistant_access: dict[str, Any] | None = None
 
 
 def _sse(payload: dict[str, Any]) -> str:
@@ -107,10 +121,19 @@ def mount_page_flow(app, session_factory, data_dir: Path) -> None:
                 kb_ids = [kbs[0].id]
         return kb_ids
 
+    def _default_chat_model_id(session) -> str:
+        from weknora.services.model import get_default_settings
+
+        mid = str(get_default_settings(1, session=session).get("chat_model_id") or "").strip()
+        return mid or "local-summary"
+
     def _load_agent_config(session, agent_id: str | None) -> CustomAgentConfig:
         if not agent_id:
             return CustomAgentConfig.from_dict(
-                {"agent_mode": "quick-answer", "model_id": "local-summary"}
+                {
+                    "agent_mode": "quick-answer",
+                    "model_id": _default_chat_model_id(session),
+                }
             )
         svc = CustomAgentService(session)
         row = svc.GetAgent(agent_id)
@@ -135,10 +158,20 @@ def mount_page_flow(app, session_factory, data_dir: Path) -> None:
                 cfg = CustomAgentConfig.from_dict(
                     {
                         "agent_mode": "quick-answer",
-                        "model_id": body.summary_model_id or "local-summary",
+                        "model_id": body.summary_model_id
+                        or _default_chat_model_id(session),
                     }
                 )
+                if body.reasoning_effort:
+                    cfg.reasoning_effort = body.reasoning_effort
                 kb_ids = _resolve_kb_ids(session, body, cfg)
+                # 快速问答：发送后等待临时附件就绪（默认 60s）
+                if body.attachment_ids:
+                    TemporaryDocumentService(session, files_root).WaitReady(
+                        session_id,
+                        body.attachment_ids,
+                        timeout_sec=attachment_wait_timeout_sec(),
+                    )
                 for chunk in run_quick_answer(
                     session=session,
                     retrieve=retrieve,
@@ -167,6 +200,9 @@ def mount_page_flow(app, session_factory, data_dir: Path) -> None:
                 "session_id": session_id,
                 "role": "user",
                 "content": query,
+                "request_id": req_id,
+                "mentioned_items": body.mentioned_items,
+                "attachment_ids": body.attachment_ids,
                 "created_at": datetime.now(timezone.utc).isoformat(),
                 "is_completed": True,
             }
@@ -175,6 +211,7 @@ def mount_page_flow(app, session_factory, data_dir: Path) -> None:
                 "session_id": session_id,
                 "role": "assistant",
                 "content": answer,
+                "request_id": req_id,
                 "knowledge_references": refs_acc,
                 "created_at": datetime.now(timezone.utc).isoformat(),
                 "is_completed": True,
@@ -187,6 +224,29 @@ def mount_page_flow(app, session_factory, data_dir: Path) -> None:
                     "新对话",
                 ):
                     _SESSIONS[session_id]["title"] = query[:40] or "新对话"
+            # 同时落库，供分叉/回滚/历史搜索使用
+            with session_factory() as persist:
+                svc = SessionService(persist)
+                svc.Ensure(session_id, source=body.channel or "web")
+                if body.reasoning_effort:
+                    row = svc.Get(session_id)
+                    if row:
+                        from weknora.store.db import WekSession as _WS
+
+                        dbrow = persist.get(_WS, session_id)
+                        if dbrow:
+                            dbrow.reasoning_effort = body.reasoning_effort
+                svc.AppendMessage(session_id, user_msg)
+                svc.AppendMessage(session_id, asst_msg)
+                svc.TouchTitle(session_id, query)
+                ChatHistoryService(persist).IndexPair(
+                    session_id=session_id,
+                    session_title=(svc.Get(session_id) or {}).get("title") or "",
+                    request_id=req_id,
+                    query_content=query,
+                    answer_content=answer,
+                )
+                persist.commit()
 
         return StreamingResponse(
             gen(),
@@ -215,6 +275,19 @@ def mount_page_flow(app, session_factory, data_dir: Path) -> None:
             refs_acc: list[Any] = []
             suspended = False
             with session_factory() as session:
+                from weknora.store.db import WekSession as _WekSession
+
+                db_sess = session.get(_WekSession, session_id)
+                if db_sess is not None and (db_sess.kind or "") == "automation":
+                    yield _sse(
+                        {
+                            "id": req_id,
+                            "response_type": "error",
+                            "content": "manual messages are not allowed on automation sessions",
+                            "done": True,
+                        }
+                    )
+                    return
                 store = LocalFileStore(files_root)
                 kn = KnowledgeService(session, store)
                 chunks = ChunkService(session)
@@ -232,9 +305,41 @@ def mount_page_flow(app, session_factory, data_dir: Path) -> None:
                     )
                     return
 
-                if body.summary_model_id and not cfg.resolved_model_id():
+                # 输入框选中的模型优先；未选时用智能体或空间默认
+                if body.summary_model_id:
                     cfg.model_id = body.summary_model_id
+                elif not cfg.resolved_model_id():
+                    cfg.model_id = _default_chat_model_id(session)
+                if body.reasoning_effort:
+                    cfg.reasoning_effort = body.reasoning_effort
                 kb_ids = _resolve_kb_ids(session, body, cfg)
+                if body.attachment_ids:
+                    TemporaryDocumentService(session, files_root).WaitReady(
+                        session_id,
+                        body.attachment_ids,
+                        timeout_sec=attachment_wait_timeout_sec(),
+                    )
+
+                memory_svc = MemoryService(session)
+                # 显式「记住：」即时写入
+                memory_svc.MaybeRememberExplicit(query, session_id=session_id)
+                recall = memory_svc.Recall(query)
+                if recall.get("used"):
+                    yield _sse(
+                        {
+                            "id": req_id,
+                            "response_type": "memory_recalled",
+                            "content": "",
+                            "data": {"memories": recall["used"]},
+                            "done": False,
+                            "assistant_message_id": assistant_id,
+                        }
+                    )
+                memory_prompt = str(recall.get("prompt") or "")
+                if memory_prompt and cfg.system_prompt:
+                    cfg.system_prompt = f"{cfg.system_prompt}{memory_prompt}"
+                elif memory_prompt:
+                    cfg.system_prompt = memory_prompt.strip()
 
                 try:
                     if is_smart_reasoning(cfg):
@@ -290,6 +395,16 @@ def mount_page_flow(app, session_factory, data_dir: Path) -> None:
                         }
                     )
                     return
+                except Exception as exc:
+                    yield _sse(
+                        {
+                            "id": req_id,
+                            "response_type": "error",
+                            "content": f"chat failed: {exc}",
+                            "done": True,
+                        }
+                    )
+                    return
 
                 session.commit()
 
@@ -299,6 +414,9 @@ def mount_page_flow(app, session_factory, data_dir: Path) -> None:
                 "session_id": session_id,
                 "role": "user",
                 "content": query,
+                "request_id": req_id,
+                "mentioned_items": body.mentioned_items,
+                "attachment_ids": body.attachment_ids,
                 "created_at": datetime.now(timezone.utc).isoformat(),
                 "is_completed": True,
             }
@@ -307,6 +425,7 @@ def mount_page_flow(app, session_factory, data_dir: Path) -> None:
                 "session_id": session_id,
                 "role": "assistant",
                 "content": answer,
+                "request_id": req_id,
                 "knowledge_references": refs_acc,
                 "agent_steps": steps_acc,
                 "created_at": datetime.now(timezone.utc).isoformat(),
@@ -321,6 +440,50 @@ def mount_page_flow(app, session_factory, data_dir: Path) -> None:
                     "新对话",
                 ):
                     _SESSIONS[session_id]["title"] = query[:40] or "新对话"
+            with session_factory() as persist:
+                svc = SessionService(persist)
+                svc.Ensure(session_id, source=body.channel or "web")
+                if body.reasoning_effort:
+                    from weknora.store.db import WekSession as _WS
+
+                    dbrow = persist.get(_WS, session_id)
+                    if dbrow:
+                        dbrow.reasoning_effort = body.reasoning_effort
+                svc.AppendMessage(session_id, user_msg)
+                svc.AppendMessage(session_id, asst_msg)
+                svc.TouchTitle(session_id, query)
+                if not suspended:
+                    ChatHistoryService(persist).IndexPair(
+                        session_id=session_id,
+                        session_title=(svc.Get(session_id) or {}).get("title") or "",
+                        request_id=req_id,
+                        query_content=query,
+                        answer_content=answer,
+                    )
+                mem = MemoryService(persist)
+                mem.ScheduleExtraction(session_id, message_id=user_msg["id"])
+                if refs_acc:
+                    mem.RecordAnswerSources(
+                        [
+                            {
+                                "knowledge_id": r.get("knowledge_id") or r.get("id"),
+                                "knowledge_base_id": r.get("knowledge_base_id") or "",
+                                "title": r.get("knowledge_title")
+                                or r.get("knowledge_filename")
+                                or r.get("title")
+                                or "",
+                            }
+                            for r in refs_acc
+                            if isinstance(r, dict)
+                        ]
+                    )
+                # auto 模式下同步跑一次启发式抽取（无独立 worker 时的联调路径）
+                mem.RunExtraction(
+                    messages=[user_msg],
+                    session_id=session_id,
+                    inferred=True,
+                )
+                persist.commit()
 
         return StreamingResponse(
             gen(),
@@ -332,60 +495,76 @@ def mount_page_flow(app, session_factory, data_dir: Path) -> None:
             },
         )
 
-    # ---- sessions ----
+    # ---- sessions（DB 优先，内存兼容热会话）----
     @router.get("/sessions")
     def list_sessions(page: int = 1, page_size: int = 20, source: str | None = None, kind: str | None = None):
-        rows = list(_SESSIONS.values())
-        if kind:
-            rows = [r for r in rows if (r.get("kind") or "") == kind]
-        if source:
-            rows = [r for r in rows if (r.get("source") or "web") == source]
-        rows.sort(key=lambda r: r.get("updated_at") or "", reverse=True)
-        start = max(0, (page - 1) * page_size)
-        return {"success": True, "data": rows[start : start + page_size], "total": len(rows)}
+        with session_factory() as session:
+            try:
+                data = SessionService(session).List(
+                    page=page,
+                    page_size=page_size,
+                    source=source,
+                    kind=kind,
+                    admin_channel_view=True,
+                )
+            except PermissionError as exc:
+                raise HTTPException(403, str(exc)) from exc
+            return {"success": True, "data": data["items"], "total": data["total"]}
 
     @router.post("/sessions")
     def create_session(body: SessionIn = SessionIn()):
-        sid = new_id()
-        now = datetime.now(timezone.utc).isoformat()
-        row = {
-            "id": sid,
-            "title": body.title or "新对话",
-            "description": body.description or "",
-            "kind": body.kind or "",
-            "source": "web",
-            "created_at": now,
-            "updated_at": now,
-        }
-        _SESSIONS[sid] = row
-        _MESSAGES[sid] = []
-        return _ok(row)
+        with session_factory() as session:
+            row = SessionService(session).Create(
+                title=body.title,
+                description=body.description,
+                kind=body.kind,
+                project_dir=body.project_dir,
+            )
+            session.commit()
+            _SESSIONS[row["id"]] = row
+            _MESSAGES[row["id"]] = []
+            return _ok(row)
 
     @router.get("/sessions/{session_id}")
     def get_session(session_id: str):
-        row = _SESSIONS.get(session_id)
-        if not row:
-            raise HTTPException(404, "session not found")
-        return _ok(row)
+        with session_factory() as session:
+            row = SessionService(session).Get(session_id) or _SESSIONS.get(session_id)
+            if not row:
+                raise HTTPException(404, "session not found")
+            return _ok(row)
 
     @router.put("/sessions/{session_id}")
     def update_session(session_id: str, body: dict = Body(default_factory=dict)):
-        row = _SESSIONS.get(session_id)
-        if not row:
-            raise HTTPException(404, "session not found")
-        if "title" in body:
-            row["title"] = body["title"]
-        row["updated_at"] = datetime.now(timezone.utc).isoformat()
-        return _ok(row)
+        with session_factory() as session:
+            try:
+                row = SessionService(session).Update(
+                    session_id,
+                    title=body.get("title"),
+                    description=body.get("description"),
+                )
+                session.commit()
+                _SESSIONS[session_id] = row
+                return _ok(row)
+            except ValueError as exc:
+                raise HTTPException(404, str(exc)) from exc
 
     @router.delete("/sessions/{session_id}")
     def delete_session(session_id: str):
+        with session_factory() as session:
+            SessionService(session).Delete(session_id)
+            ChatHistoryService(session).DeleteBySession(session_id)
+            session.commit()
         _SESSIONS.pop(session_id, None)
         _MESSAGES.pop(session_id, None)
         return _ok({"id": session_id})
 
     @router.delete("/sessions/batch")
     def delete_sessions_batch(body: dict = Body(default_factory=dict)):
+        with session_factory() as session:
+            SessionService(session).DeleteBatch(
+                body.get("ids") or [], delete_all=bool(body.get("delete_all"))
+            )
+            session.commit()
         if body.get("delete_all"):
             _SESSIONS.clear()
             _MESSAGES.clear()
@@ -397,43 +576,76 @@ def mount_page_flow(app, session_factory, data_dir: Path) -> None:
 
     @router.post("/sessions/{session_id}/pin")
     def pin_session(session_id: str):
-        row = _SESSIONS.get(session_id)
-        if row:
-            row["is_pinned"] = True
-        return _ok(row or {"id": session_id})
+        with session_factory() as session:
+            try:
+                row = SessionService(session).SetPinned(session_id, True)
+                session.commit()
+                return _ok(row)
+            except ValueError as exc:
+                raise HTTPException(404, str(exc)) from exc
 
     @router.delete("/sessions/{session_id}/pin")
     def unpin_session(session_id: str):
-        row = _SESSIONS.get(session_id)
-        if row:
-            row["is_pinned"] = False
-        return _ok(row or {"id": session_id})
+        with session_factory() as session:
+            try:
+                row = SessionService(session).SetPinned(session_id, False)
+                session.commit()
+                return _ok(row)
+            except ValueError as exc:
+                raise HTTPException(404, str(exc)) from exc
 
     @router.post("/sessions/{session_id}/generate_title")
     def generate_title(session_id: str, body: dict = Body(default_factory=dict)):
-        row = _SESSIONS.get(session_id)
-        title = (body.get("title") or (row or {}).get("title") or "新对话")[:40]
-        if row:
-            row["title"] = title
-        return _ok({"title": title})
+        with session_factory() as session:
+            svc = SessionService(session)
+            row = svc.Get(session_id)
+            title = (body.get("title") or (row or {}).get("title") or "新对话")[:40]
+            if row:
+                row = svc.Update(session_id, title=title)
+                session.commit()
+            return _ok({"title": title})
 
     @router.post("/sessions/{session_id}/stop")
     def stop_session(session_id: str, body: dict = Body(default_factory=dict)):
-        _ = (session_id, body)
+        message_id = str(body.get("message_id") or "")
+        with session_factory() as session:
+            # 停止生成时丢弃排队中的追加消息
+            SessionSteerService(session).DropAll(session_id)
+            if message_id:
+                SessionService(session).UpdateMessage(
+                    message_id, is_completed=True, run_state="cancelled"
+                )
+            session.commit()
+        # 同步内存侧
+        for m in _MESSAGES.get(session_id) or []:
+            if not message_id or m.get("id") == message_id:
+                if m.get("role") == "assistant" and not m.get("is_completed"):
+                    m["is_completed"] = True
+                    m["run_state"] = "cancelled"
         return _ok({})
 
     @router.delete("/sessions/{session_id}/messages")
     def clear_messages(session_id: str):
+        with session_factory() as session:
+            SessionService(session).ClearMessages(session_id)
+            ChatHistoryService(session).DeleteBySession(session_id)
+            session.commit()
         _MESSAGES[session_id] = []
         return _ok({})
 
     @router.get("/messages/{session_id}/load")
     def load_messages(session_id: str, limit: int = 50, before_time: str | None = None):
-        rows = list(_MESSAGES.get(session_id) or [])
-        if before_time:
-            rows = [m for m in rows if (m.get("created_at") or "") < before_time]
-        rows = rows[-limit:]
-        return _ok(rows, total=len(_MESSAGES.get(session_id) or []))
+        with session_factory() as session:
+            rows = SessionService(session).ListMessages(
+                session_id, limit=limit, before_time=before_time
+            )
+            if not rows:
+                # 回退内存热会话
+                mem = list(_MESSAGES.get(session_id) or [])
+                if before_time:
+                    mem = [m for m in mem if (m.get("created_at") or "") < before_time]
+                rows = mem[-limit:]
+            return _ok(rows, total=len(rows))
 
     # ---- chat SSE（覆盖 JSON 版，供网页流式展示）----
     @router.post("/knowledge-chat/{session_id}")
@@ -597,6 +809,7 @@ def mount_page_flow(app, session_factory, data_dir: Path) -> None:
     def download_knowledge(knowledge_id: str):
         from fastapi.responses import Response
         from weknora.services.preview_security import (
+            content_disposition,
             preview_headers_and_media,
             validate_kb_scoped_path,
         )
@@ -623,7 +836,9 @@ def mount_page_flow(app, session_factory, data_dir: Path) -> None:
             )
             headers = {
                 **headers,
-                "Content-Disposition": f'attachment; filename="{row.file_name or path.name}"',
+                "Content-Disposition": content_disposition(
+                    "attachment", row.file_name or path.name
+                ),
             }
             return Response(
                 content=path.read_bytes(),

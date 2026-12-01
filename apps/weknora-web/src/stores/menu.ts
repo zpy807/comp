@@ -21,7 +21,6 @@ interface MenuItem {
 const createMenuChildren = () => reactive<MenuChild[]>([])
 
 export const useMenuStore = defineStore('menuStore', () => {
-  // Scope A：只保留对话、知识库、智能体、设置；其它入口从侧栏去掉。
   const menuArr = reactive<MenuItem[]>([
     {
       title: '',
@@ -32,7 +31,26 @@ export const useMenuStore = defineStore('menuStore', () => {
       children: createMenuChildren()
     },
     { title: '', titleKey: 'menu.knowledgeBase', icon: 'zhishiku', path: 'knowledge-bases' },
+    {
+      title: '',
+      titleKey: 'menu.dutyAudit',
+      icon: 'duty',
+      path: 'duty-audit',
+      childrenPath: 'duty-audit',
+      children: [
+        { title: '', titleKey: 'menu.dutyScenes', path: 'duty-audit/scenes' },
+        { title: '', titleKey: 'menu.dutyBatches', path: 'duty-audit/batches' },
+        { title: '', titleKey: 'menu.dutyWorkbench', path: 'duty-audit/workbench' },
+        { title: '', titleKey: 'menu.dutyReports', path: 'duty-audit/reports' },
+        { title: '', titleKey: 'menu.dutyAssign', path: 'duty-audit/assign' },
+      ],
+    },
+    // Artifacts only exist where skills run in a sandbox.
+    { title: '', titleKey: 'menu.artifacts', icon: 'artifact', path: 'artifacts', requiredCapability: 'settings.sandbox' },
     { title: '', titleKey: 'menu.agents', icon: 'agent', path: 'agents', requiredCapability: 'agents' },
+    { title: '', titleKey: 'menu.automations', icon: 'automation', path: 'automations' },
+    { title: '', titleKey: 'toolbox.title', icon: 'toolbox', path: 'toolbox' },
+    { title: '', titleKey: 'menu.organizations', icon: 'organization', path: 'organizations', requiredCapability: 'organizations' },
     { title: '', titleKey: 'menu.settings', icon: 'setting', path: 'settings' },
     { title: '', titleKey: 'menu.logout', icon: 'logout', path: 'logout' }
   ])
@@ -51,6 +69,11 @@ export const useMenuStore = defineStore('menuStore', () => {
       if (item.titleKey) {
         item.title = i18n.global.t(item.titleKey)
       }
+      item.children?.forEach((child: MenuChild) => {
+        if (child.titleKey) {
+          child.title = i18n.global.t(child.titleKey)
+        }
+      })
     })
   }
 
@@ -101,9 +124,10 @@ export const useMenuStore = defineStore('menuStore', () => {
 
   const updatemenuArr = (obj: any) => {
     const chatMenu = menuArr[chatMenuIndex]
-    if (!chatMenu.children) {
-      chatMenu.children = createMenuChildren()
+    if (!chatMenu?.children) {
+      if (chatMenu) chatMenu.children = createMenuChildren()
     }
+    if (!chatMenu?.children) return
     const exists = chatMenu.children.some((item: MenuChild) => item.id === obj.id)
     if (!exists) {
       chatMenu.children.push(obj)
@@ -112,15 +136,15 @@ export const useMenuStore = defineStore('menuStore', () => {
 
   const updataMenuChildren = (item: MenuChild) => {
     const chatMenu = menuArr[chatMenuIndex]
-    if (!chatMenu.children) {
-      chatMenu.children = createMenuChildren()
+    if (!chatMenu?.children) {
+      if (chatMenu) chatMenu.children = createMenuChildren()
     }
-    chatMenu.children.unshift(item)
+    chatMenu?.children?.unshift(item)
   }
 
   const updatasessionTitle = (sessionId: string, title: string) => {
     const chatMenu = menuArr[chatMenuIndex]
-    chatMenu.children?.forEach((item: MenuChild) => {
+    chatMenu?.children?.forEach((item: MenuChild) => {
       if (item.id === sessionId) {
         item.title = title
         item.isNoTitle = false

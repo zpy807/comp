@@ -10,6 +10,7 @@ import yaml
 
 from common.models import DutyItem
 from duty_engine.cluster import cluster_items
+from duty_engine.provenance import evidence_from_item
 
 
 @dataclass
@@ -93,6 +94,9 @@ class StructuralRuleEngine:
         findings: list[RuleFinding] = []
         findings.extend(self._detect_overlap(clusters))
         findings.extend(self._detect_suspended(clusters))
+        # RACI 式真空：精确事项组上 0 主责（对标 Squillify/Agensi 缺 A）
+        exact = cluster_items(items, enabled=False)
+        findings.extend(self._detect_vacuum(exact))
         findings.extend(self._detect_vague(items))
         findings.extend(self._detect_broken_handoff(items))
         findings.extend(self._detect_coverage_adjacency(items))
@@ -123,7 +127,12 @@ class StructuralRuleEngine:
         return out
 
     def _classify_conflict(self, leads: list[DutyItem]) -> str:
+        """冲突分型：吸收 Leena 政策冲突思路，改成职责域白话标签。"""
         texts = [(i.duty_text or "") + (i.matter_title or "") for i in leads]
+        soft = re.compile(r"原则上|一般情况|除外|特殊情况|除.*外")
+        hard = re.compile(r"一律|必须|不得|严禁")
+        if any(soft.search(t) for t in texts) and any(hard.search(t) for t in texts):
+            return "一般要求与例外未写清"
         if any("审批" in t or "把关" in t for t in texts) and any(
             "拟制" in t or "申报" in t or "组织" in t for t in texts
         ):
@@ -150,9 +159,46 @@ class StructuralRuleEngine:
                         departments=depts,
                         evidence=[self._evidence(i) for i in supports],
                         confidence="high",
+                        conflict_type="真空",
                         cluster_key=matter,
                     )
                 )
+        return out
+
+    def _detect_vacuum(self, clusters: dict[str, list[DutyItem]]) -> list[RuleFinding]:
+        """
+        RACI 真空：同一事项有条目，但 0 个主责、也没有配合边。
+        多家都写「不明」时标难落责；单条角色不明交给写不清/图谱 orphan，避免叠报。
+        """
+        out: list[RuleFinding] = []
+        for matter, group in clusters.items():
+            if not matter or matter.startswith("empty:"):
+                continue
+            leads = [i for i in group if i.role in LEAD_ROLES]
+            supports = [i for i in group if i.role in SUPPORT_ROLES]
+            unclear = [
+                i
+                for i in group
+                if (i.role or "不明") in {"不明", "", "未明确"} and i.role not in LEAD_ROLES | SUPPORT_ROLES
+            ]
+            depts = sorted({i.department_name for i in group})
+            if leads or supports:
+                continue
+            if len(depts) < 2 and len(unclear) <= 1:
+                continue
+            out.append(
+                RuleFinding(
+                    finding_key=f"hard_to_assign:{matter}",
+                    category="hard_to_assign",
+                    matter=matter,
+                    summary=f"事项「{matter}」无人写主责（真空），涉及 {len(depts)} 个部门",
+                    departments=depts,
+                    evidence=[self._evidence(i) for i in group],
+                    confidence="high",
+                    conflict_type="真空",
+                    cluster_key=matter,
+                )
+            )
         return out
 
     def _detect_vague(self, items: list[DutyItem]) -> list[RuleFinding]:
@@ -285,11 +331,4 @@ class StructuralRuleEngine:
 
     @staticmethod
     def _evidence(item: DutyItem) -> dict[str, Any]:
-        return {
-            "department": item.department_name,
-            "office": item.office_name,
-            "matter": item.matter_title,
-            "role": item.role,
-            "text": item.duty_text,
-            "source_ref": item.source_ref,
-        }
+        return evidence_from_item(item)

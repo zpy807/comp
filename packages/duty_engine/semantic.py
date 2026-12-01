@@ -6,7 +6,9 @@ from collections import defaultdict
 
 from common.models import DutyItem
 from duty_engine.cluster import cluster_items, jaccard
+from duty_engine.provenance import evidence_from_item
 from duty_engine.rules import LEAD_ROLES, SUPPORT_ROLES
+from duty_engine.synonyms import near_duplicate
 from duty_engine.types import StrategyHit
 from duty_engine.vector_cluster import cluster_by_vector
 
@@ -44,7 +46,12 @@ class SemanticChannel:
 
             if len(lead_depts) >= 2:
                 pairs = self._pair_scores(leads)
-                if fuzzy:
+                synonymish = any(
+                    near_duplicate(a.matter_title or "", b.matter_title or "")
+                    for i, a in enumerate(leads)
+                    for b in leads[i + 1 :]
+                )
+                if fuzzy and not synonymish:
                     max_sim = max((p.get("title_sim") or 0.0) for p in pairs) if pairs else 0.0
                     if max_sim < self.min_fuzzy_title_sim:
                         # 向量凑到一起、标题却不像同一事项 → 不报重叠
@@ -62,11 +69,11 @@ class SemanticChannel:
                         evidence=[self._ev(i) for i in leads]
                         + ([{"pair_scores": pairs, "role": "semantic_similarity"}] if pairs else []),
                         channel="semantic",
-                        confidence="medium" if fuzzy else "high",
-                        conflict_type="范围打架" if fuzzy else "主责对立",
+                        confidence="high" if (not fuzzy or synonymish) else "medium",
+                        conflict_type="范围打架" if fuzzy and not synonymish else "主责对立",
                         cluster_key=key,
                         strategy="semantic_overlap",
-                        score=0.85 if fuzzy else 0.9,
+                        score=0.9 if (not fuzzy or synonymish) else 0.85,
                     )
                 )
             elif supports and not leads:
@@ -136,10 +143,4 @@ class SemanticChannel:
 
     @staticmethod
     def _ev(item: DutyItem) -> dict:
-        return {
-            "department": item.department_name,
-            "matter": item.matter_title,
-            "role": item.role,
-            "text": item.duty_text,
-            "source_ref": item.source_ref,
-        }
+        return evidence_from_item(item)

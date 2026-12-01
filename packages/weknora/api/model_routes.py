@@ -396,13 +396,17 @@ def mount_model_routes(app, session_factory, data_dir: Path | None = None) -> No
                 err = str(e)
                 raw = None
             elapsed = int((time.perf_counter() - t0) * 1000)
+            # 前台设置页 checkRemoteModel 读 available/message；debug 面板读 ok。
             return _ok(
                 {
                     "ok": ok,
+                    "available": ok,
+                    "message": None if ok else (err or "connection failed"),
                     "elapsed_ms": elapsed,
                     "request": _redact_request_preview(preview),
                     "raw_response": raw,
                     "error": err,
+                    "dimension": (raw or {}).get("dimensions") if isinstance(raw, dict) else None,
                 }
             )
 

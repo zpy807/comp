@@ -116,6 +116,16 @@ const router = createRouter({
           meta: { requiresInit: true, requiresAuth: true }
         },
         {
+          path: "duty-audit",
+          redirect: "/platform/duty-audit/workbench",
+        },
+        {
+          path: "duty-audit/:page",
+          name: "dutyAudit",
+          component: () => import("../views/duty/DutyAuditEmbed.vue"),
+          meta: { requiresInit: true, requiresAuth: true },
+        },
+        {
           path: "knowledge-bases/:kbId",
           name: "knowledgeBaseDetail",
           component: () => import("../views/knowledge/KnowledgeBase.vue"),

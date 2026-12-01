@@ -31,9 +31,15 @@ def build_review_hint(ff: FusedFinding) -> str:
     elif ff.category == "omission":
         parts.append("此为对照框架增强发现；请确认业务上是否必须有人认领主责。")
     elif ff.category == "hard_to_assign":
-        parts.append("出事难落责：请人工指定唯一主责或拆分事项。")
+        if ff.conflict_type == "真空":
+            parts.append("真空：事项无人写主责。请补写唯一主办，或确认是否应拆事项；系统不定谁该主责。")
+        else:
+            parts.append("出事难落责：请人工指定唯一主责或拆分事项。")
     elif ff.category == "conflict":
-        parts.append("说法打架：请对照双方原文，统一角色与流程口径。")
+        if ff.conflict_type == "一般要求与例外未写清":
+            parts.append("一方写原则/例外，一方写绝对口径：请统一边界后再定主责。")
+        else:
+            parts.append("说法打架：请对照双方原文，统一角色与流程口径。")
 
     if "semantic" in ff.channels and "structural" not in ff.channels:
         parts.append("目前主要靠语义通道命中，建议人工复核近义是否确为同一事。")

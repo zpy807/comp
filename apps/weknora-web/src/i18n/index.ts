@@ -28,17 +28,19 @@ const LOCALE_LOADERS: Record<SupportedMainLocale, () => Promise<LocaleModule>> =
 
 export function normalizeMainLocale(raw?: string | null): SupportedMainLocale {
   const trimmed = raw?.trim() ?? ''
-  if ((SUPPORTED_MAIN_LOCALES as readonly string[]).includes(trimmed)) {
-    return trimmed as SupportedMainLocale
-  }
   const lower = trimmed.toLowerCase()
+  // 本部署界面中文统一用简体；历史繁体偏好也迁到 zh-CN
   if (
+    trimmed === 'zh-TW' ||
     lower === 'zh-tw' ||
     lower === 'zh-hk' ||
     lower === 'zh-mo' ||
     lower.startsWith('zh-hant')
   ) {
-    return 'zh-TW'
+    return 'zh-CN'
+  }
+  if ((SUPPORTED_MAIN_LOCALES as readonly string[]).includes(trimmed)) {
+    return trimmed as SupportedMainLocale
   }
   if (lower.startsWith('zh')) return 'zh-CN'
   if (lower.startsWith('en')) return 'en-US'
@@ -75,7 +77,12 @@ function resolveInitialLocale(): SupportedMainLocale {
   const viteEnv = (import.meta as { env?: Record<string, string | undefined> }).env
   const initial =
     readStoredLocale() || resolveDefaultLocale(runtimeDefault, viteEnv?.VITE_DEFAULT_LOCALE)
-  return normalizeMainLocale(initial)
+  const locale = normalizeMainLocale(initial)
+  // 把旧的繁体缓存改写成简体，避免刷新后又变回繁体
+  if (readStoredLocale() && readStoredLocale() !== locale) {
+    writeStoredLocale(locale)
+  }
+  return locale
 }
 
 function isEmbedSurface(): boolean {

@@ -8,6 +8,7 @@ import re
 from collections import defaultdict
 
 from common.models import DutyItem
+from duty_engine.synonyms import near_duplicate, normalize_matter
 
 
 _TOKEN_RE = re.compile(r"[\u4e00-\u9fff]{1,}|[A-Za-z0-9]+")
@@ -18,9 +19,10 @@ def _tokenize(text: str) -> list[str]:
 
 
 def embed_text(text: str, dims: int = 64) -> list[float]:
-    """简易可复现嵌入：token md5 投影到固定维稀疏袋再 L2 归一。"""
+    """简易可复现嵌入：先近义归一，再 token md5 投影到固定维稀疏袋。"""
     vec = [0.0] * dims
-    toks = _tokenize(text)
+    normalized = normalize_matter(text)
+    toks = _tokenize(normalized) or _tokenize(text)
     if not toks:
         return vec
     for t in toks:
@@ -67,6 +69,9 @@ def cluster_by_vector(items: list[DutyItem], threshold: float = 0.62) -> dict[st
     for i in range(len(arr)):
         for j in range(i + 1, len(arr)):
             a, b = arr[i], arr[j]
+            if near_duplicate(a.matter_title or "", b.matter_title or ""):
+                union(a.id, b.id)
+                continue
             if cosine(vectors[a.id], vectors[b.id]) >= threshold:
                 union(a.id, b.id)
 

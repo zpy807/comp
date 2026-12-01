@@ -393,6 +393,8 @@ def build_registry(allowed: list[str] | None) -> ToolRegistry:
     from weknora.agent.tools.collab_tools import COLLAB_HANDLERS
     from weknora.agent.tools.data_tools import data_analysis, data_schema
     from weknora.agent.tools.graph_tools import query_knowledge_graph
+    from weknora.agent.tools.automation_tools import AUTOMATION_HANDLERS
+    from weknora.agent.tools.memory_tools import search_memory
     from weknora.agent.tools.web import web_fetch, web_search
     from weknora.agent.tools.wiki_tools import WIKI_HANDLERS
 
@@ -402,6 +404,7 @@ def build_registry(allowed: list[str] | None) -> ToolRegistry:
         "list_documents": _list_documents,
         "read_document": _read_document,
         "search_conversations": _search_conversations,
+        "search_memory": search_memory,
         "ask_user": _ask_user,
         "thinking": _thinking,
         "todo_write": _todo_write,
@@ -414,6 +417,7 @@ def build_registry(allowed: list[str] | None) -> ToolRegistry:
         "query_knowledge_graph": query_knowledge_graph,
         **WIKI_HANDLERS,
         **COLLAB_HANDLERS,
+        **AUTOMATION_HANDLERS,
     }
     eff = effective_allowed_tools(allowed)
     for name in eff:
@@ -438,6 +442,11 @@ def build_registry(allowed: list[str] | None) -> ToolRegistry:
                 raise scope_a_tool_error(_n)
 
             reg.register(name, _always_stub, allowed=False)
+
+    # 自动化操作对助手默认可用（与 Go x-agent automation.* 对齐）
+    for name in AUTOMATION_HANDLERS:
+        if reg.has(name):
+            reg.register(name, AUTOMATION_HANDLERS[name], allowed=True)
     return reg
 
 

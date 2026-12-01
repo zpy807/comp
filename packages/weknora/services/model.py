@@ -63,41 +63,23 @@ def _kv_put(session: Session | None, tenant_id: int, key: str, value: dict[str, 
 
 
 def get_memory_config(tenant_id: int = 1, *, session: Session | None = None) -> dict[str, Any]:
-    base = {
-        "enabled": False,
-        "write_mode": "explicit_only",
-        "extract_model_id": "",
-        "max_items": 200,
-        "extract_delay_seconds": 30,
-        "extract_min_interval_seconds": 60,
-        "extract_instructions": "",
-        "interest_threshold": 3,
-        "retrieval_conditioning": True,
-        "embedding_model_id": "",
-        "vector_recall": True,
-    }
+    from weknora.types.memory import normalize_memory_config
+
     stored = _kv_get(session, tenant_id, _KV_MEMORY_CONFIG)
     if stored:
-        base.update(stored)
+        base = normalize_memory_config(stored)
         _MEMORY_CONFIG[tenant_id] = dict(base)
     else:
-        base.update(_MEMORY_CONFIG.get(tenant_id) or {})
+        base = normalize_memory_config(_MEMORY_CONFIG.get(tenant_id) or {})
     return base
 
 
 def set_memory_config(
     tenant_id: int, body: dict[str, Any], *, session: Session | None = None
 ) -> dict[str, Any]:
-    cur = get_memory_config(tenant_id, session=session)
-    for k in cur:
-        if k in body:
-            cur[k] = body[k]
-    cur["enabled"] = bool(cur.get("enabled"))
-    cur["retrieval_conditioning"] = bool(cur.get("retrieval_conditioning"))
-    cur["vector_recall"] = bool(cur.get("vector_recall"))
-    cur["extract_model_id"] = str(cur.get("extract_model_id") or "")
-    cur["embedding_model_id"] = str(cur.get("embedding_model_id") or "")
-    cur["write_mode"] = str(cur.get("write_mode") or "explicit_only")
+    from weknora.types.memory import normalize_memory_config
+
+    cur = normalize_memory_config({**get_memory_config(tenant_id, session=session), **(body or {})})
     _MEMORY_CONFIG[tenant_id] = cur
     _kv_put(session, tenant_id, _KV_MEMORY_CONFIG, cur)
     return cur

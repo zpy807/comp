@@ -158,16 +158,26 @@ class WekPendingAction(WekBase):
 
 
 class WekAuditLog(WekBase):
+    """对齐 Go types.AuditLog；保留 actor/detail 以兼容旧写入路径。"""
+
     __tablename__ = "wek_audit_logs"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, default=0, index=True)
+    # 旧字段：部分调用仍写 actor；新路径优先 actor_user_id
     actor: Mapped[str] = mapped_column(String(64), default="")
+    actor_user_id: Mapped[str] = mapped_column(String(36), default="")
+    actor_role: Mapped[str] = mapped_column(String(32), default="")
     action: Mapped[str] = mapped_column(String(128), default="")
-    outcome: Mapped[str] = mapped_column(String(32), default="success")
     scope_type: Mapped[str] = mapped_column(String(32), default="")
     scope_id: Mapped[str] = mapped_column(String(64), default="")
     target_type: Mapped[str] = mapped_column(String(64), default="")
     target_id: Mapped[str] = mapped_column(String(64), default="")
+    target_user_id: Mapped[str] = mapped_column(String(36), default="")
+    request_path: Mapped[str] = mapped_column(String(512), default="")
+    request_method: Mapped[str] = mapped_column(String(16), default="")
+    outcome: Mapped[str] = mapped_column(String(32), default="success")
+    # detail 即 Go 的 details JSON；API 序列化时同时暴露 details
     detail: Mapped[Any] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
@@ -220,9 +230,25 @@ class WekAsyncTask(WekBase):
     payload: Mapped[Any] = mapped_column(JSON, default=dict)
     result: Mapped[Any] = mapped_column(JSON, default=dict)
     error_message: Mapped[str] = mapped_column(Text, default="")
+    # Lite 模式队列名：default / parse / wiki 等，缺省时由 task_type 推断
+    queue: Mapped[str] = mapped_column(String(64), default="default")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
     finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class WekTaskDeadLetter(WekBase):
+    """失败任务死信（对齐 asynq archived / 本地落库）。"""
+
+    __tablename__ = "wek_task_dead_letters"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    scope: Mapped[str] = mapped_column(String(64), default="")
+    scope_id: Mapped[str] = mapped_column(String(64), default="")
+    task_type: Mapped[str] = mapped_column(String(64), default="")
+    last_error: Mapped[str] = mapped_column(Text, default="")
+    payload: Mapped[Any] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
 
 class WekVectorStore(WekBase):
@@ -303,6 +329,349 @@ class WekTenantKV(WekBase):
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     value: Mapped[Any] = mapped_column(JSON, default=dict)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class WekSession(WekBase):
+    """对话会话（对齐 Go Session）。"""
+
+    __tablename__ = "wek_sessions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, default=1, index=True)
+    user_id: Mapped[str] = mapped_column(String(64), default="")
+    title: Mapped[str] = mapped_column(String(256), default="新对话")
+    description: Mapped[str] = mapped_column(Text, default="")
+    kind: Mapped[str] = mapped_column(String(32), default="")  # '' | assistant
+    source: Mapped[str] = mapped_column(String(32), default="web")  # web|api|im|embed
+    project_dir: Mapped[str] = mapped_column(String(1024), default="")
+    is_pinned: Mapped[bool] = mapped_column(Boolean, default=False)
+    parent_session_id: Mapped[str] = mapped_column(String(36), default="")
+    fork_message_id: Mapped[str] = mapped_column(String(36), default="")
+    is_fork: Mapped[bool] = mapped_column(Boolean, default=False)
+    agent_id: Mapped[str] = mapped_column(String(36), default="")
+    reasoning_effort: Mapped[str] = mapped_column(String(32), default="")
+    meta: Mapped[Any] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class WekMessage(WekBase):
+    """会话消息。"""
+
+    __tablename__ = "wek_messages"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    session_id: Mapped[str] = mapped_column(String(36), index=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, default=1)
+    role: Mapped[str] = mapped_column(String(32), default="user")
+    content: Mapped[str] = mapped_column(Text, default="")
+    request_id: Mapped[str] = mapped_column(String(64), default="")
+    is_completed: Mapped[bool] = mapped_column(Boolean, default=True)
+    run_state: Mapped[str] = mapped_column(String(32), default="")
+    mentioned_items: Mapped[Any] = mapped_column(JSON, default=list)
+    knowledge_references: Mapped[Any] = mapped_column(JSON, default=list)
+    agent_steps: Mapped[Any] = mapped_column(JSON, default=list)
+    attachment_ids: Mapped[Any] = mapped_column(JSON, default=list)
+    meta: Mapped[Any] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class WekTemporaryDocument(WekBase):
+    """会话临时附件（不进知识库索引）。"""
+
+    __tablename__ = "wek_temporary_documents"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, default=1, index=True)
+    session_id: Mapped[str] = mapped_column(String(36), index=True)
+    file_name: Mapped[str] = mapped_column(String(512), default="")
+    file_type: Mapped[str] = mapped_column(String(64), default="")
+    file_size: Mapped[int] = mapped_column(Integer, default=0)
+    mime_type: Mapped[str] = mapped_column(String(128), default="")
+    storage_path: Mapped[str] = mapped_column(String(1024), default="")
+    status: Mapped[str] = mapped_column(String(32), default="uploaded")
+    token_count: Mapped[int] = mapped_column(Integer, default=0)
+    chunk_count: Mapped[int] = mapped_column(Integer, default=0)
+    content_text: Mapped[str] = mapped_column(Text, default="")
+    image_refs: Mapped[Any] = mapped_column(JSON, default=list)
+    error_message: Mapped[str] = mapped_column(Text, default="")
+    agent_id: Mapped[str] = mapped_column(String(36), default="")
+    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class WekSessionSteer(WekBase):
+    """运行中追加消息队列。"""
+
+    __tablename__ = "wek_session_steers"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    session_id: Mapped[str] = mapped_column(String(36), index=True)
+    assistant_message_id: Mapped[str] = mapped_column(String(36), default="")
+    content: Mapped[str] = mapped_column(Text, default="")
+    delivery: Mapped[str] = mapped_column(String(16), default="after")  # inject|after
+    mentioned_items: Mapped[Any] = mapped_column(JSON, default=list)
+    consumed: Mapped[bool] = mapped_column(Boolean, default=False)
+    dropped: Mapped[bool] = mapped_column(Boolean, default=False)
+    user_message_id: Mapped[str] = mapped_column(String(36), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class WekSessionArtifact(WekBase):
+    """智能体生成的会话产物。"""
+
+    __tablename__ = "wek_session_artifacts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    session_id: Mapped[str] = mapped_column(String(36), index=True)
+    message_id: Mapped[str] = mapped_column(String(36), index=True)
+    index: Mapped[int] = mapped_column(Integer, default=0)
+    handle: Mapped[str] = mapped_column(String(128), default="")
+    file_name: Mapped[str] = mapped_column(String(512), default="")
+    file_type: Mapped[str] = mapped_column(String(64), default="")
+    file_size: Mapped[int] = mapped_column(Integer, default=0)
+    source_path: Mapped[str] = mapped_column(String(1024), default="")
+    storage_path: Mapped[str] = mapped_column(String(1024), default="")
+    version_count: Mapped[int] = mapped_column(Integer, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class WekChatHistoryIndex(WekBase):
+    """跨会话消息检索索引（关键词；可选向量字段）。"""
+
+    __tablename__ = "wek_chat_history_index"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, default=1, index=True)
+    session_id: Mapped[str] = mapped_column(String(36), index=True)
+    request_id: Mapped[str] = mapped_column(String(64), default="", index=True)
+    session_title: Mapped[str] = mapped_column(String(256), default="")
+    query_content: Mapped[str] = mapped_column(Text, default="")
+    answer_content: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class WekMemorySubject(WekBase):
+    """记忆身份空间（对齐 Go memory_subjects）。"""
+
+    __tablename__ = "wek_memory_subjects"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, default=1, index=True)
+    subject_id: Mapped[str] = mapped_column(String(512), default="", index=True)
+    principal_type: Mapped[str] = mapped_column(String(32), default="web_user")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    block_text: Mapped[str] = mapped_column(Text, default="")
+    item_count: Mapped[int] = mapped_column(Integer, default=0)
+    write_generation: Mapped[int] = mapped_column(Integer, default=0)
+    pending_sessions: Mapped[Any] = mapped_column(JSON, default=list)
+    meta: Mapped[Any] = mapped_column(JSON, default=dict)
+    last_extracted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    extract_cursor: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    consolidated_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    forced_consolidated_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class WekMemoryItem(WekBase):
+    """跨会话长期记忆条目。"""
+
+    __tablename__ = "wek_memory_items"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, default=1, index=True)
+    user_id: Mapped[str] = mapped_column(String(64), default="", index=True)
+    subject_uuid: Mapped[str] = mapped_column(String(36), default="", index=True)
+    kind: Mapped[str] = mapped_column(String(32), default="fact")
+    content: Mapped[str] = mapped_column(Text, default="")
+    topic: Mapped[str] = mapped_column(String(255), default="")
+    normalized_key: Mapped[str] = mapped_column(String(255), default="")
+    importance: Mapped[int] = mapped_column(Integer, default=3)
+    origin: Mapped[str] = mapped_column(String(32), default="manual")
+    status: Mapped[str] = mapped_column(String(32), default="active")
+    source_session_id: Mapped[str] = mapped_column(String(36), default="")
+    source_message_id: Mapped[str] = mapped_column(String(36), default="")
+    replaces_id: Mapped[str] = mapped_column(String(36), default="")
+    superseded_by: Mapped[str] = mapped_column(String(36), default="")
+    use_count: Mapped[int] = mapped_column(Integer, default=0)
+    meta: Mapped[Any] = mapped_column(JSON, default=dict)
+    valid_from: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    invalid_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    last_used_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class WekMemoryTopicStat(WekBase):
+    """主题跟踪（提升为 interest 前）。"""
+
+    __tablename__ = "wek_memory_topic_stats"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, default=1, index=True)
+    subject_uuid: Mapped[str] = mapped_column(String(36), default="", index=True)
+    topic: Mapped[str] = mapped_column(String(255), default="")
+    aliases: Mapped[Any] = mapped_column(JSON, default=list)
+    hits: Mapped[int] = mapped_column(Integer, default=0)
+    threshold: Mapped[int] = mapped_column(Integer, default=3)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class WekMemoryDocAffinity(WekBase):
+    """文档偏好（反复引用的文档）。"""
+
+    __tablename__ = "wek_memory_doc_affinities"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, default=1, index=True)
+    subject_uuid: Mapped[str] = mapped_column(String(36), default="", index=True)
+    knowledge_id: Mapped[str] = mapped_column(String(36), default="")
+    knowledge_base_id: Mapped[str] = mapped_column(String(36), default="")
+    title: Mapped[str] = mapped_column(String(512), default="")
+    hits: Mapped[int] = mapped_column(Integer, default=0)
+    last_used_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class WekMemoryTombstone(WekBase):
+    """拒绝/抑制记录，减少重复提取。"""
+
+    __tablename__ = "wek_memory_tombstones"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, default=1, index=True)
+    subject_uuid: Mapped[str] = mapped_column(String(36), default="", index=True)
+    kind: Mapped[str] = mapped_column(String(32), default="item")  # item|topic
+    key: Mapped[str] = mapped_column(String(512), default="")
+    content: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class WekAutomation(WekBase):
+    """定时自动化任务（对齐 Go types.Automation）。"""
+
+    __tablename__ = "wek_automations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, default=1, index=True)
+    owner_user_id: Mapped[str] = mapped_column(String(64), default="", index=True)
+    name: Mapped[str] = mapped_column(String(255), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    model_id: Mapped[str] = mapped_column(String(64), default="")
+    instruction: Mapped[str] = mapped_column(Text, default="")
+    trigger_config: Mapped[Any] = mapped_column(JSON, default=dict)
+    session_mode: Mapped[str] = mapped_column(String(16), default="per_run")
+    persistent_session_id: Mapped[str] = mapped_column(String(36), default="")
+    carry_last_result: Mapped[bool] = mapped_column(Boolean, default=False)
+    misfire_policy: Mapped[str] = mapped_column(String(16), default="skip")
+    overlap_policy: Mapped[str] = mapped_column(String(16), default="skip")
+    access_level: Mapped[str] = mapped_column(String(16), default="confirm")
+    approval_timeout_minutes: Mapped[int] = mapped_column(Integer, default=1440)
+    limits: Mapped[Any] = mapped_column(JSON, default=dict)
+    notify_on_success: Mapped[bool] = mapped_column(Boolean, default=False)
+    next_run_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, index=True)
+    last_run_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    last_success_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    last_run_status: Mapped[str] = mapped_column(String(32), default="")
+    consecutive_failures: Mapped[int] = mapped_column(Integer, default=0)
+    paused_reason: Mapped[str] = mapped_column(Text, default="")
+    version: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class WekAutomationRun(WekBase):
+    """一次自动化执行记录。"""
+
+    __tablename__ = "wek_automation_runs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    automation_id: Mapped[str] = mapped_column(String(36), default="", index=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, default=1)
+    scheduled_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    trigger_kind: Mapped[str] = mapped_column(String(16), default="schedule")
+    status: Mapped[str] = mapped_column(String(32), default="queued", index=True)
+    session_id: Mapped[str] = mapped_column(String(36), default="")
+    user_message_id: Mapped[str] = mapped_column(String(36), default="")
+    assistant_message_id: Mapped[str] = mapped_column(String(36), default="")
+    owner_instance: Mapped[str] = mapped_column(String(36), default="")
+    lease_until: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    pending_prompt_id: Mapped[str] = mapped_column(String(36), default="")
+    resume: Mapped[bool] = mapped_column(Boolean, default=False)
+    cancel_requested: Mapped[bool] = mapped_column(Boolean, default=False)
+    execution_duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    answer: Mapped[str] = mapped_column(Text, default="")
+    error: Mapped[str] = mapped_column(Text, default="")
+    usage: Mapped[Any] = mapped_column(JSON, default=dict)
+    started_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class WekNotification(WekBase):
+    """站内通知（自动化结果/审批等）。"""
+
+    __tablename__ = "wek_notifications"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, default=1, index=True)
+    user_id: Mapped[str] = mapped_column(String(64), default="", index=True)
+    kind: Mapped[str] = mapped_column(String(64), default="")
+    title: Mapped[str] = mapped_column(String(255), default="")
+    body: Mapped[str] = mapped_column(Text, default="")
+    link: Mapped[str] = mapped_column(String(512), default="")
+    source_type: Mapped[str] = mapped_column(String(64), default="")
+    source_id: Mapped[str] = mapped_column(String(64), default="")
+    read_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class WekAutomationGrant(WekBase):
+    """自动化长期授权（从历史审批提升）。"""
+
+    __tablename__ = "wek_automation_grants"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, default=1, index=True)
+    automation_id: Mapped[str] = mapped_column(String(36), default="", index=True)
+    owner_user_id: Mapped[str] = mapped_column(String(64), default="")
+    grant_key: Mapped[str] = mapped_column(String(255), default="")
+    label: Mapped[str] = mapped_column(String(255), default="")
+    risk: Mapped[str] = mapped_column(String(32), default="")
+    prompt_id: Mapped[str] = mapped_column(String(36), default="")
+    tool: Mapped[str] = mapped_column(String(128), default="")
+    lapse: Mapped[str] = mapped_column(String(255), default="")
+    last_used_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class WekAutomationPrompt(WekBase):
+    """自动化运行中的审批请求。"""
+
+    __tablename__ = "wek_automation_prompts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, default=1)
+    automation_id: Mapped[str] = mapped_column(String(36), default="", index=True)
+    run_id: Mapped[str] = mapped_column(String(36), default="", index=True)
+    tool: Mapped[str] = mapped_column(String(128), default="")
+    grant_key: Mapped[str] = mapped_column(String(255), default="")
+    label: Mapped[str] = mapped_column(String(255), default="")
+    risk: Mapped[str] = mapped_column(String(32), default="write")
+    status: Mapped[str] = mapped_column(String(32), default="pending")  # pending|approved|rejected|failed|expired
+    detail: Mapped[Any] = mapped_column(JSON, default=dict)
+    asked_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    answered_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
 
 class WekWikiPage(WekBase):
@@ -481,12 +850,32 @@ _KN_EXTRA_COLS = {
     "profile": "JSON DEFAULT '{}'",
 }
 
+_MEMORY_ITEM_EXTRA_COLS = {
+    "subject_uuid": "VARCHAR(36) DEFAULT ''",
+    "normalized_key": "VARCHAR(255) DEFAULT ''",
+    "replaces_id": "VARCHAR(36) DEFAULT ''",
+    "superseded_by": "VARCHAR(36) DEFAULT ''",
+    "valid_from": "DATETIME",
+    "invalid_at": "DATETIME",
+    "expires_at": "DATETIME",
+}
+
 _AUDIT_EXTRA_COLS = {
+    "tenant_id": "INTEGER DEFAULT 0",
+    "actor_user_id": "VARCHAR(36) DEFAULT ''",
+    "actor_role": "VARCHAR(32) DEFAULT ''",
     "outcome": "VARCHAR(32) DEFAULT 'success'",
     "scope_type": "VARCHAR(32) DEFAULT ''",
     "scope_id": "VARCHAR(64) DEFAULT ''",
     "target_type": "VARCHAR(64) DEFAULT ''",
     "target_id": "VARCHAR(64) DEFAULT ''",
+    "target_user_id": "VARCHAR(36) DEFAULT ''",
+    "request_path": "VARCHAR(512) DEFAULT ''",
+    "request_method": "VARCHAR(16) DEFAULT ''",
+}
+
+_ASYNC_TASK_EXTRA_COLS = {
+    "queue": "VARCHAR(64) DEFAULT 'default'",
 }
 
 _AGENT_EXTRA_COLS = {
@@ -528,6 +917,15 @@ _WIKI_ISSUE_EXTRA_COLS = {
     "deleted_at": "DATETIME",
 }
 
+_MODEL_EXTRA_COLS = {
+    "display_name": "VARCHAR(255) DEFAULT ''",
+    "description": "TEXT DEFAULT ''",
+    "is_builtin": "BOOLEAN DEFAULT 0",
+    "managed_by": "VARCHAR(32) DEFAULT ''",
+    "status": "VARCHAR(32) DEFAULT 'active'",
+    "deleted_at": "DATETIME",
+}
+
 
 def _sqlite_add_missing_columns(engine, db_url: str) -> None:
     if not db_url.startswith("sqlite"):
@@ -558,6 +956,9 @@ def _sqlite_add_missing_columns(engine, db_url: str) -> None:
         _ensure("wek_knowledge_bases", _KB_EXTRA_COLS)
         _ensure("wek_knowledges", _KN_EXTRA_COLS)
         _ensure("wek_audit_logs", _AUDIT_EXTRA_COLS)
+        _ensure("wek_async_tasks", _ASYNC_TASK_EXTRA_COLS)
         _ensure("wek_agents", _AGENT_EXTRA_COLS)
+        _ensure("wek_models", _MODEL_EXTRA_COLS)
         _ensure("wek_wiki_pages", _WIKI_PAGE_EXTRA_COLS)
         _ensure("wek_wiki_issues", _WIKI_ISSUE_EXTRA_COLS)
+        _ensure("wek_memory_items", _MEMORY_ITEM_EXTRA_COLS)

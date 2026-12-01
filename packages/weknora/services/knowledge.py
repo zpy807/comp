@@ -842,15 +842,93 @@ class KnowledgeService:
             self.session.flush()
         return self._to_dto(row)
 
-    def ListSpans(self, knowledge_id: str) -> dict[str, Any]:
-        self._get(knowledge_id)
+    def ListSpans(self, knowledge_id: str, attempt: int | None = None) -> dict[str, Any]:
+        """返回前端时间线期望的树形 trace（同时保留扁平 spans 兼容字段）。"""
+        row = self._get(knowledge_id)
         rows = (
             self.session.query(WekKnowledgeSpan)
             .filter_by(knowledge_id=knowledge_id)
             .order_by(WekKnowledgeSpan.started_at)
             .all()
         )
-        spans = [
+        attempt_ids: list[str] = []
+        for r in rows:
+            if r.attempt_id and r.attempt_id not in attempt_ids:
+                attempt_ids.append(r.attempt_id)
+        latest_attempt = len(attempt_ids)
+        selected = latest_attempt
+        if attempt is not None and int(attempt) > 0:
+            selected = min(int(attempt), latest_attempt) if latest_attempt else int(attempt)
+        selected_id = attempt_ids[selected - 1] if selected and attempt_ids else ""
+        selected_rows = [r for r in rows if (not selected_id) or r.attempt_id == selected_id]
+
+        def _node_status(raw: str) -> str:
+            s = (raw or "").lower()
+            if s in {"success", "completed", "done"}:
+                return "done"
+            if s in {"failed", "error"}:
+                return "failed"
+            if s in {"running", "processing"}:
+                return "running"
+            if s in {"cancelled", "canceled"}:
+                return "cancelled"
+            if s in {"skipped"}:
+                return "skipped"
+            return s or "pending"
+
+        children = []
+        for r in selected_rows:
+            meta = dict(r.meta or {})
+            children.append(
+                {
+                    "span_id": r.id,
+                    "parent_span_id": meta.get("parent_span_id") or "",
+                    "name": r.stage,
+                    "kind": meta.get("kind") or "stage",
+                    "status": _node_status(r.status),
+                    "started_at": r.started_at.isoformat() if r.started_at else None,
+                    "finished_at": r.ended_at.isoformat() if r.ended_at else None,
+                    "duration_ms": r.duration_ms,
+                    "error_code": meta.get("error_code") or "",
+                    "error_message": r.message or "",
+                    "input": meta.get("input"),
+                    "output": meta.get("output"),
+                    "metadata": meta,
+                    "children": meta.get("children") or [],
+                }
+            )
+        # 若 meta 里带了 parent_span_id，组装嵌套树；否则阶段并列挂在根下
+        by_id = {c["span_id"]: c for c in children}
+        roots = []
+        for c in children:
+            parent = c.get("parent_span_id") or ""
+            if parent and parent in by_id:
+                by_id[parent].setdefault("children", []).append(c)
+            else:
+                roots.append(c)
+
+        if any(n["status"] == "failed" for n in children):
+            root_status = "failed"
+        elif any(n["status"] in {"running", "pending"} for n in children):
+            root_status = "running"
+        elif children:
+            root_status = "done"
+        else:
+            root_status = "pending"
+
+        last_error = None
+        if (row.parse_status or "").lower() == ParseStatus.FAILED or any(
+            n["status"] == "failed" for n in children
+        ):
+            failed = next((n for n in reversed(children) if n["status"] == "failed"), None)
+            last_error = {
+                "name": (failed or {}).get("name") or "parse",
+                "error_code": (failed or {}).get("error_code") or "parse_failed",
+                "error_message": (failed or {}).get("error_message") or row.error_message or "",
+                "finished_at": (failed or {}).get("finished_at"),
+            }
+
+        flat_spans = [
             {
                 "id": r.id,
                 "knowledge_id": r.knowledge_id,
@@ -863,9 +941,36 @@ class KnowledgeService:
                 "duration_ms": r.duration_ms,
                 "meta": r.meta or {},
             }
-            for r in rows
+            for r in selected_rows
         ]
-        return {"spans": spans, "has_trace": bool(spans)}
+        last_activity = None
+        if selected_rows:
+            last = max(selected_rows, key=lambda x: x.ended_at or x.started_at)
+            last_activity = (last.ended_at or last.started_at).isoformat()
+
+        return {
+            "knowledge_id": knowledge_id,
+            "attempt": selected or 0,
+            "latest_attempt": latest_attempt,
+            "current_attempt": selected or 0,
+            "parse_status": row.parse_status or "",
+            "current_stage": roots[-1]["name"] if roots else "",
+            "trace": {
+                "span_id": f"trace-{knowledge_id}-{selected or 0}",
+                "parent_span_id": "",
+                "name": "knowledge.process",
+                "kind": "trace",
+                "status": root_status,
+                "started_at": roots[0]["started_at"] if roots else None,
+                "finished_at": roots[-1]["finished_at"] if roots else None,
+                "duration_ms": sum(int(c.get("duration_ms") or 0) for c in children),
+                "children": roots,
+            },
+            "last_error": last_error,
+            "last_activity_at": last_activity,
+            "spans": flat_spans,
+            "has_trace": bool(children),
+        }
 
     def GetBatch(self, ids: list[str]) -> list[Knowledge]:
         if not ids:

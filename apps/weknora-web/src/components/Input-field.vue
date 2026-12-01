@@ -1180,11 +1180,37 @@ const ensureModelSelection = () => {
   if (shared && !selectedSharedAgent.value) return;
   const isAvailable = (id: string | null | undefined) =>
     !!id && ((shared && id === agentModelId.value) || availableModels.value.some(model => model.id === id));
-  const lastPick = readLastChatModelID();
-  if (lastPick && !isAvailable(lastPick)) writeLastChatModelID('');
+  let lastPick = readLastChatModelID();
+  if (lastPick && !isAvailable(lastPick)) {
+    writeLastChatModelID('');
+    lastPick = '';
+  }
+  // 本地桩模型不要压过空间默认的真实对话模型（例如 DeepSeek）
+  const spaceDefault = selectInitialModelId(availableModels.value, 'KnowledgeQA') || '';
+  if (
+    lastPick === 'local-summary'
+    && spaceDefault
+    && spaceDefault !== 'local-summary'
+    && isAvailable(spaceDefault)
+  ) {
+    writeLastChatModelID(spaceDefault);
+    lastPick = spaceDefault;
+  }
+  if (isAvailable(selectedModelId.value) && selectedModelId.value !== 'local-summary') return;
+  if (
+    selectedModelId.value === 'local-summary'
+    && spaceDefault
+    && spaceDefault !== 'local-summary'
+    && isAvailable(spaceDefault)
+  ) {
+    settingsStore.updateConversationModels({
+      selectedChatModelId: spaceDefault,
+      summaryModelId: spaceDefault,
+    });
+    return;
+  }
   if (isAvailable(selectedModelId.value)) return;
-  const replacement = [lastPick, agentModelId.value].find(isAvailable)
-    || selectInitialModelId(availableModels.value, 'KnowledgeQA') || '';
+  const replacement = [lastPick, agentModelId.value, spaceDefault].find(isAvailable) || '';
   if (replacement !== selectedModelId.value) {
     settingsStore.updateConversationModels({ selectedChatModelId: replacement, summaryModelId: replacement });
   }

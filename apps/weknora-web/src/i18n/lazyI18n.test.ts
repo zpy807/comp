@@ -97,12 +97,12 @@ test('embed i18n synchronizes shared utility i18n synchronously and merges full 
   await setI18nLanguage('zh-CN')
 })
 
-test('normalizeMainLocale resolves BCP-47 tags and Traditional Chinese variants', () => {
+test('normalizeMainLocale resolves BCP-47 tags; Chinese UI stays Simplified', () => {
   assert.equal(normalizeMainLocale('zh-CN'), 'zh-CN')
   assert.equal(normalizeMainLocale('zh'), 'zh-CN')
-  assert.equal(normalizeMainLocale('zh-TW'), 'zh-TW')
-  assert.equal(normalizeMainLocale('zh-HK'), 'zh-TW')
-  assert.equal(normalizeMainLocale('zh-Hant-TW'), 'zh-TW')
+  assert.equal(normalizeMainLocale('zh-TW'), 'zh-CN')
+  assert.equal(normalizeMainLocale('zh-HK'), 'zh-CN')
+  assert.equal(normalizeMainLocale('zh-Hant-TW'), 'zh-CN')
   assert.equal(normalizeMainLocale('en-GB'), 'en-US')
   assert.equal(normalizeMainLocale('ja'), 'ja-JP')
   assert.equal(normalizeMainLocale('ko'), 'ko-KR')

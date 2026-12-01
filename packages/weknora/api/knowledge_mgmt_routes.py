@@ -300,10 +300,14 @@ def mount_knowledge_mgmt(app, session_factory, data_dir: Path) -> None:
                 data, filename = kn.BatchDownloadZip(kb_id, ids)
             except ValueError as exc:
                 raise HTTPException(400, str(exc)) from exc
+        from weknora.services.preview_security import content_disposition
+
         return Response(
             content=data,
             media_type="application/zip",
-            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+            headers={
+                "Content-Disposition": content_disposition("attachment", filename)
+            },
         )
 
     # ---- 标签 ----
@@ -495,17 +499,17 @@ def mount_knowledge_mgmt(app, session_factory, data_dir: Path) -> None:
                 raise HTTPException(404, str(exc)) from exc
 
     @router.get("/knowledge/{knowledge_id}/spans")
-    def knowledge_spans(knowledge_id: str):
+    def knowledge_spans(knowledge_id: str, attempt: int | None = None):
         with session_factory() as session:
             _, kn, *_ = _svc(session)
             try:
-                return _ok(kn.ListSpans(knowledge_id))
+                return _ok(kn.ListSpans(knowledge_id, attempt=attempt))
             except ValueError as exc:
                 raise HTTPException(404, str(exc)) from exc
 
     @router.get("/knowledge/{knowledge_id}/stages")
-    def knowledge_stages(knowledge_id: str):
-        return knowledge_spans(knowledge_id)
+    def knowledge_stages(knowledge_id: str, attempt: int | None = None):
+        return knowledge_spans(knowledge_id, attempt=attempt)
 
     @router.post("/knowledge/{knowledge_id}/regenerate-summary")
     def regen_summary(knowledge_id: str):

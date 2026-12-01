@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections import defaultdict
 
 from common.models import DutyItem
+from duty_engine.synonyms import near_duplicate, normalize_matter
 
 
 def _char_ngrams(text: str, n: int = 2) -> set[str]:
@@ -25,7 +26,7 @@ def cluster_items(
     threshold: float = 0.55,
     enabled: bool = True,
 ) -> dict[str, list[DutyItem]]:
-    """近义聚类：关则按事项标题精确分组；开则用字二元组相似度并组。"""
+    """近义聚类：关则按事项标题精确分组；开则同义归一 + 字二元组相似度并组。"""
     if not enabled:
         groups: dict[str, list[DutyItem]] = defaultdict(list)
         for item in items:
@@ -53,8 +54,12 @@ def cluster_items(
     for i in range(len(lead_or_all)):
         for j in range(i + 1, len(lead_or_all)):
             a, b = lead_or_all[i], lead_or_all[j]
+            if near_duplicate(a.matter_title or "", b.matter_title or ""):
+                union(a.id, b.id)
+                continue
             score = max(
                 jaccard(a.matter_title, b.matter_title),
+                jaccard(normalize_matter(a.matter_title), normalize_matter(b.matter_title)),
                 jaccard(a.matter_title + a.duty_text[:40], b.matter_title + b.duty_text[:40]) * 0.9,
             )
             if score >= threshold:

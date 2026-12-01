@@ -84,6 +84,30 @@ def mount_soft_compat(app) -> None:
     def auth_register(_body: LoginIn = LoginIn()):
         return _login_payload()
 
+    @router.post("/auth/invitations/lookup")
+    def auth_invitation_lookup(body: dict = Body(default_factory=dict)):
+        # 公开端点：由 PublicAuthRateLimitMiddleware 按 IP 限流
+        token = str((body or {}).get("token") or "").strip()
+        if not token:
+            return {"success": False, "error": "token required"}
+        return {
+            "success": True,
+            "data": {
+                "valid": False,
+                "token_present": True,
+                "tenant": None,
+                "message": "invitation not found",
+            },
+        }
+
+    @router.post("/auth/register-by-invite")
+    def auth_register_by_invite(body: dict = Body(default_factory=dict)):
+        # 公开端点：由 PublicAuthRateLimitMiddleware 按 IP 限流
+        token = str((body or {}).get("token") or "").strip()
+        if not token:
+            return {"success": False, "error": "token required"}
+        return {"success": False, "error": "invitation not found"}
+
     @router.get("/auth/config")
     def auth_config():
         return {
@@ -145,23 +169,23 @@ def mount_soft_compat(app) -> None:
 
     @router.get("/system/capabilities")
     def system_capabilities():
-        # 只声明 Scope A 需要的能力；沙箱/组织等明确关掉，避免侧栏又冒出来。
+        # 对齐官方侧栏能力：组织入口打开；沙箱/IM 等仍关闭（产物页依赖沙箱，暂不开放）。
         caps = {
             "agents": {"supported": True},
-            "organizations": {"supported": False, "reason": "scope-a"},
-            "integrations.im": {"supported": False, "reason": "scope-a"},
-            "integrations.embed": {"supported": False, "reason": "scope-a"},
+            "organizations": {"supported": True},
+            "integrations.im": {"supported": False, "reason": "not-ported"},
+            "integrations.embed": {"supported": True},
             "integrations.api": {"supported": True},
-            "integrations.mcpserver": {"supported": False, "reason": "scope-a"},
-            "settings.mcp": {"supported": False, "reason": "scope-a"},
+            "integrations.mcpserver": {"supported": False, "reason": "not-ported"},
+            "settings.mcp": {"supported": False, "reason": "not-ported"},
             "settings.websearch": {"supported": True},
             "settings.vectorstore": {"supported": True},
             "settings.storage": {"supported": True},
-            "settings.sandbox": {"supported": False, "reason": "scope-a"},
-            "settings.sandbox.docker": {"supported": False, "reason": "scope-a"},
-            "settings.sandbox.host": {"supported": False, "reason": "scope-a"},
-            "settings.sandbox.remote": {"supported": False, "reason": "scope-a"},
-            "settings.sandbox.user_allocation": {"supported": False, "reason": "scope-a"},
+            "settings.sandbox": {"supported": False, "reason": "not-ported"},
+            "settings.sandbox.docker": {"supported": False, "reason": "not-ported"},
+            "settings.sandbox.host": {"supported": False, "reason": "not-ported"},
+            "settings.sandbox.remote": {"supported": False, "reason": "not-ported"},
+            "settings.sandbox.user_allocation": {"supported": False, "reason": "not-ported"},
             "settings.graph": {"supported": True},
             "knowledge.graph": {"supported": True},
         }
@@ -306,10 +330,7 @@ def mount_soft_compat(app) -> None:
 
     # GET /models 由 mount_model_routes 提供真实列表（含本地种子）
 
-    @router.get("/notifications")
-    def notifications(limit: int = 20):
-        _ = limit
-        return _ok([])
+    # /notifications 由 mount_automation_routes 提供真实实现
 
     @router.get("/system/info")
     def system_info():

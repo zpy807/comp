@@ -238,6 +238,10 @@ def test_chunk_edit_gates_faq_quota_search_preview(tmp_path: Path):
     assert media == "application/octet-stream"
     assert disp.startswith("attachment")
     assert headers.get("X-Content-Type-Options") == "nosniff"
+    # 中文文件名必须走 filename*，否则响应头 latin-1 编码会 500
+    _, cn_disp, _ = preview_headers_and_media("docx", "图像识别相关需求.docx")
+    assert "filename*=UTF-8''" in cn_disp
+    assert cn_disp.encode("latin-1")
 
     # FAQ CRUD + search
     faq_kb = c.post("/api/v1/knowledge-bases", json={"name": "faq", "type": "faq"})

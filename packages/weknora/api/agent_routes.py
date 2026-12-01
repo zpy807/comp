@@ -179,15 +179,31 @@ def mount_agent_routes(app, session_factory) -> None:
 
     @router.post("/agent/prompts/{prompt_id}")
     def resolve_prompt(prompt_id: str, body: dict = Body(default_factory=dict)):
+        response = dict(body.get("response") or body)
+        # 自动化审批：pending 不在内存仓时，落到自动化 prompt 表
         try:
-            response = dict(body.get("response") or body)
             row = get_pending_store().resolve(
                 prompt_id,
                 kind=str(body.get("kind") or "ask_user"),
                 response=response,
             )
-        except KeyError as exc:
-            raise HTTPException(404, "prompt not found") from exc
+        except KeyError:
+            with session_factory() as session:
+                from weknora.services.automation import AutomationError, AutomationService
+
+                approved = bool(
+                    body.get("approved")
+                    if "approved" in body
+                    else body.get("approve")
+                    if "approve" in body
+                    else str(response.get("decision") or "").lower() in {"approve", "approved", "yes", "true"}
+                )
+                try:
+                    data = AutomationService(session).AnswerPrompt(prompt_id, approved=approved)
+                    session.commit()
+                    return {"success": True, "data": data, "resumed": True}
+                except AutomationError as exc:
+                    raise HTTPException(exc.status, str(exc)) from exc
 
         snap = get_checkpoint_store().get(prompt_id)
         if snap is None:
@@ -253,6 +269,18 @@ def mount_agent_routes(app, session_factory) -> None:
     def list_grants(session_id: str = ""):
         _ = session_id
         return _ok([])
+
+    @router.delete("/agent/grants/{grant_id}")
+    def revoke_grant(grant_id: str):
+        with session_factory() as session:
+            from weknora.services.automation import AutomationError, AutomationService
+
+            try:
+                AutomationService(session).RevokeGrant(grant_id)
+                session.commit()
+                return {"success": True}
+            except AutomationError as exc:
+                raise HTTPException(exc.status, str(exc)) from exc
 
     @router.get("/agents/{agent_id}/im-channels")
     def im_channels(agent_id: str):

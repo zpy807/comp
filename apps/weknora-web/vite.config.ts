@@ -51,7 +51,7 @@ function embedHtmlDevFallback(): Plugin {
 const DEV_PROXY_TARGET =
   process.env.VITE_DEV_PROXY_TARGET ||
   process.env.FRONTEND_BACKEND_URL ||
-  'http://127.0.0.1:8001'
+  'http://127.0.0.1:8000'
 
 function resolveVueOfficePptxEntry(): string {
   try {

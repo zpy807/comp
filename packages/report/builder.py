@@ -99,7 +99,7 @@ class ReportBuilder:
                             prefix = f"[{ch}] " if ch else ""
                             lines.append(
                                 f"  - {prefix}{ev.get('department')} | {ev.get('role')} | "
-                                f"{(ev.get('text') or '')[:60]} | {ev.get('source_ref')}"
+                                f"{(ev.get('text') or '')[:60]} | {ev.get('source_display') or ev.get('source_ref')}"
                             )
                 lines.append("")
         return "\n".join(lines)

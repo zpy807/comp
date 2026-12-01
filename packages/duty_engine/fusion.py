@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Iterable
 
+from duty_engine.provenance import enrich_evidence
 from duty_engine.severity import assign_severity, build_review_hint
 from duty_engine.types import FusedFinding, StrategyHit
 
@@ -87,7 +88,7 @@ def fuse_hits(hits: Iterable[StrategyHit]) -> list[FusedFinding]:
                 if key in seen:
                     continue
                 seen.add(key)
-                evidence.append({**ev, "from_channel": h.channel})
+                evidence.append(enrich_evidence({**ev, "from_channel": h.channel}))
 
         depts = sorted({d for h in judge for d in (h.departments or [])})
         conflict = next((h.conflict_type for h in judge if h.conflict_type), "")

@@ -37,7 +37,9 @@ class KBActivityService:
         }
         detail.setdefault("processing_status", status_map.get(outcome, outcome))
         row = WekAuditLog(
+            tenant_id=int(tenant_id or 0),
             actor=actor or "",
+            actor_user_id=actor or "",
             action=action,
             outcome=outcome,
             scope_type="knowledge_base",
@@ -76,23 +78,32 @@ class KBActivityService:
         limit = max(1, min(int(limit or 50), 200))
         rows = q.limit(limit).all()
         items = [self._to_dict(r) for r in rows]
+        next_cursor = items[-1]["id"] if items else 0
         return {
+            "success": True,
             "items": items,
             "data": items,
-            "next_after_id": items[-1]["id"] if items else None,
+            "next_after_id": next_cursor or None,
+            "next_cursor": next_cursor,
             "total": len(items),
         }
 
     def _to_dict(self, row: WekAuditLog) -> dict[str, Any]:
         return {
             "id": row.id,
-            "actor": row.actor,
+            "tenant_id": getattr(row, "tenant_id", 0) or 0,
+            "actor": row.actor or getattr(row, "actor_user_id", "") or "",
+            "actor_user_id": getattr(row, "actor_user_id", "") or row.actor or "",
+            "actor_role": getattr(row, "actor_role", "") or "",
             "action": row.action,
             "outcome": getattr(row, "outcome", None) or "success",
             "scope_type": getattr(row, "scope_type", "") or "",
             "scope_id": getattr(row, "scope_id", "") or "",
             "target_type": getattr(row, "target_type", "") or "",
             "target_id": getattr(row, "target_id", "") or "",
+            "target_user_id": getattr(row, "target_user_id", "") or "",
+            "request_path": getattr(row, "request_path", "") or "",
+            "request_method": getattr(row, "request_method", "") or "",
             "details": row.detail or {},
             "detail": row.detail or {},
             "created_at": row.created_at.isoformat() if row.created_at else None,

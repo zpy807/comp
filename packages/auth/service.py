@@ -10,9 +10,30 @@ from common.platform_models import ApiKey, RoleBinding, User
 
 # 业务角色 → 默认权限范围
 ROLE_PERMS: dict[str, set[str]] = {
-    "submitter": {"kb:read", "kb:upload"},
-    "reviewer": {"kb:read", "kb:upload", "kb:write", "audit:read", "agent:propose"},
-    "approver": {"kb:read", "kb:write", "audit:read", "agent:propose", "agent:confirm"},
+    "submitter": {"kb:read", "kb:upload", "duty:read", "duty:upload"},
+    "reviewer": {
+        "kb:read",
+        "kb:upload",
+        "kb:write",
+        "audit:read",
+        "agent:propose",
+        "duty:read",
+        "duty:upload",
+        "duty:write",
+        "duty:decide",
+    },
+    "approver": {
+        "kb:read",
+        "kb:write",
+        "audit:read",
+        "agent:propose",
+        "agent:confirm",
+        "duty:read",
+        "duty:upload",
+        "duty:write",
+        "duty:decide",
+        "duty:finalize",
+    },
     "admin": {
         "kb:read",
         "kb:upload",
@@ -23,6 +44,11 @@ ROLE_PERMS: dict[str, set[str]] = {
         "agent:propose",
         "agent:confirm",
         "auth:admin",
+        "duty:read",
+        "duty:upload",
+        "duty:write",
+        "duty:decide",
+        "duty:finalize",
     },
 }
 

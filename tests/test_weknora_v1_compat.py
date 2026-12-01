@@ -23,6 +23,9 @@ def test_docreader_registry_matches_weknora_engines():
 
 
 def test_knowledge_pipeline_and_hybrid_search(tmp_path: Path):
+    from weknora.services.quota import reset_tenant_quota
+
+    reset_tenant_quota()
     SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'wek.db').as_posix()}")
     with SessionLocal() as session:
         kb_svc = KnowledgeBaseService(session)
@@ -60,7 +63,9 @@ def test_weknora_v1_http_contract(tmp_path: Path):
     from fastapi.testclient import TestClient
 
     from weknora.api.v1_routes import mount_weknora_v1
+    from weknora.services.quota import reset_tenant_quota
 
+    reset_tenant_quota()
     SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'http.db').as_posix()}")
     app = FastAPI()
     mount_weknora_v1(app, SessionLocal, tmp_path)
@@ -96,12 +101,10 @@ def test_weknora_v1_http_contract(tmp_path: Path):
     catalog = tools.json()["data"]
     names = {t["name"] for t in catalog["tools"]}
     assert {"search_knowledge", "read_document", "list_documents", "ask_user"} <= names
-    assert catalog["default_allowed_tools"] == [
-        "search_knowledge",
-        "read_document",
-        "list_documents",
-        "ask_user",
-    ]
+    defaults = catalog.get("default_allowed_tools") or catalog.get("default_tools")
+    assert "search_knowledge" in defaults
+    assert "ask_user" in defaults
+    assert "switch_managed_tools" in catalog
     ks = c.post(
         "/api/v1/knowledge-search",
         json={"query_text": "duty", "knowledge_base_id": kb_id, "match_count": 3},

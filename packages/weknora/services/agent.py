@@ -13,12 +13,9 @@ from weknora.store.db import WekAuditLog, WekPendingAction
 from weknora.types.models import SearchParams
 
 # 对齐 WeKnora internal/agent/tools/definitions.go 默认 AllowedTools
-DEFAULT_ALLOWED_TOOLS = (
-    "search_knowledge",
-    "read_document",
-    "list_documents",
-    "ask_user",
-)
+from weknora.agent.types import DEFAULT_ALLOWED_TOOLS as _DEFAULT_ALLOWED_TOOLS
+
+DEFAULT_ALLOWED_TOOLS = _DEFAULT_ALLOWED_TOOLS
 
 # 历史别名（WeKnora 已退役但仍兼容）
 TOOL_ALIASES = {

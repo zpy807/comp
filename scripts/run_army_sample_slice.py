@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -31,9 +32,12 @@ OUT = DATA / "reports"
 def main() -> int:
     DATA.mkdir(exist_ok=True)
     OUT.mkdir(parents=True, exist_ok=True)
-    db_path = DATA / "duty_platform.db"
+    db_path = DATA / "duty_platform_slice.db"
     if db_path.exists():
-        db_path.unlink()
+        try:
+            db_path.unlink()
+        except PermissionError:
+            db_path = DATA / f"duty_platform_slice_{os.getpid()}.db"
 
     SessionLocal = make_session_factory(f"sqlite:///{db_path.as_posix()}")
     with SessionLocal() as session:
@@ -57,7 +61,7 @@ def main() -> int:
 
         # 步骤2：接入拆条
         ingest = IngestService(session, CsvDutyParser(), LocalFileStore(DATA / "files"))
-        material, items, warnings = ingest.ingest_file(
+        material, items, warnings, _diff = ingest.ingest_file(
             scene_id=scene.id,
             scene_code=scene.code,
             batch_id=batch.id,

@@ -1,0 +1,7 @@
+finding_id,category,severity,dept_a,dept_b,evidence,expected_severity,must_hit
+U01,overlap,学期开课计划拟制,教务处,计算机学院,拟制与制定近义跨部门主办,争主,1
+U02,vague,配合做好有关教学工作,教务处,,空话,表述不清,1
+U03,vague,配合做好有关工作,文学院,,空话,表述不清,1
+U04,broken_handoff,纵向科研项目,科研处,,仅有申报呈报；财务审批对象不同可不算同链,观察项,0
+U05,overlap,学期开课计划拟制,教务处,财务处,开课与经费不是争主,不应误报,0
+U06,suspended,学期开课计划拟制,计算机学院,,有主办,不应悬空,0

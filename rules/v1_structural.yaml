@@ -1,11 +1,19 @@
 version: v1
 description: 结构硬规则包（不依赖对照框架）
 vague_patterns:
-  - 有关
-  - 相关
-  - 配合做好
+  - 配合做好有关
   - 做好有关
+  - 配合做好
+  - 有关工作
+  - 有关事项
+  - 相关工作
   - 加强协作
+vague_exclude_patterns:
+  - 有关法规
+  - 有关规定
+  - 有关制度
+  - 有关文件
+  - 有关要求
 upstream_markers:
   - 申报
   - 呈报
@@ -14,3 +22,16 @@ downstream_markers:
   - 批复
   - 把关
   - 审核
+# 结构硬闸默认精确分组；近义由语义通道负责，便于双通道交叉复核
+enable_synonym_cluster: false
+synonym_threshold: 0.55
+# 邻接覆盖：清单里已有线索词、但缺目标事项时标遗漏（不依赖对照框架挂载）
+coverage_adjacency:
+  - missing_matter: 营区消防设施维护与演练组织
+    present_any: ["营区供水", "营区供电", "供水供电"]
+    absent_all: ["消防"]
+    hint: 已有营区水电保障，未见消防设施维护与演练主责
+  - missing_matter: 办公区应急电源保障
+    present_any: ["办公区供电", "供电保障", "供电设施"]
+    absent_all: ["应急电源", "备用电源", "UPS"]
+    hint: 已有办公区供电保障，未见应急电源保障主责

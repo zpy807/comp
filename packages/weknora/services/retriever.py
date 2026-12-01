@@ -1,14 +1,37 @@
+"""HybridSearch：解析 store 组 → 检索 → 归一化 → 融合 → 截断。"""
+
 from __future__ import annotations
+
+from collections import defaultdict
 
 from sqlalchemy.orm import Session
 
-from weknora.services.util import bag_embedding, bm25_scores, cosine, rrf
-from weknora.store.db import WekChunk, WekKnowledge
+from weknora.retrieve.factory import CreateRetrieveEngineForKB, TenantStoreOwnership
+from weknora.retrieve.fusion import classify_retrieval_results, fuse_or_deduplicate
+from weknora.retrieve.normalizer import has_mixed_engine_types, normalize_retrieve_results
+from weknora.retrieve.registry import get_default_registry
+from weknora.retrieve.tenant_config import get_retrieval_config
+from weknora.retrieve.types import RetrieveParams, RetrieverType
+from weknora.store.db import WekChunk, WekKnowledge, WekKnowledgeBase
 from weknora.types.models import MatchType, SearchParams, SearchResult
 
 
+def _kb_vector_enabled(kb: WekKnowledgeBase) -> bool:
+    strategy = kb.indexing_strategy or {}
+    return strategy.get("vector_enabled", True) is not False
+
+
+def _kb_keyword_enabled(kb: WekKnowledgeBase) -> bool:
+    strategy = kb.indexing_strategy or {}
+    return strategy.get("keyword_enabled", True) is not False
+
+
+def _kb_is_faq(kb: WekKnowledgeBase) -> bool:
+    return (kb.type or "").lower() == "faq"
+
+
 class HybridSearchService:
-    """对齐 WeKnora HybridSearch：向量 + 关键词，RRF 融合。"""
+    """对齐 WeKnora HybridSearch 调度与融合。"""
 
     def __init__(self, session: Session):
         self.session = session
@@ -17,97 +40,327 @@ class HybridSearchService:
         if not (params.query_text or "").strip() and not params.query_embedding:
             raise ValueError("query_text is required")
 
-        kb_ids = params.knowledge_base_ids or [knowledge_base_id]
-        q = (
-            self.session.query(WekChunk)
-            .filter(WekChunk.knowledge_base_id.in_(kb_ids))
-            .filter(WekChunk.deleted_at.is_(None))
-            .filter_by(is_enabled=True)
-        )
-        if params.knowledge_ids:
-            q = q.filter(WekChunk.knowledge_id.in_(params.knowledge_ids))
-        chunks = list(q.all())
-        if not chunks:
+        kb_ids = list(params.knowledge_base_ids or [knowledge_base_id])
+        if knowledge_base_id and knowledge_base_id not in kb_ids:
+            kb_ids = [knowledge_base_id] + [x for x in kb_ids if x != knowledge_base_id]
+
+        kbs: dict[str, WekKnowledgeBase] = {}
+        for kid in kb_ids:
+            row = self.session.get(WekKnowledgeBase, kid)
+            if row is not None and row.deleted_at is None:
+                kbs[kid] = row
+        if not kbs:
             return []
+
+        disable_kw = bool(params.disable_keywords_match)
+        disable_vec = bool(params.disable_vector_match)
+        image_vector_on: dict[str, bool] = {}
+        for kid, kb in kbs.items():
+            img = kb.image_processing_config or {}
+            # 图片向量召回：需同时开启库级图片向量与向量索引
+            image_vector_on[kid] = bool(img.get("image_vector_enabled")) and _kb_vector_enabled(
+                kb
+            )
+
+        if disable_kw and disable_vec:
+            return []
+
+        if params.query_embedding:
+            q_emb = list(params.query_embedding)
+        else:
+            # 有远程向量模型且带 base_url 时走 runtime，否则 bag_embedding
+            from weknora.services.model_embed import embed_text_for_kb
+
+            primary_kb = next(iter(kbs.values()))
+            q_emb = embed_text_for_kb(self.session, primary_kb, params.query_text)
+        self._check_embedding_dimension(list(kbs.keys()), q_emb)
 
         limit = params.match_count or 5
         if limit > 30:
             limit = 30
+        # 过召回池：略大于最终截断
+        top_k = max(limit * 2, 50)
+        if top_k > 500:
+            top_k = 500
 
-        contents = [c.content for c in chunks]
-        q_emb = params.query_embedding or bag_embedding(params.query_text)
+        tenant_id = next(iter(kbs.values())).tenant_id or 1
+        retrieval_cfg = get_retrieval_config(int(tenant_id))
 
-        keyword_ranks: list[str] = []
-        vector_ranks: list[str] = []
-        keyword_scores = [0.0] * len(chunks)
-        vector_scores = [0.0] * len(chunks)
+        # 按 (vector_store_id, tenant) 分组
+        groups: dict[tuple[str, int], list[str]] = defaultdict(list)
+        for kid, kb in kbs.items():
+            vs = (kb.vector_store_id or "").strip()
+            groups[(vs, int(kb.tenant_id or tenant_id))].append(kid)
 
-        if not params.disable_keywords_match:
-            keyword_scores = bm25_scores(params.query_text, contents)
-            order = sorted(range(len(chunks)), key=lambda i: keyword_scores[i], reverse=True)
-            keyword_ranks = [
-                chunks[i].id
-                for i in order
-                if keyword_scores[i] >= params.keyword_threshold
-            ]
+        registry = get_default_registry()
+        registry.set_session(self.session)
+        # 按需重建：库里有 store、进程内尚未注册时现场构建（延迟导入避免循环依赖）
+        from weknora.retrieve.bootstrap import build_engine_for_type
+        from weknora.retrieve.vector_store_svc import VectorStoreRepoAdapter
 
-        if not params.disable_vector_match:
-            for i, ch in enumerate(chunks):
-                emb = ch.embedding or bag_embedding(ch.content)
-                vector_scores[i] = cosine(list(q_emb), emb) if emb else 0.0
-            order = sorted(range(len(chunks)), key=lambda i: vector_scores[i], reverse=True)
-            vector_ranks = [
-                chunks[i].id
-                for i in order
-                if vector_scores[i] >= params.vector_threshold
-            ]
+        registry.ConfigureRehydrate(
+            repo=VectorStoreRepoAdapter(self.session),
+            factory=lambda store: build_engine_for_type(
+                getattr(store, "engine_type", "postgres"), session=self.session
+            ),
+        )
+        ownership = TenantStoreOwnership(session=self.session)
 
-        lists = []
-        if keyword_ranks:
-            lists.append(keyword_ranks)
-        if vector_ranks:
-            lists.append(vector_ranks)
-        if not lists:
-            return []
+        all_results = []
+        engine_types_seen: set[str] = set()
+        for (store_id, tid), group_kb_ids in groups.items():
+            composite = CreateRetrieveEngineForKB(
+                registry,
+                ownership,
+                tid,
+                store_id or None,
+            )
+            composite.set_session(self.session)
+            for eng in composite.engines():
+                engine_types_seen.add(eng.EngineType())
 
-        fused = rrf(lists)
-        # 子串命中加分
-        q_lower = (params.query_text or "").lower()
-        by_id = {c.id: c for c in chunks}
-        for cid in list(fused):
-            if q_lower and q_lower in (by_id[cid].content or "").lower():
-                fused[cid] += 0.05
+            group_kbs = [kbs[i] for i in group_kb_ids if i in kbs]
+            retrieve_params = self._build_retrieval_params(
+                composite,
+                group_kbs,
+                params,
+                q_emb,
+                top_k,
+                image_vector_on,
+                disable_kw=disable_kw,
+                disable_vec=disable_vec,
+            )
+            if not retrieve_params:
+                continue
+            all_results.extend(composite.Retrieve(retrieve_params))
 
-        ranked = sorted(fused.items(), key=lambda x: x[1], reverse=True)[:limit]
-        results: list[SearchResult] = []
-        for cid, score in ranked:
-            ch = by_id[cid]
-            kn = self.session.get(WekKnowledge, ch.knowledge_id)
-            idx = next(i for i, c in enumerate(chunks) if c.id == cid)
-            if keyword_scores[idx] >= vector_scores[idx] and keyword_scores[idx] > 0:
-                match_type = MatchType.KEYWORD
-            elif vector_scores[idx] > 0:
-                match_type = MatchType.VECTOR
-            else:
-                match_type = MatchType.HYBRID
-            results.append(
+        if has_mixed_engine_types(all_results) or len(engine_types_seen) > 1:
+            normalize_retrieve_results(all_results)
+
+        vector_lists, keyword_lists = classify_retrieval_results(all_results)
+        fused = fuse_or_deduplicate(vector_lists, keyword_lists, retrieval_cfg)
+        fused = fused[:limit]
+
+        results = [self._to_search_result(hit) for hit in fused]
+        # GraphRAG：从问题抽实体 → SearchNode → 把未见过的证据分块并入候选
+        results = self._merge_graph_hits(
+            results,
+            query=params.query_text or "",
+            kbs=kbs,
+            knowledge_ids=list(params.knowledge_ids or []),
+            limit=limit,
+        )
+        return results
+
+    def _merge_graph_hits(
+        self,
+        results: list[SearchResult],
+        *,
+        query: str,
+        kbs: dict[str, WekKnowledgeBase],
+        knowledge_ids: list[str],
+        limit: int,
+    ) -> list[SearchResult]:
+        from weknora.graph.config import graph_store_available
+        from weknora.graph.graphrag import extract_entities_from_query, search_entities_into_hits
+        from weknora.services.knowledge_base import IsGraphEnabled
+
+        if not query.strip() or not graph_store_available():
+            return results
+        entity_kb_ids = [kid for kid, kb in kbs.items() if IsGraphEnabled(kb)]
+        if not entity_kb_ids:
+            return results
+
+        entities = extract_entities_from_query(query, chat_fn=None)
+        if not entities:
+            return results
+        graph_out = search_entities_into_hits(
+            knowledge_base_ids=entity_kb_ids,
+            entities=entities,
+            session=self.session,
+            knowledge_ids=knowledge_ids or None,
+        )
+        seen = {r.id for r in results}
+        extra: list[SearchResult] = []
+        for hit in graph_out.get("hits") or []:
+            cid = str(hit.get("id") or "")
+            if not cid or cid in seen:
+                continue
+            seen.add(cid)
+            kn = self.session.get(WekKnowledge, hit.get("knowledge_id") or "")
+            ch = self.session.get(WekChunk, cid)
+            if ch is None or not getattr(ch, "is_enabled", True):
+                continue
+            if kn is not None and getattr(kn, "deleted_at", None) is not None:
+                continue
+            extra.append(
                 SearchResult(
-                    id=ch.id,
-                    content=ch.content,
-                    knowledge_id=ch.knowledge_id,
-                    knowledge_base_id=ch.knowledge_base_id,
-                    score=round(score, 6),
-                    match_type=int(match_type),
-                    chunk_index=ch.chunk_index,
+                    id=cid,
+                    content=str(hit.get("content") or (ch.content if ch else "")),
+                    knowledge_id=str(hit.get("knowledge_id") or ""),
+                    knowledge_base_id=str(hit.get("knowledge_base_id") or ""),
+                    score=float(hit.get("score") or 1.0),
+                    match_type=int(MatchType.HYBRID),
+                    chunk_index=int(hit.get("chunk_index") or (ch.chunk_index if ch else 0)),
                     knowledge_title=kn.title if kn else "",
                     knowledge_filename=kn.file_name if kn else "",
                     knowledge_source=kn.source if kn else "",
                     knowledge_channel=kn.channel if kn else "web",
-                    start_at=ch.start_at,
-                    end_at=ch.end_at,
-                    seq=ch.chunk_index,
-                    chunk_type=ch.chunk_type,
-                    parent_chunk_id=ch.parent_chunk_id,
+                    start_at=ch.start_at if ch else 0,
+                    end_at=ch.end_at if ch else 0,
+                    seq=ch.chunk_index if ch else 0,
+                    chunk_type=ch.chunk_type if ch else "text",
+                    parent_chunk_id=ch.parent_chunk_id if ch else "",
+                    source_locators=(
+                        getattr(ch, "source_locators", None)
+                        or (ch.metadata_json or {}).get("source_locators")
+                        or []
+                        if ch
+                        else []
+                    ),
                 )
             )
-        return results
+            if len(results) + len(extra) >= max(limit, 30):
+                break
+        if not extra:
+            return results
+        return results + extra
+
+    def _build_retrieval_params(
+        self,
+        composite,
+        group_kbs: list[WekKnowledgeBase],
+        params: SearchParams,
+        q_emb: list[float],
+        top_k: int,
+        image_vector_on: dict[str, bool],
+        *,
+        disable_kw: bool,
+        disable_vec: bool,
+    ) -> list[RetrieveParams]:
+        """对齐 Go buildRetrievalParams：按库类型拆 FAQ 向量 / 文档向量 / 文档关键词。"""
+        faq_vector_ids: list[str] = []
+        doc_vector_ids: list[str] = []
+        doc_keyword_ids: list[str] = []
+        for kb in group_kbs:
+            if _kb_vector_enabled(kb):
+                if _kb_is_faq(kb):
+                    faq_vector_ids.append(kb.id)
+                else:
+                    doc_vector_ids.append(kb.id)
+            if _kb_keyword_enabled(kb) and not _kb_is_faq(kb):
+                doc_keyword_ids.append(kb.id)
+
+        out: list[RetrieveParams] = []
+        knowledge_ids = list(params.knowledge_ids or [])
+        tag_ids = list(params.tag_ids or [])
+
+        def _append_vector(kb_ids: list[str], knowledge_type: str) -> None:
+            if not kb_ids:
+                return
+            out.append(
+                RetrieveParams(
+                    query=params.query_text or "",
+                    embedding=q_emb,
+                    knowledge_base_ids=kb_ids,
+                    knowledge_ids=knowledge_ids,
+                    tag_ids=tag_ids,
+                    top_k=top_k,
+                    threshold=params.vector_threshold,
+                    retriever_type=RetrieverType.VECTOR,
+                    knowledge_type=knowledge_type,
+                    image_vector_enabled_by_kb={
+                        k: image_vector_on.get(k, False) for k in kb_ids
+                    },
+                )
+            )
+
+        if (
+            composite.SupportRetriever(RetrieverType.VECTOR)
+            and not disable_vec
+            and (faq_vector_ids or doc_vector_ids)
+        ):
+            _append_vector(doc_vector_ids, "")
+            _append_vector(faq_vector_ids, "faq")
+
+        if (
+            composite.SupportRetriever(RetrieverType.KEYWORDS)
+            and not disable_kw
+            and doc_keyword_ids
+        ):
+            out.append(
+                RetrieveParams(
+                    query=params.query_text or "",
+                    embedding=q_emb,
+                    knowledge_base_ids=doc_keyword_ids,
+                    knowledge_ids=knowledge_ids,
+                    tag_ids=tag_ids,
+                    top_k=top_k,
+                    threshold=params.keyword_threshold,
+                    retriever_type=RetrieverType.KEYWORDS,
+                    image_vector_enabled_by_kb={
+                        k: image_vector_on.get(k, False) for k in doc_keyword_ids
+                    },
+                )
+            )
+        return out
+
+    def _check_embedding_dimension(self, kb_ids: list[str], q_emb: list[float]) -> None:
+        if not q_emb:
+            return
+        q = (
+            self.session.query(WekChunk)
+            .filter(WekChunk.knowledge_base_id.in_(kb_ids))
+            .filter(WekChunk.deleted_at.is_(None))
+            .filter(WekChunk.chunk_type != "parent_text")
+            .filter(WekChunk.is_enabled.is_(True))
+        )
+        for ch in q.limit(20):
+            emb = ch.embedding or []
+            if not emb:
+                continue
+            if len(emb) != len(q_emb):
+                raise ValueError(
+                    "embedding vector dimension does not match stored chunks: "
+                    f"expected_dimension={len(emb)} actual_dimension={len(q_emb)} "
+                    f"knowledge_base_id={ch.knowledge_base_id}"
+                )
+            break
+
+    def _to_search_result(self, hit) -> SearchResult:
+        kn = self.session.get(WekKnowledge, hit.knowledge_id)
+        ch = self.session.get(WekChunk, hit.chunk_id or hit.id)
+        match_type = hit.match_type
+        if match_type not in (
+            int(MatchType.VECTOR),
+            int(MatchType.KEYWORD),
+            int(MatchType.HYBRID),
+        ):
+            match_type = int(MatchType.VECTOR)
+        return SearchResult(
+            id=hit.chunk_id or hit.id,
+            content=hit.content or (ch.content if ch else ""),
+            knowledge_id=hit.knowledge_id,
+            knowledge_base_id=hit.knowledge_base_id,
+            score=round(float(hit.score), 6),
+            match_type=match_type,
+            chunk_index=hit.chunk_index
+            if hit.chunk_index
+            else (ch.chunk_index if ch else 0),
+            knowledge_title=kn.title if kn else "",
+            knowledge_filename=kn.file_name if kn else "",
+            knowledge_source=kn.source if kn else "",
+            knowledge_channel=kn.channel if kn else "web",
+            start_at=ch.start_at if ch else 0,
+            end_at=ch.end_at if ch else 0,
+            seq=ch.chunk_index if ch else hit.chunk_index,
+            chunk_type=hit.chunk_type or (ch.chunk_type if ch else "text"),
+            parent_chunk_id=ch.parent_chunk_id if ch else "",
+            source_locators=(
+                getattr(ch, "source_locators", None)
+                or (ch.metadata_json or {}).get("source_locators")
+                or []
+                if ch
+                else []
+            ),
+        )

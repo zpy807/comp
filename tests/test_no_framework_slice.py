@@ -29,7 +29,7 @@ def test_army_sample_works_without_framework(tmp_path: Path):
         session.flush()
 
         ingest = IngestService(session, CsvDutyParser(), LocalFileStore(tmp_path / "files"))
-        _, items, _ = ingest.ingest_file(
+        _, items, *_ = ingest.ingest_file(
             scene_id=scene.id,
             scene_code=scene.code,
             batch_id=batch.id,
@@ -45,8 +45,9 @@ def test_army_sample_works_without_framework(tmp_path: Path):
         assert "overlap" in cats
         assert "vague" in cats
         assert "broken_handoff" in cats
-        # 无框架时不应依赖框架格子产出 omission
-        assert "omission" not in cats
+        # 邻接覆盖可检出消防遗漏，不依赖对照框架挂载
+        assert "omission" in cats
+        assert any("消防" in (f.matter or "") for f in findings)
 
         score = compare_to_expected(
             [
@@ -61,6 +62,7 @@ def test_army_sample_works_without_framework(tmp_path: Path):
             sample / "ground-truth" / "expected-findings.csv",
         )
         assert "F01" in score["hit"]
+        assert "F02" in score["hit"]
         assert "F10" in score["hit"]
         assert "F11" in score["hit"]
-        assert set(score["miss"]) <= {"F02"}
+        assert score["miss"] == []

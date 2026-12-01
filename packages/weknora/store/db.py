@@ -25,6 +25,23 @@ class WekKnowledgeBase(WekBase):
     tenant_id: Mapped[int] = mapped_column(Integer, default=1)
     creator_id: Mapped[str] = mapped_column(String(64), default="")
     chunking_config: Mapped[Any] = mapped_column(JSON, default=dict)
+    image_processing_config: Mapped[Any] = mapped_column(JSON, default=dict)
+    indexing_strategy: Mapped[Any] = mapped_column(JSON, default=dict)
+    vlm_config: Mapped[Any] = mapped_column(JSON, default=dict)
+    asr_config: Mapped[Any] = mapped_column(JSON, default=dict)
+    question_generation_config: Mapped[Any] = mapped_column(JSON, default=dict)
+    extract_config: Mapped[Any] = mapped_column(JSON, default=dict)
+    faq_config: Mapped[Any] = mapped_column(JSON, default=dict)
+    wiki_config: Mapped[Any] = mapped_column(JSON, default=dict)
+    auto_tag_config: Mapped[Any] = mapped_column(JSON, default=dict)
+    profile_config: Mapped[Any] = mapped_column(JSON, default=dict)
+    generated_profile: Mapped[Any] = mapped_column(JSON, default=dict)
+    summary_model_id: Mapped[str] = mapped_column(String(64), default="local-summary")
+    embedding_model_id: Mapped[str] = mapped_column(String(64), default="local-embedding")
+    vlm_model_id: Mapped[str] = mapped_column(String(64), default="")
+    vector_store_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    storage_backend_id: Mapped[str] = mapped_column(String(64), default="local-default")
+    storage_provider_config: Mapped[Any] = mapped_column(JSON, default=dict)
     is_temporary: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
@@ -43,14 +60,19 @@ class WekKnowledge(WekBase):
     source: Mapped[str] = mapped_column(String(1024), default="")
     channel: Mapped[str] = mapped_column(String(50), default="web")
     parse_status: Mapped[str] = mapped_column(String(32), default="pending")
+    summary_status: Mapped[str] = mapped_column(String(32), default="none")
     enable_status: Mapped[str] = mapped_column(String(32), default="enabled")
     file_name: Mapped[str] = mapped_column(String(512), default="")
     folder_path: Mapped[str] = mapped_column(String(1024), default="")
     file_type: Mapped[str] = mapped_column(String(64), default="")
     file_size: Mapped[int] = mapped_column(Integer, default=0)
+    file_hash: Mapped[str] = mapped_column(String(128), default="")
     file_path: Mapped[str] = mapped_column(String(1024), default="")
+    storage_size: Mapped[int] = mapped_column(Integer, default=0)
     metadata_json: Mapped[Any] = mapped_column("metadata", JSON, default=dict)
     custom_metadata: Mapped[Any] = mapped_column(JSON, default=dict)
+    last_faq_import_result: Mapped[Any] = mapped_column(JSON, default=dict)
+    profile: Mapped[Any] = mapped_column(JSON, default=dict)
     error_message: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
@@ -66,6 +88,7 @@ class WekChunk(WekBase):
     knowledge_id: Mapped[str] = mapped_column(String(36), index=True)
     knowledge_base_id: Mapped[str] = mapped_column(String(36), index=True)
     content: Mapped[str] = mapped_column(Text, default="")
+    context_header: Mapped[str] = mapped_column(Text, default="")
     source_content: Mapped[str] = mapped_column(Text, default="")
     content_revision: Mapped[int] = mapped_column(Integer, default=0)
     index_status: Mapped[str] = mapped_column(String(16), default="ready")
@@ -79,6 +102,7 @@ class WekChunk(WekBase):
     chunk_type: Mapped[str] = mapped_column(String(20), default="text")
     parent_chunk_id: Mapped[str] = mapped_column(String(36), default="")
     metadata_json: Mapped[Any] = mapped_column("metadata", JSON, default=dict)
+    source_locators: Mapped[Any] = mapped_column(JSON, default=list)
     embedding: Mapped[Any] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
@@ -139,7 +163,285 @@ class WekAuditLog(WekBase):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     actor: Mapped[str] = mapped_column(String(64), default="")
     action: Mapped[str] = mapped_column(String(128), default="")
+    outcome: Mapped[str] = mapped_column(String(32), default="success")
+    scope_type: Mapped[str] = mapped_column(String(32), default="")
+    scope_id: Mapped[str] = mapped_column(String(64), default="")
+    target_type: Mapped[str] = mapped_column(String(64), default="")
+    target_id: Mapped[str] = mapped_column(String(64), default="")
     detail: Mapped[Any] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class WekKnowledgeTag(WekBase):
+    __tablename__ = "wek_knowledge_tags"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    seq_id: Mapped[int] = mapped_column(Integer, default=0, index=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, default=1)
+    knowledge_base_id: Mapped[str] = mapped_column(String(36), index=True)
+    name: Mapped[str] = mapped_column(String(128), default="")
+    color: Mapped[str] = mapped_column(String(32), default="")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class WekKnowledgeTagRelation(WekBase):
+    __tablename__ = "wek_knowledge_tag_relations"
+
+    knowledge_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    tag_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class WekKnowledgeSpan(WekBase):
+    __tablename__ = "wek_knowledge_spans"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    knowledge_id: Mapped[str] = mapped_column(String(36), index=True)
+    knowledge_base_id: Mapped[str] = mapped_column(String(36), default="")
+    attempt_id: Mapped[str] = mapped_column(String(36), default="")
+    stage: Mapped[str] = mapped_column(String(64), default="")
+    status: Mapped[str] = mapped_column(String(32), default="running")
+    message: Mapped[str] = mapped_column(Text, default="")
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    ended_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    meta: Mapped[Any] = mapped_column(JSON, default=dict)
+
+
+class WekAsyncTask(WekBase):
+    __tablename__ = "wek_async_tasks"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    task_type: Mapped[str] = mapped_column(String(64), default="")
+    status: Mapped[str] = mapped_column(String(32), default="pending")
+    progress: Mapped[int] = mapped_column(Integer, default=0)
+    payload: Mapped[Any] = mapped_column(JSON, default=dict)
+    result: Mapped[Any] = mapped_column(JSON, default=dict)
+    error_message: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class WekVectorStore(WekBase):
+    """租户自建向量存储实例（绑定到知识库的 vector_store_id）。"""
+
+    __tablename__ = "wek_vector_stores"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, default=1, index=True)
+    name: Mapped[str] = mapped_column(String(255), default="")
+    engine_type: Mapped[str] = mapped_column(String(50), default="memory")
+    connection_config: Mapped[Any] = mapped_column(JSON, default=dict)
+    index_config: Mapped[Any] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(32), default="ready")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class WekModel(WekBase):
+    """对齐 WeKnora models 表：对话/向量/重排/视觉/语音模型配置。"""
+
+    __tablename__ = "wek_models"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, default=1, index=True)
+    name: Mapped[str] = mapped_column(String(255), default="")
+    display_name: Mapped[str] = mapped_column(String(255), default="")
+    type: Mapped[str] = mapped_column(String(32), default="KnowledgeQA", index=True)
+    source: Mapped[str] = mapped_column(String(32), default="remote")
+    description: Mapped[str] = mapped_column(Text, default="")
+    parameters: Mapped[Any] = mapped_column(JSON, default=dict)
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_builtin: Mapped[bool] = mapped_column(Boolean, default=False)
+    managed_by: Mapped[str] = mapped_column(String(32), default="")
+    status: Mapped[str] = mapped_column(String(32), default="active")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class WekModelCatalogConfig(WekBase):
+    """系统管理台模型目录覆盖（单例 id=1）。"""
+
+    __tablename__ = "wek_model_catalog_configs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)  # 固定为 1
+    version: Mapped[int] = mapped_column(Integer, default=0)
+    overlay: Mapped[Any] = mapped_column(JSON, default=dict)
+    history: Mapped[Any] = mapped_column(JSON, default=list)
+    updated_by: Mapped[str] = mapped_column(String(128), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class WekAgent(WekBase):
+    """自定义智能体（供删除护栏扫描配置里的模型绑定）。"""
+
+    __tablename__ = "wek_agents"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, default=1, index=True)
+    name: Mapped[str] = mapped_column(String(255), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    avatar: Mapped[str] = mapped_column(String(64), default="")
+    created_by: Mapped[str] = mapped_column(String(64), default="")
+    config: Mapped[Any] = mapped_column(JSON, default=dict)
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class WekTenantKV(WekBase):
+    """租户级 KV：空间默认模型、长期记忆配置等（重启不丢）。"""
+
+    __tablename__ = "wek_tenant_kv"
+
+    tenant_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[Any] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class WekWikiPage(WekBase):
+    """Wiki 页面（对齐 Go WikiPage）。"""
+
+    __tablename__ = "wek_wiki_pages"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, default=1, index=True)
+    knowledge_base_id: Mapped[str] = mapped_column(String(36), default="", index=True)
+    slug: Mapped[str] = mapped_column(String(255), default="", index=True)
+    title: Mapped[str] = mapped_column(String(512), default="", index=True)
+    page_type: Mapped[str] = mapped_column(String(32), default="entity", index=True)
+    status: Mapped[str] = mapped_column(String(32), default="published")
+    content: Mapped[str] = mapped_column(Text, default="")
+    summary: Mapped[str] = mapped_column(Text, default="")
+    aliases: Mapped[Any] = mapped_column(JSON, default=list)
+    folder_id: Mapped[str] = mapped_column(String(36), default="", index=True)
+    category_path: Mapped[Any] = mapped_column(JSON, default=list)
+    wiki_path: Mapped[str] = mapped_column(String(1024), default="", index=True)
+    depth: Mapped[int] = mapped_column(Integer, default=0)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    source_refs: Mapped[Any] = mapped_column(JSON, default=list)
+    chunk_refs: Mapped[Any] = mapped_column(JSON, default=list)
+    in_links: Mapped[Any] = mapped_column(JSON, default=list)
+    out_links: Mapped[Any] = mapped_column(JSON, default=list)
+    page_metadata: Mapped[Any] = mapped_column(JSON, default=dict)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    last_edit_source: Mapped[str] = mapped_column(String(16), default="")
+    last_editor_id: Mapped[str] = mapped_column(String(64), default="")
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class WekWikiFolder(WekBase):
+    """Wiki 目录节点。"""
+
+    __tablename__ = "wek_wiki_folders"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, default=1, index=True)
+    knowledge_base_id: Mapped[str] = mapped_column(String(36), default="", index=True)
+    parent_id: Mapped[str] = mapped_column(String(36), default="", index=True)
+    name: Mapped[str] = mapped_column(String(255), default="")
+    path: Mapped[str] = mapped_column(String(1024), default="")
+    depth: Mapped[int] = mapped_column(Integer, default=0)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class WekWikiPageRevision(WekBase):
+    """Wiki 页面历史版本快照。"""
+
+    __tablename__ = "wek_wiki_page_revisions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, default=1, index=True)
+    knowledge_base_id: Mapped[str] = mapped_column(String(36), default="", index=True)
+    page_id: Mapped[str] = mapped_column(String(36), default="", index=True)
+    slug: Mapped[str] = mapped_column(String(255), default="", index=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    title: Mapped[str] = mapped_column(String(512), default="")
+    page_type: Mapped[str] = mapped_column(String(32), default="")
+    status: Mapped[str] = mapped_column(String(32), default="")
+    content: Mapped[str] = mapped_column(Text, default="")
+    summary: Mapped[str] = mapped_column(Text, default="")
+    aliases: Mapped[Any] = mapped_column(JSON, default=list)
+    edit_source: Mapped[str] = mapped_column(String(16), default="")
+    editor_id: Mapped[str] = mapped_column(String(64), default="")
+    edited_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class WekWikiIssue(WekBase):
+    """Wiki 问题标记（对齐 Go WikiPageIssue，兼容旧 summary/detail）。"""
+
+    __tablename__ = "wek_wiki_issues"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, default=1, index=True)
+    knowledge_base_id: Mapped[str] = mapped_column(String(36), default="", index=True)
+    slug: Mapped[str] = mapped_column(String(255), default="", index=True)
+    issue_type: Mapped[str] = mapped_column(String(50), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    suspected_knowledge_ids: Mapped[Any] = mapped_column(JSON, default=list)
+    status: Mapped[str] = mapped_column(String(32), default="pending", index=True)
+    reported_by: Mapped[str] = mapped_column(String(100), default="")
+    # 旧字段：读时 summary→description，open→pending
+    page_id: Mapped[str] = mapped_column(String(36), default="", index=True)
+    summary: Mapped[str] = mapped_column(String(512), default="")
+    detail: Mapped[str] = mapped_column(Text, default="")
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class WekWikiPendingOp(WekBase):
+    """Wiki 入库待办（wiki:ingest / wiki:finalize）。"""
+
+    __tablename__ = "wek_wiki_pending_ops"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    knowledge_base_id: Mapped[str] = mapped_column(String(36), default="", index=True)
+    knowledge_id: Mapped[str] = mapped_column(String(36), default="", index=True)
+    task_type: Mapped[str] = mapped_column(String(64), default="wiki:ingest", index=True)
+    status: Mapped[str] = mapped_column(String(32), default="pending", index=True)
+    fail_count: Mapped[int] = mapped_column(Integer, default=0)
+    payload: Mapped[Any] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class WekGraphEntity(WekBase):
+    """知识图谱实体。"""
+
+    __tablename__ = "wek_graph_entities"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    knowledge_base_id: Mapped[str] = mapped_column(String(36), default="", index=True)
+    name: Mapped[str] = mapped_column(String(512), default="", index=True)
+    entity_type: Mapped[str] = mapped_column(String(128), default="")
+    properties: Mapped[Any] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class WekGraphRelation(WekBase):
+    """知识图谱关系。"""
+
+    __tablename__ = "wek_graph_relations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    knowledge_base_id: Mapped[str] = mapped_column(String(36), default="", index=True)
+    from_entity_id: Mapped[str] = mapped_column(String(36), default="", index=True)
+    to_entity_id: Mapped[str] = mapped_column(String(36), default="", index=True)
+    relation_type: Mapped[str] = mapped_column(String(128), default="")
+    properties: Mapped[Any] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
 
@@ -147,4 +449,115 @@ def make_weknora_session_factory(db_url: str):
     connect_args = {"check_same_thread": False} if db_url.startswith("sqlite") else {}
     engine = create_engine(db_url, future=True, connect_args=connect_args)
     WekBase.metadata.create_all(engine)
+    _sqlite_add_missing_columns(engine, db_url)
     return sessionmaker(bind=engine, autoflush=False, autocommit=False, future=True)
+
+
+_KB_EXTRA_COLS = {
+    "indexing_strategy": "JSON DEFAULT '{}'",
+    "vlm_config": "JSON DEFAULT '{}'",
+    "asr_config": "JSON DEFAULT '{}'",
+    "question_generation_config": "JSON DEFAULT '{}'",
+    "extract_config": "JSON DEFAULT '{}'",
+    "faq_config": "JSON DEFAULT '{}'",
+    "wiki_config": "JSON DEFAULT '{}'",
+    "auto_tag_config": "JSON DEFAULT '{}'",
+    "profile_config": "JSON DEFAULT '{}'",
+    "generated_profile": "JSON DEFAULT '{}'",
+    "summary_model_id": "VARCHAR(64) DEFAULT 'local-summary'",
+    "embedding_model_id": "VARCHAR(64) DEFAULT 'local-embedding'",
+    "vlm_model_id": "VARCHAR(64) DEFAULT ''",
+    "vector_store_id": "VARCHAR(64)",
+    "storage_backend_id": "VARCHAR(64) DEFAULT 'local-default'",
+    "storage_provider_config": "JSON DEFAULT '{}'",
+    "image_processing_config": "JSON DEFAULT '{}'",
+}
+
+_KN_EXTRA_COLS = {
+    "summary_status": "VARCHAR(32) DEFAULT 'none'",
+    "file_hash": "VARCHAR(128) DEFAULT ''",
+    "storage_size": "INTEGER DEFAULT 0",
+    "last_faq_import_result": "JSON DEFAULT '{}'",
+    "profile": "JSON DEFAULT '{}'",
+}
+
+_AUDIT_EXTRA_COLS = {
+    "outcome": "VARCHAR(32) DEFAULT 'success'",
+    "scope_type": "VARCHAR(32) DEFAULT ''",
+    "scope_id": "VARCHAR(64) DEFAULT ''",
+    "target_type": "VARCHAR(64) DEFAULT ''",
+    "target_id": "VARCHAR(64) DEFAULT ''",
+}
+
+_AGENT_EXTRA_COLS = {
+    "description": "TEXT DEFAULT ''",
+    "avatar": "VARCHAR(64) DEFAULT ''",
+    "created_by": "VARCHAR(64) DEFAULT ''",
+}
+
+_WIKI_PAGE_EXTRA_COLS = {
+    "tenant_id": "INTEGER DEFAULT 1",
+    "slug": "VARCHAR(255) DEFAULT ''",
+    "page_type": "VARCHAR(32) DEFAULT 'entity'",
+    "status": "VARCHAR(32) DEFAULT 'published'",
+    "summary": "TEXT DEFAULT ''",
+    "aliases": "JSON DEFAULT '[]'",
+    "folder_id": "VARCHAR(36) DEFAULT ''",
+    "category_path": "JSON DEFAULT '[]'",
+    "wiki_path": "VARCHAR(1024) DEFAULT ''",
+    "depth": "INTEGER DEFAULT 0",
+    "sort_order": "INTEGER DEFAULT 0",
+    "source_refs": "JSON DEFAULT '[]'",
+    "chunk_refs": "JSON DEFAULT '[]'",
+    "in_links": "JSON DEFAULT '[]'",
+    "out_links": "JSON DEFAULT '[]'",
+    "page_metadata": "JSON DEFAULT '{}'",
+    "version": "INTEGER DEFAULT 1",
+    "last_edit_source": "VARCHAR(16) DEFAULT ''",
+    "last_editor_id": "VARCHAR(64) DEFAULT ''",
+    "deleted_at": "DATETIME",
+}
+
+_WIKI_ISSUE_EXTRA_COLS = {
+    "tenant_id": "INTEGER DEFAULT 1",
+    "slug": "VARCHAR(255) DEFAULT ''",
+    "issue_type": "VARCHAR(50) DEFAULT ''",
+    "description": "TEXT DEFAULT ''",
+    "suspected_knowledge_ids": "JSON DEFAULT '[]'",
+    "reported_by": "VARCHAR(100) DEFAULT ''",
+    "deleted_at": "DATETIME",
+}
+
+
+def _sqlite_add_missing_columns(engine, db_url: str) -> None:
+    if not db_url.startswith("sqlite"):
+        return
+    with engine.begin() as conn:
+        def _ensure(table: str, needed: dict[str, str]) -> None:
+            rows = conn.exec_driver_sql(f"PRAGMA table_info({table})").fetchall()
+            if not rows:
+                return
+            cols = {r[1] for r in rows}
+            for name, decl in needed.items():
+                if name not in cols:
+                    conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
+
+        chunk_rows = conn.exec_driver_sql("PRAGMA table_info(wek_chunks)").fetchall()
+        chunk_cols = {r[1] for r in chunk_rows} if chunk_rows else set()
+        if chunk_rows and "source_locators" not in chunk_cols:
+            conn.exec_driver_sql(
+                "ALTER TABLE wek_chunks ADD COLUMN source_locators JSON DEFAULT '[]'"
+            )
+        _ensure(
+            "wek_chunks",
+            {
+                "context_header": "TEXT DEFAULT ''",
+                "source_locators": "JSON DEFAULT '[]'",
+            },
+        )
+        _ensure("wek_knowledge_bases", _KB_EXTRA_COLS)
+        _ensure("wek_knowledges", _KN_EXTRA_COLS)
+        _ensure("wek_audit_logs", _AUDIT_EXTRA_COLS)
+        _ensure("wek_agents", _AGENT_EXTRA_COLS)
+        _ensure("wek_wiki_pages", _WIKI_PAGE_EXTRA_COLS)
+        _ensure("wek_wiki_issues", _WIKI_ISSUE_EXTRA_COLS)

@@ -1,18 +1,29 @@
+"""对齐 WeKnora Chunk 服务：列表/更新/回滚/版本 + 编辑门禁。"""
+
 from __future__ import annotations
+
+import re
 
 from sqlalchemy.orm import Session
 
 from common.models import _utcnow
+from weknora.services.kb_activity import KBActivityService
 from weknora.services.util import bag_embedding, new_id
-from weknora.store.db import WekChunk, WekChunkRevision
+from weknora.store.db import WekChunk, WekChunkRevision, WekKnowledge
 from weknora.types.models import Chunk, ChunkRevision
+
+_MD_IMAGE_RE = re.compile(r"!\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
+_MAX_CHUNK_BYTES = 200000
+
+
+class ChunkConflictError(ValueError):
+    """乐观锁冲突 → HTTP 409。"""
 
 
 class ChunkService:
-    """对齐 WeKnora ChunkHandler 对应服务：列表/更新/回滚/版本。"""
-
     def __init__(self, session: Session):
         self.session = session
+        self.activity = KBActivityService(session)
 
     def ListKnowledgeChunks(self, knowledge_id: str) -> list[Chunk]:
         rows = (
@@ -28,10 +39,31 @@ class ChunkService:
         return self._to_dto(self._get(chunk_id))
 
     def UpdateChunk(
-        self, chunk_id: str, content: str, *, editor_id: str = "", edit_source: str = "user"
+        self,
+        chunk_id: str,
+        content: str,
+        *,
+        editor_id: str = "",
+        edit_source: str = "user",
+        expected_revision: int | None = None,
+        is_enabled: bool | None = None,
     ) -> Chunk:
         row = self._get(chunk_id)
-        # 保存旧版
+        if (row.chunk_type or "text") != "text":
+            raise ValueError("only text chunks are editable")
+        if not (content or "").strip():
+            raise ValueError("chunk content cannot be empty")
+        if len(content.encode("utf-8")) > _MAX_CHUNK_BYTES:
+            raise ValueError("chunk content exceeds 200000 bytes")
+        if expected_revision is not None and int(expected_revision) != int(
+            row.content_revision
+        ):
+            raise ChunkConflictError("chunk revision conflict; refresh and retry")
+
+        source = row.source_content or row.content or ""
+        _reject_new_images(source, content)
+        removed = _image_urls(source) - _image_urls(content)
+
         rev = WekChunkRevision(
             id=new_id(),
             tenant_id=row.tenant_id,
@@ -50,9 +82,33 @@ class ChunkService:
         row.content = content
         row.content_revision += 1
         row.last_editor_id = editor_id
-        row.embedding = bag_embedding(content)
-        row.index_status = "ready"
+        if is_enabled is not None:
+            row.is_enabled = bool(is_enabled)
+        try:
+            header = getattr(row, "context_header", "") or ""
+            embed_text = f"{header}\n\n{content}".strip() if header else content.strip()
+            row.embedding = bag_embedding(embed_text)
+            row.index_status = "ready"
+        except Exception:  # noqa: BLE001
+            row.index_status = "failed"
         row.updated_at = _utcnow()
+
+        if removed:
+            self._disable_image_children(row.knowledge_id, removed)
+
+        kn = self.session.get(WekKnowledge, row.knowledge_id)
+        if kn is not None:
+            kn.summary_status = "pending"
+            kn.updated_at = _utcnow()
+            self.activity.Record(
+                tenant_id=row.tenant_id,
+                kb_id=row.knowledge_base_id,
+                action="chunk.updated",
+                actor=editor_id,
+                target_type="chunk",
+                target_id=row.id,
+                details={"knowledge_id": row.knowledge_id},
+            )
         self.session.flush()
         return self._to_dto(row)
 
@@ -88,13 +144,38 @@ class ChunkService:
         )
         if ver is None:
             raise ValueError("revision not found")
-        return self.UpdateChunk(chunk_id, ver.content, editor_id=editor_id, edit_source="revert")
+        return self.UpdateChunk(
+            chunk_id, ver.content, editor_id=editor_id, edit_source="revert"
+        )
 
     def DeleteChunk(self, chunk_id: str) -> None:
         row = self._get(chunk_id)
+        try:
+            from weknora.retrieve.indexing import delete_index_for_chunks
+            from weknora.store.db import WekKnowledgeBase
+
+            kb = self.session.get(WekKnowledgeBase, row.knowledge_base_id)
+            delete_index_for_chunks(self.session, [chunk_id], kb=kb)
+        except Exception:  # noqa: BLE001
+            pass
         row.deleted_at = _utcnow()
         row.is_enabled = False
         self.session.flush()
+
+    def _disable_image_children(self, knowledge_id: str, urls: set[str]) -> None:
+        children = (
+            self.session.query(WekChunk)
+            .filter_by(knowledge_id=knowledge_id)
+            .filter(WekChunk.deleted_at.is_(None))
+            .filter(WekChunk.chunk_type.in_(["image_ocr", "image_caption"]))
+            .all()
+        )
+        for ch in children:
+            meta = ch.metadata_json or {}
+            ref = str(meta.get("image_url") or meta.get("url") or "")
+            if ref and ref in urls:
+                ch.is_enabled = False
+                ch.updated_at = _utcnow()
 
     def _get(self, chunk_id: str) -> WekChunk:
         row = (
@@ -125,9 +206,23 @@ class ChunkService:
             parent_chunk_id=row.parent_chunk_id,
             last_editor_id=row.last_editor_id,
             source_content=row.source_content,
+            context_header=getattr(row, "context_header", "") or "",
+            source_locators=getattr(row, "source_locators", None)
+            or (row.metadata_json or {}).get("source_locators")
+            or [],
             metadata=row.metadata_json or {},
             tenant_id=row.tenant_id,
             embedding=row.embedding or [],
             created_at=row.created_at,
             updated_at=row.updated_at,
         )
+
+
+def _image_urls(text: str) -> set[str]:
+    return {m.group(1).strip() for m in _MD_IMAGE_RE.finditer(text or "")}
+
+
+def _reject_new_images(source: str, content: str) -> None:
+    added = _image_urls(content) - _image_urls(source)
+    if added:
+        raise ValueError("cannot add new image urls when editing chunk")

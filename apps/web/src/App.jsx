@@ -1,9 +1,26 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { makeApi } from "./api.js";
+import DutyAuditPanel from "./DutyAuditPanel.jsx";
+import {
+  AuditLogPanel,
+  EvalPanel,
+  OrgPanel,
+  PluginsPanel,
+  ReportCenterPanel,
+  RulesPanel,
+} from "./PlatformPanels.jsx";
 import { makeWeknoraApi } from "./weknoraApi.js";
 
 const NAV = [
   { id: "knowledge", label: "知识库" },
-  { id: "ingest", label: "解析引擎" },
+  { id: "ingest", label: "解析入库" },
+  { id: "org", label: "组织名录" },
+  { id: "auditDuty", label: "职责审核" },
+  { id: "reportCenter", label: "报告中心" },
+  { id: "eval", label: "金标评测" },
+  { id: "rules", label: "规则治理" },
+  { id: "auditLog", label: "权限审计" },
+  { id: "plugins", label: "扩展位" },
   { id: "chat", label: "混合检索" },
   { id: "agent", label: "Agent" },
   { id: "settings", label: "API Key" },
@@ -17,6 +34,7 @@ export default function App() {
   const [active, setActive] = useState("knowledge");
   const [authHeader, setAuthHeader] = useState("Bearer admin");
   const api = useMemo(() => makeWeknoraApi(authHeader), [authHeader]);
+  const dutyApi = useMemo(() => makeApi(authHeader), [authHeader]);
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
 
@@ -88,8 +106,8 @@ export default function App() {
   return (
     <div className="shell">
       <aside className="side">
-        <div className="brand">WeKnora 复刻</div>
-        <div className="brand-sub">/api/v1 契约对齐 · Python</div>
+        <div className="brand">职责审核平台</div>
+        <div className="brand-sub">知识底座 · 职责互核 · 内网</div>
         <nav className="nav">
           {NAV.map((m) => (
             <button key={m.id} className={active === m.id ? "active" : ""} onClick={() => setActive(m.id)}>
@@ -378,6 +396,14 @@ export default function App() {
             </div>
           </div>
         )}
+
+        {active === "org" && <OrgPanel api={dutyApi} wrap={wrap} setMsg={setMsg} />}
+        {active === "auditDuty" && <DutyAuditPanel api={dutyApi} wrap={wrap} setMsg={setMsg} />}
+        {active === "reportCenter" && <ReportCenterPanel api={dutyApi} wrap={wrap} setMsg={setMsg} />}
+        {active === "eval" && <EvalPanel api={dutyApi} wrap={wrap} setMsg={setMsg} />}
+        {active === "rules" && <RulesPanel api={dutyApi} wrap={wrap} setMsg={setMsg} />}
+        {active === "auditLog" && <AuditLogPanel api={dutyApi} wrap={wrap} />}
+        {active === "plugins" && <PluginsPanel api={dutyApi} wrap={wrap} />}
 
         {active === "settings" && (
           <div className="card">

@@ -10,8 +10,6 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Body, Header
 from pydantic import BaseModel
 
-router = APIRouter(prefix="/api/v1", tags=["weknora-soft-compat"])
-
 _NOW = datetime.now(timezone.utc).isoformat()
 _DEV_USER = {
     "id": "user-local-admin",
@@ -33,6 +31,7 @@ _DEV_TENANT = {
     "business": "",
     "owner_id": "user-local-admin",
     "storage_quota": 0,
+    "storage_quota": 10737418240,
     "storage_used": 0,
     "created_at": _NOW,
     "updated_at": _NOW,
@@ -71,6 +70,8 @@ def _login_payload():
 
 
 def mount_soft_compat(app) -> None:
+    router = APIRouter(prefix="/api/v1", tags=["weknora-soft-compat"])
+
     @router.post("/auth/login")
     def auth_login(_body: LoginIn = LoginIn()):
         return _login_payload()
@@ -116,7 +117,15 @@ def mount_soft_compat(app) -> None:
 
     @router.get("/auth/tenant")
     def auth_tenant():
-        return _ok(_DEV_TENANT)
+        from weknora.services.quota import get_tenant_quota
+
+        q = get_tenant_quota(1)
+        payload = {
+            **_DEV_TENANT,
+            "storage_quota": q["storage_quota"],
+            "storage_used": q["storage_used"],
+        }
+        return _ok(payload)
 
     @router.get("/auth/validate")
     def auth_validate():
@@ -145,7 +154,7 @@ def mount_soft_compat(app) -> None:
             "integrations.api": {"supported": True},
             "integrations.mcpserver": {"supported": False, "reason": "scope-a"},
             "settings.mcp": {"supported": False, "reason": "scope-a"},
-            "settings.websearch": {"supported": False, "reason": "scope-a"},
+            "settings.websearch": {"supported": True},
             "settings.vectorstore": {"supported": True},
             "settings.storage": {"supported": True},
             "settings.sandbox": {"supported": False, "reason": "scope-a"},
@@ -153,6 +162,8 @@ def mount_soft_compat(app) -> None:
             "settings.sandbox.host": {"supported": False, "reason": "scope-a"},
             "settings.sandbox.remote": {"supported": False, "reason": "scope-a"},
             "settings.sandbox.user_allocation": {"supported": False, "reason": "scope-a"},
+            "settings.graph": {"supported": True},
+            "knowledge.graph": {"supported": True},
         }
         return _ok({"edition": "python-scope-a", "capabilities": caps})
 
@@ -266,38 +277,34 @@ def mount_soft_compat(app) -> None:
     def put_storage_engine_config(body: dict = Body(default_factory=dict)):
         return _ok(body or {"default_provider": "local", "local": {"path_prefix": "weknora_files"}})
 
-    @router.get("/knowledge-bases/{kb_id}/tags")
-    def kb_tags(kb_id: str):
-        _ = kb_id
-        return {"success": True, "data": [], "total": 0}
-
-    @router.get("/models")
-    def list_models():
-        return _ok(
-            [
-                {
-                    "id": "local-summary",
-                    "name": "Local Summary",
-                    "type": "KnowledgeQA",
-                    "source": "local",
-                    "is_default": True,
-                },
-                {
-                    "id": "local-embedding",
-                    "name": "Local Embedding",
-                    "type": "Embedding",
-                    "source": "local",
-                    "is_default": True,
-                },
-                {
-                    "id": "local-rerank",
-                    "name": "Local Rerank",
-                    "type": "Rerank",
-                    "source": "local",
-                    "is_default": True,
-                },
-            ]
+    @router.get("/tenants/kv/parser-engine-config")
+    def get_parser_engine_config():
+        from weknora.docparser.tenant_config import (
+            default_parser_engine_config,
+            get_parser_engine_config as _get,
         )
+
+        return _ok(_get() or default_parser_engine_config())
+
+    @router.put("/tenants/kv/parser-engine-config")
+    def put_parser_engine_config(body: dict = Body(default_factory=dict)):
+        from weknora.docparser.tenant_config import set_parser_engine_config
+
+        return _ok(set_parser_engine_config(body or {}))
+
+    @router.get("/tenants/kv/retrieval-config")
+    def get_retrieval_config():
+        from weknora.retrieve.tenant_config import get_retrieval_config as _get
+
+        return _ok(_get(1).to_dict())
+
+    @router.put("/tenants/kv/retrieval-config")
+    def put_retrieval_config(body: dict = Body(default_factory=dict)):
+        from weknora.retrieve.tenant_config import set_retrieval_config
+
+        return _ok(set_retrieval_config(1, body or {}).to_dict())
+
+    # GET /models 由 mount_model_routes 提供真实列表（含本地种子）
 
     @router.get("/notifications")
     def notifications(limit: int = 20):
@@ -306,7 +313,20 @@ def mount_soft_compat(app) -> None:
 
     @router.get("/system/info")
     def system_info():
-        return _ok({"version": "python-scope-a", "edition": "python-scope-a"})
+        from weknora.config.loader import get_app_config
+        from weknora.graph.config import graph_database_engine
+
+        cfg = get_app_config()
+        return _ok(
+            {
+                "version": "python-scope-a",
+                "edition": "python-scope-a",
+                "models_configured": True,
+                "aes_key_configured": cfg.aes_key_configured,
+                "ollama_base_url": cfg.ollama_base_url,
+                "graph_database_engine": graph_database_engine(),
+            }
+        )
 
     @router.get("/me/invitations/pending-count")
     def pending_invites():

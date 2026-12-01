@@ -63,9 +63,25 @@ class Material(Base):
     department_name: Mapped[str] = mapped_column(String(128), default="")
     filename: Mapped[str] = mapped_column(String(256))
     material_type: Mapped[str] = mapped_column(String(64), default="duty_list")
+    # duty_list | staffing_table（编制表预留，首期不做审核）
     storage_path: Mapped[str] = mapped_column(String(512), default="")
     version: Mapped[int] = mapped_column(Integer, default=1)
     status: Mapped[str] = mapped_column(String(32), default="uploaded")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class MaterialVersion(Base):
+    """材料改稿版本快照，用于行级差异对比。"""
+
+    __tablename__ = "material_versions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    material_id: Mapped[int] = mapped_column(ForeignKey("materials.id"))
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    filename: Mapped[str] = mapped_column(String(256), default="")
+    storage_path: Mapped[str] = mapped_column(String(512), default="")
+    item_snapshot: Mapped[Any] = mapped_column(JSON, default=list)
+    note: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
 
@@ -94,10 +110,16 @@ class AuditBatch(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     scene_id: Mapped[int] = mapped_column(ForeignKey("org_scenes.id"))
     name: Mapped[str] = mapped_column(String(128))
-    status: Mapped[str] = mapped_column(String(32), default="open")
+    # draft → ingested → reviewed_machine → in_review → finalized
+    status: Mapped[str] = mapped_column(String(32), default="draft")
     framework_mounted: Mapped[bool] = mapped_column(Boolean, default=False)
     framework_version: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     rule_pack_version: Mapped[str] = mapped_column(String(64), default="v1")
+    model_version: Mapped[str] = mapped_column(String(64), default="")
+    precheck_report: Mapped[Any] = mapped_column(JSON, default=dict)
+    pipeline_trace: Mapped[Any] = mapped_column(JSON, default=list)
+    assignee: Mapped[str] = mapped_column(String(64), default="")
+    return_note: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
     scene: Mapped[OrgScene] = relationship(back_populates="batches")
@@ -117,6 +139,17 @@ class Finding(Base):
     evidence: Mapped[Any] = mapped_column(JSON, default=list)
     strategy: Mapped[str] = mapped_column(String(64), default="structural_rules")
     confidence: Mapped[str] = mapped_column(String(16), default="high")
+    conflict_type: Mapped[str] = mapped_column(String(64), default="")
+    cluster_key: Mapped[str] = mapped_column(String(128), default="")
+    llm_suggestion: Mapped[str] = mapped_column(Text, default="")
+    # 企业级审核字段
+    severity: Mapped[str] = mapped_column(String(16), default="yellow")
+    # red | yellow | green
+    review_hint: Mapped[str] = mapped_column(Text, default="")
+    strategy_trace: Mapped[Any] = mapped_column(JSON, default=list)
+    channels: Mapped[Any] = mapped_column(JSON, default=list)
+    # 命中通道：structural / graph / semantic / llm / framework / kb
+    needs_human: Mapped[bool] = mapped_column(Boolean, default=True)
     human_status: Mapped[str] = mapped_column(String(32), default="pending")
     human_note: Mapped[str] = mapped_column(Text, default="")
 
@@ -137,21 +170,34 @@ class AuditEvent(Base):
 def make_session_factory(db_url: str = "sqlite:///./data/duty_platform.db"):
     # 确保知识底座/权限表一并建表
     from common import platform_models  # noqa: F401
-    from sqlalchemy import text
 
     connect_args = {"check_same_thread": False} if db_url.startswith("sqlite") else {}
     engine = create_engine(db_url, future=True, connect_args=connect_args)
     Base.metadata.create_all(engine)
     if db_url.startswith("sqlite"):
         with engine.begin() as conn:
-            cols = {
-                r[1]
-                for r in conn.execute(text("PRAGMA table_info(index_jobs)")).fetchall()
-            }
-            if cols and "stage" not in cols:
-                conn.execute(
-                    text(
-                        "ALTER TABLE index_jobs ADD COLUMN stage VARCHAR(32) DEFAULT 'queued'"
-                    )
-                )
+            _ensure_sqlite_column(
+                conn, "index_jobs", "stage", "VARCHAR(32) DEFAULT 'queued'"
+            )
+            _ensure_sqlite_column(conn, "findings", "conflict_type", "VARCHAR(64) DEFAULT ''")
+            _ensure_sqlite_column(conn, "findings", "cluster_key", "VARCHAR(128) DEFAULT ''")
+            _ensure_sqlite_column(conn, "findings", "llm_suggestion", "TEXT DEFAULT ''")
+            _ensure_sqlite_column(conn, "findings", "severity", "VARCHAR(16) DEFAULT 'yellow'")
+            _ensure_sqlite_column(conn, "findings", "review_hint", "TEXT DEFAULT ''")
+            _ensure_sqlite_column(conn, "findings", "strategy_trace", "JSON")
+            _ensure_sqlite_column(conn, "findings", "channels", "JSON")
+            _ensure_sqlite_column(conn, "findings", "needs_human", "BOOLEAN DEFAULT 1")
+            _ensure_sqlite_column(conn, "audit_batches", "model_version", "VARCHAR(64) DEFAULT ''")
+            _ensure_sqlite_column(conn, "audit_batches", "precheck_report", "JSON")
+            _ensure_sqlite_column(conn, "audit_batches", "pipeline_trace", "JSON")
+            _ensure_sqlite_column(conn, "audit_batches", "assignee", "VARCHAR(64) DEFAULT ''")
+            _ensure_sqlite_column(conn, "audit_batches", "return_note", "TEXT DEFAULT ''")
     return sessionmaker(bind=engine, autoflush=False, autocommit=False, future=True)
+
+
+def _ensure_sqlite_column(conn, table: str, column: str, ddl_type: str) -> None:
+    from sqlalchemy import text
+
+    cols = {r[1] for r in conn.execute(text(f"PRAGMA table_info({table})")).fetchall()}
+    if cols and column not in cols:
+        conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl_type}"))

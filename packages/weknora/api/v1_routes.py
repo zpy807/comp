@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, File, Header, HTTPException, UploadFile
+from fastapi import APIRouter, Body, File, Form, Header, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from common.adapters import LocalFileStore
@@ -17,18 +17,30 @@ from weknora.services.knowledge_base import KnowledgeBaseService
 from weknora.services.retriever import HybridSearchService
 from weknora.types.models import SearchParams
 
-router = APIRouter(prefix="/api/v1", tags=["weknora-v1"])
-
-
 class CreateKBIn(BaseModel):
     name: str
     type: str = "document"
     description: str = ""
+    vector_store_id: str | None = None
 
 
 class UpdateKBIn(BaseModel):
     name: str | None = None
     description: str | None = None
+    chunking_config: dict[str, Any] | None = None
+    image_processing_config: dict[str, Any] | None = None
+    indexing_strategy: dict[str, Any] | None = None
+    vlm_config: dict[str, Any] | None = None
+    asr_config: dict[str, Any] | None = None
+    question_generation_config: dict[str, Any] | None = None
+    extract_config: dict[str, Any] | None = None
+    faq_config: dict[str, Any] | None = None
+    wiki_config: dict[str, Any] | None = None
+    auto_tag_config: dict[str, Any] | None = None
+    profile_config: dict[str, Any] | None = None
+    summary_model_id: str | None = None
+    embedding_model_id: str | None = None
+    vlm_model_id: str | None = None
 
 
 class HybridSearchIn(BaseModel):
@@ -45,6 +57,7 @@ class HybridSearchIn(BaseModel):
 class UpdateChunkIn(BaseModel):
     content: str
     is_enabled: bool | None = None
+    expected_revision: int | None = None
 
 
 class RevertChunkIn(BaseModel):
@@ -94,6 +107,7 @@ def _ok(data: Any, **extra: Any) -> dict:
 
 
 def mount_weknora_v1(app, session_factory, data_dir: Path) -> None:
+    router = APIRouter(prefix="/api/v1", tags=["weknora-v1"])
     files_root = data_dir / "weknora_files"
 
     def services(session):
@@ -119,12 +133,14 @@ def mount_weknora_v1(app, session_factory, data_dir: Path) -> None:
             return authorization.split(" ", 1)[1].strip() or "admin", None
         return "admin", None
 
-    def _parser_engines_payload():
-        from weknora.docreader.parser import registry
+    def _parser_engines_payload(cfg: dict | None = None):
+        from weknora.docparser.engines import list_all_engines
+        from weknora.docparser.tenant_config import get_parser_engine_config
 
+        merged = {**get_parser_engine_config(), **(cfg or {})}
         # 前端 ParserEngineInfo 用 Go 风格字段名（Name/FileTypes/Available）。
         rows = []
-        for eng in registry.list_engines():
+        for eng in list_all_engines(merged):
             rows.append(
                 {
                     "Name": eng.get("name"),
@@ -134,8 +150,10 @@ def mount_weknora_v1(app, session_factory, data_dir: Path) -> None:
                     "UnavailableReason": eng.get("unavailable_reason") or "",
                     # 兼容小写字段
                     "name": eng.get("name"),
+                    "description": eng.get("description") or "",
                     "file_types": eng.get("file_types") or [],
                     "available": eng.get("available", True),
+                    "unavailable_reason": eng.get("unavailable_reason") or "",
                 }
             )
         return {
@@ -153,6 +171,15 @@ def mount_weknora_v1(app, session_factory, data_dir: Path) -> None:
     def list_system_parser_engines():
         return _parser_engines_payload()
 
+    @router.post("/system/parser-engines/check")
+    def check_parser_engines(body: dict = Body(default_factory=dict)):
+        return _parser_engines_payload(body)
+
+    @router.post("/system/docreader/reconnect")
+    def reconnect_docreader(body: dict = Body(default_factory=dict)):
+        _ = body
+        return {**_parser_engines_payload(), "msg": "local transport; reconnect is a no-op"}
+
     @router.post("/knowledge-bases")
     def create_kb(
         body: CreateKBIn,
@@ -163,7 +190,11 @@ def mount_weknora_v1(app, session_factory, data_dir: Path) -> None:
             actor, _ = actor_from_headers(authorization, x_api_key, session)
             kb, *_ = services(session)
             row = kb.CreateKnowledgeBase(
-                body.name, kb_type=body.type, description=body.description, creator_id=actor
+                body.name,
+                kb_type=body.type,
+                description=body.description,
+                creator_id=actor,
+                vector_store_id=body.vector_store_id,
             )
             session.commit()
             return _ok(row.to_dict())
@@ -188,11 +219,16 @@ def mount_weknora_v1(app, session_factory, data_dir: Path) -> None:
         with session_factory() as session:
             kb, *_ = services(session)
             try:
-                row = kb.UpdateKnowledgeBase(kb_id, name=body.name, description=body.description)
+                patch = body.model_dump(exclude_unset=True)
+                row = kb.UpdateKnowledgeBase(kb_id, patch)
                 session.commit()
                 return _ok(row.to_dict())
             except ValueError as exc:
-                raise HTTPException(404, str(exc)) from exc
+                msg = str(exc)
+                code = 404 if "not found" in msg.lower() and "model" not in msg.lower() else 400
+                if "knowledge base not found" in msg.lower() or msg.lower() == "not found":
+                    code = 404
+                raise HTTPException(code, msg) from exc
 
     @router.delete("/knowledge-bases/{kb_id}")
     def delete_kb(kb_id: str):
@@ -230,13 +266,24 @@ def mount_weknora_v1(app, session_factory, data_dir: Path) -> None:
     async def upload_file(
         kb_id: str,
         file: UploadFile = File(...),
-        folder_path: str = "",
-        parser_engine: str = "",
-        process: bool = True,
+        folder_path: str = Form(""),
+        parser_engine: str = Form(""),
+        process: bool = Form(True),
+        tag_ids: str = Form(""),
+        process_config: str = Form(""),
         authorization: Annotated[str | None, Header()] = None,
         x_api_key: Annotated[str | None, Header()] = None,
     ):
+        import json as _json
+
         data = await file.read()
+        tags = [t for t in (tag_ids or "").split(",") if t.strip()]
+        proc = None
+        if process_config:
+            try:
+                proc = _json.loads(process_config)
+            except Exception as exc:  # noqa: BLE001
+                raise HTTPException(400, f"invalid process_config: {exc}") from exc
         with session_factory() as session:
             actor, _ = actor_from_headers(authorization, x_api_key, session)
             _, kn, *_ = services(session)
@@ -248,13 +295,17 @@ def mount_weknora_v1(app, session_factory, data_dir: Path) -> None:
                     folder_path=folder_path,
                     creator_id=actor,
                     parser_engine=parser_engine,
+                    tag_ids=tags or None,
+                    process_config=proc,
                 )
                 if process:
                     row = kn.ProcessKnowledge(row.id, parser_engine=parser_engine)
                 session.commit()
                 return _ok(row.to_dict())
             except ValueError as exc:
-                raise HTTPException(404, str(exc)) from exc
+                msg = str(exc)
+                code = 404 if "not found" in msg else 400
+                raise HTTPException(code, msg) from exc
             except Exception as exc:  # noqa: BLE001
                 raise HTTPException(400, str(exc)) from exc
 
@@ -273,16 +324,44 @@ def mount_weknora_v1(app, session_factory, data_dir: Path) -> None:
     def list_knowledge(
         kb_id: str,
         folder_path: str | None = None,
+        folder_recursive: bool = False,
         page: int = 1,
         page_size: int = 35,
+        sort_by: str = "created_at",
+        sort_order: str = "desc",
+        keyword: str = "",
+        file_type: str = "",
+        parse_status: str = "",
+        source: str = "",
+        tag_ids: str = "",
+        start_time: str = "",
+        end_time: str = "",
     ):
+        from weknora.types.models import KnowledgeListFilter
+
+        flt = KnowledgeListFilter(
+            page=page,
+            page_size=page_size,
+            sort_by=sort_by,
+            sort_order=sort_order,
+            keyword=keyword,
+            file_type=file_type,
+            parse_status=parse_status,
+            source=source,
+            tag_ids=[t for t in tag_ids.split(",") if t.strip()],
+            start_time=start_time,
+            end_time=end_time,
+            folder_path=folder_path,
+            folder_recursive=folder_recursive,
+        )
         with session_factory() as session:
             _, kn, *_ = services(session)
-            rows = [r.to_dict() for r in kn.ListKnowledge(kb_id, folder_path=folder_path)]
-            total = len(rows)
-            start = max(0, (page - 1) * page_size)
-            end = start + page_size
-            return {"success": True, "data": rows[start:end], "total": total}
+            rows, total = kn.ListKnowledge(kb_id, flt=flt)
+            return {
+                "success": True,
+                "data": [r.to_dict() for r in rows],
+                "total": total,
+            }
 
     @router.get("/knowledge-bases/{kb_id}/knowledge/folders")
     def list_folders(kb_id: str):
@@ -346,15 +425,27 @@ def mount_weknora_v1(app, session_factory, data_dir: Path) -> None:
         body: UpdateChunkIn,
         authorization: Annotated[str | None, Header()] = None,
     ):
+        from weknora.services.chunk import ChunkConflictError
+
         with session_factory() as session:
             actor, _ = actor_from_headers(authorization, None, session)
             kb_svc, kn, chunk, search, keys, agent = services(session)
             try:
-                row = chunk.UpdateChunk(chunk_id, body.content, editor_id=actor)
+                row = chunk.UpdateChunk(
+                    chunk_id,
+                    body.content,
+                    editor_id=actor,
+                    expected_revision=body.expected_revision,
+                    is_enabled=body.is_enabled,
+                )
                 session.commit()
                 return _ok(row.to_dict())
+            except ChunkConflictError as exc:
+                raise HTTPException(409, str(exc)) from exc
             except ValueError as exc:
-                raise HTTPException(404, str(exc)) from exc
+                msg = str(exc)
+                code = 404 if "not found" in msg else 400
+                raise HTTPException(code, msg) from exc
 
     @router.get("/chunks/{knowledge_id}/{chunk_id}/revisions")
     def list_revisions(knowledge_id: str, chunk_id: str):
@@ -419,13 +510,17 @@ def mount_weknora_v1(app, session_factory, data_dir: Path) -> None:
                     "requirement": {},
                 }
             )
-        defaults = list(agent.DefaultAllowedTools())
-        return {
-            "tools": tools,
-            "default_tools": defaults,
-            "default_allowed_tools": defaults,
-            "switch_managed_tools": [],
-        }
+        from weknora.agent.tools.catalog import tool_catalog
+
+        cat = tool_catalog()
+        # 保留旧 ListTools 条目，合并进目录形态
+        by_name = {t["name"]: t for t in cat["tools"]}
+        for t in tools:
+            if t["name"] not in by_name:
+                cat["tools"].append(t)
+        # 兼容旧字段名
+        cat["default_allowed_tools"] = list(cat.get("default_tools") or [])
+        return cat
 
     @router.get("/agents/tools")
     def agents_tools():
@@ -531,4 +626,94 @@ def mount_weknora_v1(app, session_factory, data_dir: Path) -> None:
             except ValueError as exc:
                 raise HTTPException(400, str(exc)) from exc
 
+    @router.get("/system/retrieve-engines")
+    def list_retrieve_engines():
+        from weknora.retrieve.registry import get_default_registry
+        from weknora.retrieve.types import ENGINE_SUPPORT
+
+        registry = get_default_registry()
+        # 只列已成功注册（可构造）的引擎；能力矩阵另见 available_types
+        rows = registry.ListEngineTypes()
+        available_types = [
+            {"engine_type": et, "support": support}
+            for et, support in ENGINE_SUPPORT.items()
+        ]
+        return _ok({"engines": rows, "available_types": available_types})
+
+    @router.get("/vector-stores/types")
+    def vector_store_types():
+        from weknora.retrieve.vector_store_svc import list_vector_store_types
+
+        return _ok(list_vector_store_types())
+
+    @router.get("/vector-stores")
+    def list_vector_stores():
+        from weknora.retrieve.vector_store_svc import VectorStoreService
+
+        with session_factory() as session:
+            return _ok(VectorStoreService(session).List())
+
+    @router.post("/vector-stores")
+    def create_vector_store(body: dict = Body(default_factory=dict)):
+        from weknora.retrieve.vector_store_svc import VectorStoreService
+
+        with session_factory() as session:
+            try:
+                row = VectorStoreService(session).Create(body)
+                session.commit()
+                return _ok(row)
+            except ValueError as exc:
+                raise HTTPException(400, str(exc)) from exc
+
+    @router.get("/vector-stores/{store_id}")
+    def get_vector_store(store_id: str):
+        from weknora.retrieve.vector_store_svc import VectorStoreService
+
+        with session_factory() as session:
+            try:
+                return _ok(VectorStoreService(session).Get(store_id))
+            except ValueError as exc:
+                raise HTTPException(404, str(exc)) from exc
+            except PermissionError as exc:
+                raise HTTPException(403, str(exc)) from exc
+
+    @router.delete("/vector-stores/{store_id}")
+    def delete_vector_store(store_id: str):
+        from weknora.retrieve.vector_store_svc import VectorStoreService
+
+        with session_factory() as session:
+            try:
+                VectorStoreService(session).Delete(store_id)
+                session.commit()
+                return _ok({"id": store_id})
+            except ValueError as exc:
+                raise HTTPException(404, str(exc)) from exc
+            except PermissionError as exc:
+                raise HTTPException(403, str(exc)) from exc
+
+    @router.post("/vector-stores/test")
+    def test_vector_store(body: dict = Body(default_factory=dict)):
+        from weknora.retrieve.vector_store_svc import VectorStoreService
+
+        with session_factory() as session:
+            return _ok(VectorStoreService(session).TestConnection(data=body))
+
+    @router.post("/vector-stores/{store_id}/test")
+    def test_vector_store_by_id(store_id: str):
+        from weknora.retrieve.vector_store_svc import VectorStoreService
+
+        with session_factory() as session:
+            try:
+                return _ok(VectorStoreService(session).TestConnection(store_id=store_id))
+            except ValueError as exc:
+                raise HTTPException(404, str(exc)) from exc
+
     app.include_router(router)
+
+    from weknora.api.evaluation_routes import mount_evaluation_routes
+    from weknora.api.graph_routes import mount_graph_routes
+    from weknora.api.wiki_routes import mount_wiki_routes
+
+    mount_graph_routes(app, session_factory)
+    mount_wiki_routes(app, session_factory)
+    mount_evaluation_routes(app, session_factory, data_dir=data_dir)

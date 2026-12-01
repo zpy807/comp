@@ -1,0 +1,9 @@
+# 对照框架生效配置（可选）。未挂载场景不要写 mounted: true。
+scenes:
+  army-military-region:
+    mounted: false
+    version: v1-sample
+    easy_cross_matters:
+      - 营区消防设施维护与演练组织
+      - 年度军事训练计划统筹拟制
+      - 军事交通运输组织

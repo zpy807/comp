@@ -154,6 +154,25 @@ class PendingAction(Base):
     resolved_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
 
+class FrameworkChangeProposal(Base):
+    """知识库反哺的对照框架变更建议；人确认后再生效。"""
+
+    __tablename__ = "framework_change_proposals"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    scene_code: Mapped[str] = mapped_column(String(64), default="")
+    proposal_type: Mapped[str] = mapped_column(String(64), default="add_matter")
+    # add_matter | merge_domain | add_alias | add_vague_pattern
+    payload: Mapped[Any] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(32), default="pending")
+    # pending | accepted | rejected
+    proposed_by: Mapped[str] = mapped_column(String(64), default="system")
+    resolved_by: Mapped[str] = mapped_column(String(64), default="")
+    resolve_note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    resolved_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
 class AgentSession(Base):
     __tablename__ = "agent_sessions"
 

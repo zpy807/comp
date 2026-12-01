@@ -7,21 +7,26 @@
 from __future__ import annotations
 
 import json
-import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Body, Header, HTTPException, Request
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi import APIRouter, Body, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from weknora.services.agent import AgentService
+from weknora.api.agent_routes import bind_resume_runtime, get_pending_store, mount_agent_routes
+from weknora.agent.engine import AgentEngine, is_smart_reasoning
+from weknora.agent.errors import ConfigError
+from weknora.agent.quick_answer import run_quick_answer
+from weknora.agent.resume_scheduler import iter_resume_sse
+from weknora.agent.types import CustomAgentConfig
+from weknora.services.chunk import ChunkService
+from weknora.services.custom_agent import CustomAgentService
 from weknora.services.knowledge import KnowledgeService
+from weknora.services.retriever import HybridSearchService
 from weknora.services.util import new_id
 from common.adapters import LocalFileStore
-
-router = APIRouter(prefix="/api/v1", tags=["weknora-page-flow"])
 
 _NOW = datetime.now(timezone.utc).isoformat()
 
@@ -37,61 +42,6 @@ def _ok(data=None, **extra):
         body["data"] = data
     body.update(extra)
     return body
-
-
-def _builtin_agents() -> list[dict[str, Any]]:
-    return [
-        {
-            "id": "builtin-quick-answer",
-            "name": "快速问答",
-            "description": "基于知识库检索的摘录回答",
-            "avatar": "",
-            "is_builtin": True,
-            "tenant_id": 1,
-            "created_by": "system",
-            "creator_name": "system",
-            "config": {
-                "agent_mode": "quick-answer",
-                "model_id": "local-summary",
-                "kb_selection_mode": "all",
-                "knowledge_bases": [],
-                "system_prompt": "",
-                "citation_enabled": True,
-            },
-            "created_at": _NOW,
-            "updated_at": _NOW,
-        },
-        {
-            "id": "builtin-smart-reasoning",
-            "name": "智能推理",
-            "description": "带工具确认的多步检索",
-            "avatar": "",
-            "is_builtin": True,
-            "tenant_id": 1,
-            "created_by": "system",
-            "creator_name": "system",
-            "config": {
-                "agent_mode": "smart-reasoning",
-                "model_id": "local-summary",
-                "rerank_model_id": "local-rerank",
-                "kb_selection_mode": "all",
-                "knowledge_bases": [],
-                "system_prompt": "",
-                "allowed_tools": [
-                    "search_knowledge",
-                    "read_document",
-                    "list_documents",
-                    "ask_user",
-                ],
-                "citation_enabled": True,
-            },
-            "created_at": _NOW,
-            "updated_at": _NOW,
-        },
-    ]
-
-
-_CUSTOM_AGENTS: dict[str, dict[str, Any]] = {}
 
 
 class SessionIn(BaseModel):
@@ -121,104 +71,256 @@ def _sse(payload: dict[str, Any]) -> str:
 
 
 def mount_page_flow(app, session_factory, data_dir: Path) -> None:
+    # 智能体 CRUD / 目录 / HITL（须先于本文件旧路由，避免重复）
+    mount_agent_routes(app, session_factory)
     files_root = data_dir / "weknora_files"
+    bind_resume_runtime(
+        session_factory=session_factory,
+        files_root=files_root,
+        messages_by_session=_MESSAGES,
+    )
 
-    def knowledge_qa(query: str, kb_ids: list[str], knowledge_ids: list[str] | None = None) -> dict[str, Any]:
-        with session_factory() as session:
-            store = LocalFileStore(files_root)
-            kn = KnowledgeService(session, store)
-            agent = AgentService(session, kn)
-            kb_id = (kb_ids or [None])[0]
-            if not kb_id:
-                # 没有选库时用第一个知识库
-                from weknora.services.knowledge_base import KnowledgeBaseService
+    router = APIRouter(prefix="/api/v1", tags=["weknora-page-flow"])
 
-                kbs = KnowledgeBaseService(session).ListKnowledgeBases()
-                kb_id = kbs[0].id if kbs else ""
-            if not kb_id:
-                return {
-                    "answer": "还没有知识库，请先创建并上传文档。",
-                    "knowledge_references": [],
-                }
-            return agent.KnowledgeQA(query, kb_id, match_count=5)
+    def _ensure_session(session_id: str) -> None:
+        if session_id not in _SESSIONS:
+            now = datetime.now(timezone.utc).isoformat()
+            _SESSIONS[session_id] = {
+                "id": session_id,
+                "title": "新对话",
+                "kind": "",
+                "source": "web",
+                "created_at": now,
+                "updated_at": now,
+            }
+            _MESSAGES.setdefault(session_id, [])
 
-    def stream_answer(session_id: str, body: ChatBody):
+    def _resolve_kb_ids(session, body: ChatBody, agent_cfg: CustomAgentConfig) -> list[str]:
+        kb_ids = list(body.knowledge_base_ids or [])
+        if not kb_ids and agent_cfg.kb_selection_mode == "selected":
+            kb_ids = list(agent_cfg.knowledge_bases or [])
+        if not kb_ids:
+            from weknora.services.knowledge_base import KnowledgeBaseService
+
+            kbs = KnowledgeBaseService(session).ListKnowledgeBases()
+            if kbs:
+                kb_ids = [kbs[0].id]
+        return kb_ids
+
+    def _load_agent_config(session, agent_id: str | None) -> CustomAgentConfig:
+        if not agent_id:
+            return CustomAgentConfig.from_dict(
+                {"agent_mode": "quick-answer", "model_id": "local-summary"}
+            )
+        svc = CustomAgentService(session)
+        row = svc.GetAgent(agent_id)
+        if not row:
+            raise HTTPException(404, f"agent not found: {agent_id}")
+        return CustomAgentConfig.from_dict(row.get("config") or {})
+
+    def stream_knowledge_qa(session_id: str, body: ChatBody):
+        """KnowledgeQA 路径：始终走快速问答流水线。"""
         query = (body.query or body.query_text or "").strip()
         req_id = new_id()
         assistant_id = new_id()
-        event_id = f"ans-{uuid.uuid4().hex[:8]}"
-        result = knowledge_qa(query, body.knowledge_base_ids, body.knowledge_ids)
-        answer = result.get("answer") or ""
-        refs = result.get("knowledge_references") or []
-
-        # 落库消息，方便刷新后还能看到
-        user_msg = {
-            "id": new_id(),
-            "session_id": session_id,
-            "role": "user",
-            "content": query,
-            "created_at": datetime.now(timezone.utc).isoformat(),
-            "is_completed": True,
-        }
-        asst_msg = {
-            "id": assistant_id,
-            "session_id": session_id,
-            "role": "assistant",
-            "content": answer,
-            "knowledge_references": refs,
-            "created_at": datetime.now(timezone.utc).isoformat(),
-            "is_completed": True,
-        }
-        _MESSAGES.setdefault(session_id, []).extend([user_msg, asst_msg])
-        if session_id in _SESSIONS:
-            _SESSIONS[session_id]["updated_at"] = datetime.now(timezone.utc).isoformat()
-            if not _SESSIONS[session_id].get("title") or _SESSIONS[session_id]["title"] in ("", "新对话"):
-                _SESSIONS[session_id]["title"] = (query[:40] or "新对话")
+        _ensure_session(session_id)
 
         def gen():
-            yield _sse(
-                {
-                    "id": req_id,
-                    "response_type": "agent_query",
-                    "assistant_message_id": assistant_id,
-                }
-            )
-            # 分小段推送，前端 answer 累加 content
-            step = max(40, len(answer) // 8 or 1)
-            for i in range(0, len(answer), step):
-                chunk = answer[i : i + step]
-                yield _sse(
+            answer_acc = []
+            refs_acc: list[Any] = []
+            with session_factory() as session:
+                store = LocalFileStore(files_root)
+                kn = KnowledgeService(session, store)
+                retrieve = HybridSearchService(session)
+                cfg = CustomAgentConfig.from_dict(
                     {
-                        "id": req_id,
-                        "response_type": "answer",
-                        "content": chunk,
-                        "done": False,
-                        "data": {"event_id": event_id},
+                        "agent_mode": "quick-answer",
+                        "model_id": body.summary_model_id or "local-summary",
                     }
                 )
-            yield _sse(
-                {
-                    "id": req_id,
-                    "response_type": "answer",
-                    "content": "",
-                    "done": True,
-                    "data": {
-                        "event_id": event_id,
-                        "knowledge_references": refs,
-                    },
-                }
-            )
-            yield _sse(
-                {
-                    "id": req_id,
-                    "response_type": "complete",
-                    "assistant_message_id": assistant_id,
-                    "data": {
-                        "knowledge_references": refs,
-                        "final_content": answer,
-                    },
-                }
-            )
+                kb_ids = _resolve_kb_ids(session, body, cfg)
+                for chunk in run_quick_answer(
+                    session=session,
+                    retrieve=retrieve,
+                    config=cfg,
+                    query=query,
+                    knowledge_base_ids=kb_ids,
+                    knowledge_ids=body.knowledge_ids,
+                    req_id=req_id,
+                    assistant_message_id=assistant_id,
+                ):
+                    # 从 complete 事件提取最终答案做落库
+                    if '"response_type": "answer"' in chunk or '"response_type":"answer"' in chunk:
+                        try:
+                            payload = json.loads(chunk[len("data: ") :].strip())
+                            if payload.get("content"):
+                                answer_acc.append(payload["content"])
+                            data = payload.get("data") or {}
+                            if data.get("knowledge_references"):
+                                refs_acc = data["knowledge_references"]
+                        except Exception:
+                            pass
+                    yield chunk
+            answer = "".join(answer_acc)
+            user_msg = {
+                "id": new_id(),
+                "session_id": session_id,
+                "role": "user",
+                "content": query,
+                "created_at": datetime.now(timezone.utc).isoformat(),
+                "is_completed": True,
+            }
+            asst_msg = {
+                "id": assistant_id,
+                "session_id": session_id,
+                "role": "assistant",
+                "content": answer,
+                "knowledge_references": refs_acc,
+                "created_at": datetime.now(timezone.utc).isoformat(),
+                "is_completed": True,
+            }
+            _MESSAGES.setdefault(session_id, []).extend([user_msg, asst_msg])
+            if session_id in _SESSIONS:
+                _SESSIONS[session_id]["updated_at"] = datetime.now(timezone.utc).isoformat()
+                if not _SESSIONS[session_id].get("title") or _SESSIONS[session_id]["title"] in (
+                    "",
+                    "新对话",
+                ):
+                    _SESSIONS[session_id]["title"] = query[:40] or "新对话"
+
+        return StreamingResponse(
+            gen(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    def stream_agent_chat(session_id: str, body: ChatBody):
+        query = (body.query or body.query_text or "").strip()
+        req_id = new_id()
+        assistant_id = new_id()
+        _ensure_session(session_id)
+
+        # agent 模式要求 agent_id
+        if body.agent_enabled or body.agent_id:
+            if not body.agent_id:
+                raise HTTPException(400, "agent_id required when agent mode is enabled")
+
+        def gen():
+            answer_acc: list[str] = []
+            steps_acc: list[Any] = []
+            refs_acc: list[Any] = []
+            suspended = False
+            with session_factory() as session:
+                store = LocalFileStore(files_root)
+                kn = KnowledgeService(session, store)
+                chunks = ChunkService(session)
+                retrieve = HybridSearchService(session)
+                try:
+                    cfg = _load_agent_config(session, body.agent_id)
+                except HTTPException as exc:
+                    yield _sse(
+                        {
+                            "id": req_id,
+                            "response_type": "error",
+                            "content": str(exc.detail),
+                            "done": True,
+                        }
+                    )
+                    return
+
+                if body.summary_model_id and not cfg.resolved_model_id():
+                    cfg.model_id = body.summary_model_id
+                kb_ids = _resolve_kb_ids(session, body, cfg)
+
+                try:
+                    if is_smart_reasoning(cfg):
+                        engine = AgentEngine(
+                            session=session,
+                            knowledge=kn,
+                            chunks=chunks,
+                            retrieve=retrieve,
+                            config=cfg,
+                            knowledge_base_ids=kb_ids,
+                            knowledge_ids=body.knowledge_ids,
+                            session_id=session_id,
+                            messages_by_session=_MESSAGES,
+                            pending_store=get_pending_store(),
+                        )
+                        stream = engine.run(
+                            query, req_id=req_id, assistant_message_id=assistant_id
+                        )
+                    else:
+                        stream = run_quick_answer(
+                            session=session,
+                            retrieve=retrieve,
+                            config=cfg,
+                            query=query,
+                            knowledge_base_ids=kb_ids,
+                            knowledge_ids=body.knowledge_ids,
+                            req_id=req_id,
+                            assistant_message_id=assistant_id,
+                        )
+                    for chunk in stream:
+                        try:
+                            payload = json.loads(chunk[len("data: ") :].strip())
+                            rt = payload.get("response_type")
+                            if rt == "run_suspended":
+                                suspended = True
+                            if rt == "answer" and payload.get("content"):
+                                answer_acc.append(payload["content"])
+                            data = payload.get("data") or {}
+                            if data.get("knowledge_references"):
+                                refs_acc = data["knowledge_references"]
+                            if data.get("agent_steps"):
+                                steps_acc = data["agent_steps"]
+                        except Exception:
+                            pass
+                        yield chunk
+                except ConfigError as exc:
+                    yield _sse(
+                        {
+                            "id": req_id,
+                            "response_type": "error",
+                            "content": str(exc),
+                            "done": True,
+                        }
+                    )
+                    return
+
+                session.commit()
+
+            answer = "".join(answer_acc)
+            user_msg = {
+                "id": new_id(),
+                "session_id": session_id,
+                "role": "user",
+                "content": query,
+                "created_at": datetime.now(timezone.utc).isoformat(),
+                "is_completed": True,
+            }
+            asst_msg = {
+                "id": assistant_id,
+                "session_id": session_id,
+                "role": "assistant",
+                "content": answer,
+                "knowledge_references": refs_acc,
+                "agent_steps": steps_acc,
+                "created_at": datetime.now(timezone.utc).isoformat(),
+                "is_completed": not suspended,
+                "run_state": "awaiting_input" if suspended else "",
+            }
+            _MESSAGES.setdefault(session_id, []).extend([user_msg, asst_msg])
+            if session_id in _SESSIONS:
+                _SESSIONS[session_id]["updated_at"] = datetime.now(timezone.utc).isoformat()
+                if not _SESSIONS[session_id].get("title") or _SESSIONS[session_id]["title"] in (
+                    "",
+                    "新对话",
+                ):
+                    _SESSIONS[session_id]["title"] = query[:40] or "新对话"
 
         return StreamingResponse(
             gen(),
@@ -336,136 +438,83 @@ def mount_page_flow(app, session_factory, data_dir: Path) -> None:
     # ---- chat SSE（覆盖 JSON 版，供网页流式展示）----
     @router.post("/knowledge-chat/{session_id}")
     async def knowledge_chat_sse(session_id: str, body: ChatBody):
-        if session_id not in _SESSIONS:
-            now = datetime.now(timezone.utc).isoformat()
-            _SESSIONS[session_id] = {
-                "id": session_id,
-                "title": "新对话",
-                "kind": "",
-                "source": "web",
-                "created_at": now,
-                "updated_at": now,
-            }
-        return stream_answer(session_id, body)
+        return stream_knowledge_qa(session_id, body)
 
     @router.post("/agent-chat/{session_id}")
     async def agent_chat_sse(session_id: str, body: ChatBody):
-        if session_id not in _SESSIONS:
-            now = datetime.now(timezone.utc).isoformat()
-            _SESSIONS[session_id] = {
-                "id": session_id,
-                "title": "新对话",
-                "kind": "",
-                "source": "web",
-                "created_at": now,
-                "updated_at": now,
-            }
-        return stream_answer(session_id, body)
+        return stream_agent_chat(session_id, body)
 
-    # ---- agents（静态路径必须在 {agent_id} 之前）----
-    @router.get("/agents")
-    def list_agents():
-        rows = _builtin_agents() + list(_CUSTOM_AGENTS.values())
-        return _ok(rows, disabled_own_agent_ids=[])
+    @router.get("/sessions/continue-stream/{session_id}")
+    def continue_stream(
+        session_id: str,
+        message_id: str = "",
+        resume_pending_id: str = "",
+    ):
+        """挂接 HITL 续跑事件流（按助手消息订阅队列）。"""
+        if not message_id and not resume_pending_id:
+            raise HTTPException(400, "message_id or resume_pending_id required")
 
-    @router.get("/agents/placeholders")
-    def agent_placeholders():
-        return _ok({"placeholders": []})
-
-    @router.get("/agents/type-presets")
-    def agent_type_presets():
-        return _ok(
-            [
-                {
-                    "id": "general",
-                    "i18n": {
-                        "zh-CN": {"label": "通用", "description": "通用问答"},
-                        "en-US": {"label": "General", "description": "General Q&A"},
-                    },
-                    "config": {"agent_mode": "quick-answer"},
-                }
-            ]
-        )
-
-    @router.get("/agents/tools")
-    def agents_tools_catalog():
-        # 必须在 /agents/{agent_id} 之前注册，否则 "tools" 会被当成 id。
-        with session_factory() as session:
-            store = LocalFileStore(files_root)
-            agent = AgentService(session, KnowledgeService(session, store))
-            tools = []
-            for t in agent.ListTools():
-                tools.append(
-                    {
-                        "name": t["name"],
-                        "label": t.get("desc") or t["name"],
-                        "description": t.get("desc") or "",
-                        "group": t.get("group") or "rag",
-                        "danger": t.get("kind") == "write",
-                        "requirement": {},
-                    }
-                )
-            defaults = list(agent.DefaultAllowedTools())
-            return _ok(
-                {
-                    "tools": tools,
-                    "default_tools": defaults,
-                    "switch_managed_tools": [],
-                }
+        def gen():
+            lines = iter_resume_sse(
+                session_id=session_id,
+                message_id=message_id,
+                resume_pending_id=resume_pending_id,
             )
+            if lines is None:
+                # 队列尚未创建时短暂等待（前端会重试）
+                import time
 
-    @router.post("/agents")
-    def create_agent(body: dict = Body(default_factory=dict)):
-        aid = new_id()
-        now = datetime.now(timezone.utc).isoformat()
-        row = {
-            "id": aid,
-            "name": body.get("name") or "未命名智能体",
-            "description": body.get("description") or "",
-            "avatar": body.get("avatar") or "",
-            "is_builtin": False,
-            "tenant_id": 1,
-            "created_by": "user-local-admin",
-            "creator_name": "admin",
-            "config": body.get("config")
-            or {"agent_mode": "quick-answer", "knowledge_bases": []},
-            "created_at": now,
-            "updated_at": now,
-        }
-        _CUSTOM_AGENTS[aid] = row
-        return _ok(row)
+                for _ in range(40):
+                    time.sleep(0.25)
+                    lines = iter_resume_sse(
+                        session_id=session_id,
+                        message_id=message_id,
+                        resume_pending_id=resume_pending_id,
+                    )
+                    if lines is not None:
+                        break
+                if lines is None:
+                    yield _sse(
+                        {
+                            "id": resume_pending_id or message_id,
+                            "response_type": "error",
+                            "content": "resume stream not found",
+                            "done": True,
+                            "data": {"stage": "continue-stream"},
+                        }
+                    )
+                    return
+            completed = False
+            for line in lines:
+                try:
+                    payload = json.loads(line[len("data: ") :].strip())
+                    if payload.get("response_type") == "complete":
+                        completed = True
+                        # 更新内存消息
+                        for m in _MESSAGES.get(session_id) or []:
+                            if m.get("id") == message_id:
+                                m["is_completed"] = True
+                                m["run_state"] = ""
+                                data = payload.get("data") or {}
+                                if data.get("final_content"):
+                                    m["content"] = data["final_content"]
+                                if data.get("agent_steps"):
+                                    m["agent_steps"] = data["agent_steps"]
+                except Exception:
+                    pass
+                yield line
+            if not completed:
+                pass
 
-    @router.get("/agents/{agent_id}")
-    def get_agent(agent_id: str):
-        for a in _builtin_agents():
-            if a["id"] == agent_id:
-                return _ok(a)
-        if agent_id in _CUSTOM_AGENTS:
-            return _ok(_CUSTOM_AGENTS[agent_id])
-        raise HTTPException(404, "agent not found")
-
-    @router.put("/agents/{agent_id}")
-    def update_agent(agent_id: str, body: dict = Body(default_factory=dict)):
-        if agent_id.startswith("builtin-"):
-            base = next(a for a in _builtin_agents() if a["id"] == agent_id)
-            row = {**base, **{k: v for k, v in body.items() if k in ("name", "description", "avatar", "config")}}
-            row["updated_at"] = datetime.now(timezone.utc).isoformat()
-            return _ok(row)
-        row = _CUSTOM_AGENTS.get(agent_id)
-        if not row:
-            raise HTTPException(404, "agent not found")
-        for k in ("name", "description", "avatar", "config"):
-            if k in body:
-                row[k] = body[k]
-        row["updated_at"] = datetime.now(timezone.utc).isoformat()
-        return _ok(row)
-
-    @router.delete("/agents/{agent_id}")
-    def delete_agent(agent_id: str):
-        if agent_id.startswith("builtin-"):
-            raise HTTPException(400, "cannot delete builtin agent")
-        _CUSTOM_AGENTS.pop(agent_id, None)
-        return _ok({"id": agent_id})
+        return StreamingResponse(
+            gen(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
 
     # ---- favorites / preview / folder ----
     def _favorite_entry(resource_type: str, resource_id: str) -> dict[str, Any]:
@@ -507,6 +556,12 @@ def mount_page_flow(app, session_factory, data_dir: Path) -> None:
 
     @router.get("/knowledge/{knowledge_id}/preview")
     def preview_knowledge(knowledge_id: str):
+        from fastapi.responses import Response
+        from weknora.services.preview_security import (
+            preview_headers_and_media,
+            validate_kb_scoped_path,
+        )
+
         with session_factory() as session:
             store = LocalFileStore(files_root)
             kn = KnowledgeService(session, store)
@@ -514,33 +569,38 @@ def mount_page_flow(app, session_factory, data_dir: Path) -> None:
                 row = kn.GetKnowledge(knowledge_id)
             except ValueError as exc:
                 raise HTTPException(404, str(exc)) from exc
-            path = Path(row.file_path) if row.file_path else None
-            if path and path.exists():
-                media = "text/plain; charset=utf-8"
-                if row.file_type in ("pdf",):
-                    media = "application/pdf"
-                return FileResponse(path, media_type=media, filename=row.file_name or path.name)
-            # 无文件时退回纯文本
-            return StreamingResponse(
-                iter([f"# {row.title}\n\n(no local file)".encode("utf-8")]),
-                media_type="text/plain; charset=utf-8",
+            if not row.file_path:
+                return StreamingResponse(
+                    iter([f"# {row.title}\n\n(no local file)".encode("utf-8")]),
+                    media_type="text/plain; charset=utf-8",
+                    headers={"X-Content-Type-Options": "nosniff"},
+                )
+            try:
+                path = validate_kb_scoped_path(
+                    row.file_path, row.knowledge_base_id, files_root
+                )
+            except PermissionError as exc:
+                raise HTTPException(403, str(exc)) from exc
+            except FileNotFoundError as exc:
+                raise HTTPException(404, str(exc)) from exc
+            media, disposition, headers = preview_headers_and_media(
+                row.file_type, row.file_name
             )
+            data = path.read_bytes()
+            # 预览体量保护：超过 50MB 拒绝
+            if len(data) > 50 * 1024 * 1024:
+                raise HTTPException(413, "preview payload too large")
+            headers = {**headers, "Content-Disposition": disposition}
+            return Response(content=data, media_type=media, headers=headers)
 
     @router.get("/knowledge/{knowledge_id}/download")
     def download_knowledge(knowledge_id: str):
-        return preview_knowledge(knowledge_id)
-
-    @router.post("/knowledge/folder")
-    def create_folder(body: dict = Body(default_factory=dict)):
-        return _ok(
-            {
-                "path": body.get("path") or body.get("folder_path") or "/",
-                "name": body.get("name") or "新建文件夹",
-            }
+        from fastapi.responses import Response
+        from weknora.services.preview_security import (
+            preview_headers_and_media,
+            validate_kb_scoped_path,
         )
 
-    @router.put("/knowledge/{knowledge_id}")
-    def patch_knowledge(knowledge_id: str, body: dict = Body(default_factory=dict)):
         with session_factory() as session:
             store = LocalFileStore(files_root)
             kn = KnowledgeService(session, store)
@@ -548,33 +608,32 @@ def mount_page_flow(app, session_factory, data_dir: Path) -> None:
                 row = kn.GetKnowledge(knowledge_id)
             except ValueError as exc:
                 raise HTTPException(404, str(exc)) from exc
-            # 最小写回：描述 / 自定义元数据
-            from weknora.store.db import WekKnowledge
-
-            db_row = session.query(WekKnowledge).filter_by(id=knowledge_id).one()
-            if "description" in body:
-                db_row.description = body["description"] or ""
-            if "custom_metadata" in body:
-                db_row.custom_metadata = body["custom_metadata"] or {}
-            session.commit()
-            return _ok(kn.GetKnowledge(knowledge_id).to_dict())
-
-    @router.post("/knowledge/{knowledge_id}/regenerate-summary")
-    def regen_summary(knowledge_id: str):
-        return _ok({"id": knowledge_id, "description": "（本地联调未接大模型，摘要暂不可用）"})
-
-    @router.get("/knowledge/{knowledge_id}/spans")
-    def knowledge_spans(knowledge_id: str):
-        return _ok({"spans": [], "has_trace": False})
+            if not row.file_path:
+                raise HTTPException(404, "file not found")
+            try:
+                path = validate_kb_scoped_path(
+                    row.file_path, row.knowledge_base_id, files_root
+                )
+            except PermissionError as exc:
+                raise HTTPException(403, str(exc)) from exc
+            except FileNotFoundError as exc:
+                raise HTTPException(404, str(exc)) from exc
+            _media, _disp, headers = preview_headers_and_media(
+                row.file_type, row.file_name
+            )
+            headers = {
+                **headers,
+                "Content-Disposition": f'attachment; filename="{row.file_name or path.name}"',
+            }
+            return Response(
+                content=path.read_bytes(),
+                media_type="application/octet-stream",
+                headers=headers,
+            )
 
     @router.get("/mcp-services")
     def mcp_services():
         return _ok([])
-
-    @router.get("/agents/{agent_id}/suggested-questions")
-    def suggested_questions(agent_id: str):
-        _ = agent_id
-        return _ok({"questions": []})
 
     @router.get("/sessions/{session_id}/local-browser")
     def session_local_browser(session_id: str):

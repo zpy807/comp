@@ -27,6 +27,7 @@ from weknora.api.automation_routes import mount_automation_routes  # noqa: E402
 from weknora.api.memory_routes import mount_memory_routes  # noqa: E402
 from weknora.api.observability_routes import mount_observability_routes  # noqa: E402
 from weknora.api.page_flow_routes import mount_page_flow  # noqa: E402
+from weknora.api.organization_routes import mount_organization_routes  # noqa: E402
 from weknora.api.soft_compat_routes import mount_soft_compat  # noqa: E402
 from weknora.api.v1_routes import mount_weknora_v1  # noqa: E402
 from weknora.logger.llm_logger import configure_llm_debug_log  # noqa: E402
@@ -92,6 +93,7 @@ mount_kb_routes(app, SessionLocal, DATA_DIR)
 mount_platform_routes(app, SessionLocal, ROOT, FRAMEWORK_CONFIG)
 mount_duty_routes(app, SessionLocal, DATA_DIR, RULE_PACK, ROOT)
 mount_soft_compat(app)
+mount_organization_routes(app, WekSessionLocal)
 mount_page_flow(app, WekSessionLocal, DATA_DIR)
 mount_chat_experience_routes(app, WekSessionLocal, DATA_DIR)
 mount_memory_routes(app, WekSessionLocal)

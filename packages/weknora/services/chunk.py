@@ -38,6 +38,32 @@ class ChunkService:
     def GetChunkByIDOnly(self, chunk_id: str) -> Chunk:
         return self._to_dto(self._get(chunk_id))
 
+    def ListChunksByIDOnly(self, chunk_ids: list[str]) -> list[Chunk]:
+        """对照 ListChunksByIDOnly：按 ID 批量取块，不按租户过滤（共享库父块可见）。"""
+        ids = [str(x) for x in chunk_ids if x]
+        if not ids:
+            return []
+        rows = (
+            self.session.query(WekChunk)
+            .filter(WekChunk.id.in_(ids))
+            .filter(WekChunk.deleted_at.is_(None))
+            .all()
+        )
+        return [self._to_dto(r) for r in rows]
+
+    def ListChunksByParentIDsOnly(self, parent_ids: list[str]) -> list[Chunk]:
+        """对照 ListChunksByParentIDsOnly：按父块 ID 取子块（共享库不过滤租户）。"""
+        ids = [str(x) for x in parent_ids if x]
+        if not ids:
+            return []
+        rows = (
+            self.session.query(WekChunk)
+            .filter(WekChunk.parent_chunk_id.in_(ids))
+            .filter(WekChunk.deleted_at.is_(None))
+            .all()
+        )
+        return [self._to_dto(r) for r in rows]
+
     def UpdateChunk(
         self,
         chunk_id: str,

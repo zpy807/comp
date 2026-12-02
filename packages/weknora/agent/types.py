@@ -197,6 +197,7 @@ class CustomAgentConfig:
     web_search_max_results: int = 5
     web_fetch_enabled: bool = False
     web_fetch_top_n: int = 3
+    data_analysis_enabled: bool = False
 
     multi_turn_enabled: bool = False
     history_turns: int = 5
@@ -206,7 +207,7 @@ class CustomAgentConfig:
     keyword_threshold: float = 0.3
     vector_threshold: float = 0.5
     rerank_top_k: int = 5
-    rerank_threshold: float = 0.0
+    rerank_threshold: float = 0.3  # 对齐官方 config.yaml / builtin_agents 默认 0.3
 
     enable_query_expansion: bool = False
     enable_rewrite: bool = False
@@ -246,6 +247,7 @@ class CustomAgentConfig:
             self.rerank_top_k = 5
         if not self.fallback_strategy:
             self.fallback_strategy = "model"
+        # 官方 EnsureDefaults：仅 smart-reasoning 强制多轮；quick-answer 由 YAML/调用方设置
         if self.agent_mode == AGENT_MODE_SMART_REASONING:
             self.multi_turn_enabled = True
         if self.reasoning_effort:
@@ -378,6 +380,7 @@ class CustomAgentConfig:
             web_search_max_results=int(data.get("web_search_max_results") or 5),
             web_fetch_enabled=bool(data.get("web_fetch_enabled") or False),
             web_fetch_top_n=int(data.get("web_fetch_top_n") or 3),
+            data_analysis_enabled=bool(data.get("data_analysis_enabled") or False),
             multi_turn_enabled=bool(data.get("multi_turn_enabled") or False),
             history_turns=int(data.get("history_turns") or 5),
             memory_enabled=memory,
@@ -385,7 +388,11 @@ class CustomAgentConfig:
             keyword_threshold=float(data.get("keyword_threshold") or 0.3),
             vector_threshold=float(data.get("vector_threshold") or 0.5),
             rerank_top_k=int(data.get("rerank_top_k") or 5),
-            rerank_threshold=float(data.get("rerank_threshold") or 0.0),
+            rerank_threshold=float(
+                data["rerank_threshold"]
+                if data.get("rerank_threshold") is not None
+                else 0.3
+            ),
             enable_query_expansion=bool(data.get("enable_query_expansion") or False),
             enable_rewrite=bool(data.get("enable_rewrite") or False),
             rewrite_prompt_system=str(data.get("rewrite_prompt_system") or ""),

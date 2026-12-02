@@ -171,8 +171,9 @@ def test_quick_answer_sse_answer_complete(tmp_path: Path):
     assert "response_type" in text
     assert '"answer"' in text or "answer" in text
     assert "complete" in text
-    # 快速问答不应出现假工具时间线
-    assert "tool_call" not in text
+    # 快速问答会露出真实检索步骤（search_knowledge），不再假装没查库
+    assert "search_knowledge" in text
+    assert "tool_call" in text
 
 
 def test_smart_reasoning_mocked_chat_tool_events(tmp_path: Path):
@@ -238,6 +239,54 @@ def test_smart_reasoning_mocked_chat_tool_events(tmp_path: Path):
     assert "answer" in blob or "complete" in blob
     assert "search_knowledge" in blob
     assert "complete" in blob
+
+
+def test_agent_forces_knowledge_search_before_direct_answer(tmp_path: Path):
+    """有知识库时，即使模型想直接答，也必须先跑 search_knowledge。"""
+    c = _app(tmp_path)
+    SessionLocal = c.app.state.session_factory
+    kb = c.post("/api/v1/knowledge-bases", json={"name": "force-kb", "type": "document"}).json()["data"]
+
+    calls = {"n": 0}
+
+    def chat_fn(*, messages, tools=None):
+        calls["n"] += 1
+        # 预检索后仍想跳过工具直接答
+        return {
+            "content": "装备保障部负责装备全寿命管理……",
+            "tool_calls": [],
+            "finish_reason": "stop",
+        }
+
+    with SessionLocal() as session:
+        from common.adapters import LocalFileStore
+        from weknora.services.chunk import ChunkService
+        from weknora.services.knowledge import KnowledgeService
+        from weknora.services.retriever import HybridSearchService
+
+        engine = AgentEngine(
+            session=session,
+            knowledge=KnowledgeService(session, LocalFileStore(tmp_path / "files")),
+            chunks=ChunkService(session),
+            retrieve=HybridSearchService(session),
+            config=CustomAgentConfig.from_dict(
+                {
+                    "agent_mode": "smart-reasoning",
+                    "model_id": "local-summary",
+                    "allowed_tools": ["search_knowledge", "ask_user"],
+                    "max_iterations": 5,
+                }
+            ),
+            knowledge_base_ids=[kb["id"]],
+            chat_fn=chat_fn,
+        )
+        lines = list(engine.run("装备保障部的职责", req_id="r-force", assistant_message_id="a-force"))
+
+    blob = "".join(lines)
+    assert "search_knowledge" in blob
+    assert "tool_call" in blob
+    assert "tool_result" in blob
+    assert calls["n"] >= 1
 
 
 def test_allowed_tools_empty_blocks_retrieval():

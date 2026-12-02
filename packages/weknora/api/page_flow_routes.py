@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from weknora.api.agent_routes import bind_resume_runtime, get_pending_store, mount_agent_routes
 from weknora.agent.engine import AgentEngine, is_smart_reasoning
 from weknora.agent.errors import ConfigError
-from weknora.agent.quick_answer import run_quick_answer
+from weknora.services.session_knowledge_qa import knowledge_qa
 from weknora.agent.resume_scheduler import iter_resume_sse
 from weknora.agent.types import CustomAgentConfig
 from weknora.services.chat_history import ChatHistoryService
@@ -28,7 +28,9 @@ from weknora.services.knowledge import KnowledgeService
 from weknora.services.memory import MemoryService
 from weknora.services.retriever import HybridSearchService
 from weknora.services.session import SessionService
+from weknora.services.session_busy_gate import ErrSessionRewindLocked
 from weknora.services.session_steer import SessionSteerService
+from weknora.services.session_turn import hold_session_turn, reject_send_if_rewinding
 from weknora.services.temporary_document import TemporaryDocumentService, attachment_wait_timeout_sec
 from weknora.services.util import new_id
 from common.adapters import LocalFileStore
@@ -110,15 +112,11 @@ def mount_page_flow(app, session_factory, data_dir: Path) -> None:
             _MESSAGES.setdefault(session_id, [])
 
     def _resolve_kb_ids(session, body: ChatBody, agent_cfg: CustomAgentConfig) -> list[str]:
-        kb_ids = list(body.knowledge_base_ids or [])
+        # 对齐官方 HasKnowledgeRetrievalScope：未选库且智能体未绑定 → 纯聊天，禁止默默绑第一个库
+        _ = session
+        kb_ids = [str(x) for x in (body.knowledge_base_ids or []) if x]
         if not kb_ids and agent_cfg.kb_selection_mode == "selected":
-            kb_ids = list(agent_cfg.knowledge_bases or [])
-        if not kb_ids:
-            from weknora.services.knowledge_base import KnowledgeBaseService
-
-            kbs = KnowledgeBaseService(session).ListKnowledgeBases()
-            if kbs:
-                kb_ids = [kbs[0].id]
+            kb_ids = [str(x) for x in (agent_cfg.knowledge_bases or []) if x]
         return kb_ids
 
     def _default_chat_model_id(session) -> str:
@@ -132,6 +130,8 @@ def mount_page_flow(app, session_factory, data_dir: Path) -> None:
             return CustomAgentConfig.from_dict(
                 {
                     "agent_mode": "quick-answer",
+                    "multi_turn_enabled": True,
+                    "history_turns": 5,
                     "model_id": _default_chat_model_id(session),
                 }
             )
@@ -147,106 +147,131 @@ def mount_page_flow(app, session_factory, data_dir: Path) -> None:
         req_id = new_id()
         assistant_id = new_id()
         _ensure_session(session_id)
+        # HTTP 发送侧先占租约，再进入 KnowledgeQA（官方 turnLeaseHeld=true）
+        try:
+            reject_send_if_rewinding(session_id)
+        except ErrSessionRewindLocked as exc:
+            raise HTTPException(
+                status_code=409, detail="session rewind is in progress"
+            ) from exc
+        release_turn, hold_err = hold_session_turn(session_id)
+        if hold_err is not None:
+            if isinstance(hold_err, ErrSessionRewindLocked):
+                raise HTTPException(
+                    status_code=409, detail="session rewind is in progress"
+                )
+            raise HTTPException(status_code=500, detail=str(hold_err))
 
         def gen():
             answer_acc = []
             refs_acc: list[Any] = []
-            with session_factory() as session:
-                store = LocalFileStore(files_root)
-                kn = KnowledgeService(session, store)
-                retrieve = HybridSearchService(session)
-                cfg = CustomAgentConfig.from_dict(
-                    {
-                        "agent_mode": "quick-answer",
-                        "model_id": body.summary_model_id
-                        or _default_chat_model_id(session),
-                    }
-                )
-                if body.reasoning_effort:
-                    cfg.reasoning_effort = body.reasoning_effort
-                kb_ids = _resolve_kb_ids(session, body, cfg)
-                # 快速问答：发送后等待临时附件就绪（默认 60s）
-                if body.attachment_ids:
-                    TemporaryDocumentService(session, files_root).WaitReady(
-                        session_id,
-                        body.attachment_ids,
-                        timeout_sec=attachment_wait_timeout_sec(),
+            try:
+                with session_factory() as session:
+                    store = LocalFileStore(files_root)
+                    kn = KnowledgeService(session, store)
+                    retrieve = HybridSearchService(session)
+                    cfg = CustomAgentConfig.from_dict(
+                        {
+                            "agent_mode": "quick-answer",
+                            # 对齐 builtin-quick-answer：多轮开、history_turns=5
+                            "multi_turn_enabled": True,
+                            "history_turns": 5,
+                            "model_id": body.summary_model_id
+                            or _default_chat_model_id(session),
+                        }
                     )
-                for chunk in run_quick_answer(
-                    session=session,
-                    retrieve=retrieve,
-                    config=cfg,
-                    query=query,
-                    knowledge_base_ids=kb_ids,
-                    knowledge_ids=body.knowledge_ids,
-                    req_id=req_id,
-                    assistant_message_id=assistant_id,
-                ):
-                    # 从 complete 事件提取最终答案做落库
-                    if '"response_type": "answer"' in chunk or '"response_type":"answer"' in chunk:
-                        try:
-                            payload = json.loads(chunk[len("data: ") :].strip())
-                            if payload.get("content"):
-                                answer_acc.append(payload["content"])
-                            data = payload.get("data") or {}
-                            if data.get("knowledge_references"):
-                                refs_acc = data["knowledge_references"]
-                        except Exception:
-                            pass
-                    yield chunk
-            answer = "".join(answer_acc)
-            user_msg = {
-                "id": new_id(),
-                "session_id": session_id,
-                "role": "user",
-                "content": query,
-                "request_id": req_id,
-                "mentioned_items": body.mentioned_items,
-                "attachment_ids": body.attachment_ids,
-                "created_at": datetime.now(timezone.utc).isoformat(),
-                "is_completed": True,
-            }
-            asst_msg = {
-                "id": assistant_id,
-                "session_id": session_id,
-                "role": "assistant",
-                "content": answer,
-                "request_id": req_id,
-                "knowledge_references": refs_acc,
-                "created_at": datetime.now(timezone.utc).isoformat(),
-                "is_completed": True,
-            }
-            _MESSAGES.setdefault(session_id, []).extend([user_msg, asst_msg])
-            if session_id in _SESSIONS:
-                _SESSIONS[session_id]["updated_at"] = datetime.now(timezone.utc).isoformat()
-                if not _SESSIONS[session_id].get("title") or _SESSIONS[session_id]["title"] in (
-                    "",
-                    "新对话",
-                ):
-                    _SESSIONS[session_id]["title"] = query[:40] or "新对话"
-            # 同时落库，供分叉/回滚/历史搜索使用
-            with session_factory() as persist:
-                svc = SessionService(persist)
-                svc.Ensure(session_id, source=body.channel or "web")
-                if body.reasoning_effort:
-                    row = svc.Get(session_id)
-                    if row:
-                        from weknora.store.db import WekSession as _WS
+                    if body.reasoning_effort:
+                        cfg.reasoning_effort = body.reasoning_effort
+                    kb_ids = _resolve_kb_ids(session, body, cfg)
+                    # 快速问答：发送后等待临时附件就绪（默认 60s）
+                    if body.attachment_ids:
+                        TemporaryDocumentService(session, files_root).WaitReady(
+                            session_id,
+                            body.attachment_ids,
+                            timeout_sec=attachment_wait_timeout_sec(),
+                        )
+                    for chunk in knowledge_qa(
+                        session=session,
+                        retrieve=retrieve,
+                        query=query,
+                        knowledge_base_ids=kb_ids,
+                        knowledge_ids=body.knowledge_ids,
+                        agent=cfg,
+                        req_id=req_id,
+                        assistant_message_id=assistant_id,
+                        session_id=session_id,
+                        turn_lease_held=True,
+                        web_search_enabled=bool(body.web_search_enabled),
+                        summary_model_id=body.summary_model_id or "",
+                        reasoning_effort=body.reasoning_effort or "",
+                    ):
+                        # 从 complete 事件提取最终答案做落库
+                        if '"response_type": "answer"' in chunk or '"response_type":"answer"' in chunk:
+                            try:
+                                payload = json.loads(chunk[len("data: ") :].strip())
+                                if payload.get("content"):
+                                    answer_acc.append(payload["content"])
+                                data = payload.get("data") or {}
+                                if data.get("knowledge_references"):
+                                    refs_acc = data["knowledge_references"]
+                            except Exception:
+                                pass
+                        yield chunk
+                answer = "".join(answer_acc)
+                user_msg = {
+                    "id": new_id(),
+                    "session_id": session_id,
+                    "role": "user",
+                    "content": query,
+                    "request_id": req_id,
+                    "mentioned_items": body.mentioned_items,
+                    "attachment_ids": body.attachment_ids,
+                    "created_at": datetime.now(timezone.utc).isoformat(),
+                    "is_completed": True,
+                }
+                asst_msg = {
+                    "id": assistant_id,
+                    "session_id": session_id,
+                    "role": "assistant",
+                    "content": answer,
+                    "request_id": req_id,
+                    "knowledge_references": refs_acc,
+                    "created_at": datetime.now(timezone.utc).isoformat(),
+                    "is_completed": True,
+                }
+                _MESSAGES.setdefault(session_id, []).extend([user_msg, asst_msg])
+                if session_id in _SESSIONS:
+                    _SESSIONS[session_id]["updated_at"] = datetime.now(timezone.utc).isoformat()
+                    if not _SESSIONS[session_id].get("title") or _SESSIONS[session_id]["title"] in (
+                        "",
+                        "新对话",
+                    ):
+                        _SESSIONS[session_id]["title"] = query[:40] or "新对话"
+                # 同时落库，供分叉/回滚/历史搜索使用
+                with session_factory() as persist:
+                    svc = SessionService(persist)
+                    svc.Ensure(session_id, source=body.channel or "web")
+                    if body.reasoning_effort:
+                        row = svc.Get(session_id)
+                        if row:
+                            from weknora.store.db import WekSession as _WS
 
-                        dbrow = persist.get(_WS, session_id)
-                        if dbrow:
-                            dbrow.reasoning_effort = body.reasoning_effort
-                svc.AppendMessage(session_id, user_msg)
-                svc.AppendMessage(session_id, asst_msg)
-                svc.TouchTitle(session_id, query)
-                ChatHistoryService(persist).IndexPair(
-                    session_id=session_id,
-                    session_title=(svc.Get(session_id) or {}).get("title") or "",
-                    request_id=req_id,
-                    query_content=query,
-                    answer_content=answer,
-                )
-                persist.commit()
+                            dbrow = persist.get(_WS, session_id)
+                            if dbrow:
+                                dbrow.reasoning_effort = body.reasoning_effort
+                    svc.AppendMessage(session_id, user_msg)
+                    svc.AppendMessage(session_id, asst_msg)
+                    svc.TouchTitle(session_id, query)
+                    ChatHistoryService(persist).IndexPair(
+                        session_id=session_id,
+                        session_title=(svc.Get(session_id) or {}).get("title") or "",
+                        request_id=req_id,
+                        query_content=query,
+                        answer_content=answer,
+                    )
+                    persist.commit()
+            finally:
+                release_turn()
 
         return StreamingResponse(
             gen(),
@@ -305,10 +330,10 @@ def mount_page_flow(app, session_factory, data_dir: Path) -> None:
                     )
                     return
 
-                # 输入框选中的模型优先；未选时用智能体或空间默认
+                # 输入框选中的模型优先；内置 local-summary 占位时改用空间默认对话模型
                 if body.summary_model_id:
                     cfg.model_id = body.summary_model_id
-                elif not cfg.resolved_model_id():
+                elif not cfg.resolved_model_id() or cfg.resolved_model_id() == "local-summary":
                     cfg.model_id = _default_chat_model_id(session)
                 if body.reasoning_effort:
                     cfg.reasoning_effort = body.reasoning_effort
@@ -359,15 +384,19 @@ def mount_page_flow(app, session_factory, data_dir: Path) -> None:
                             query, req_id=req_id, assistant_message_id=assistant_id
                         )
                     else:
-                        stream = run_quick_answer(
+                        stream = knowledge_qa(
                             session=session,
                             retrieve=retrieve,
-                            config=cfg,
                             query=query,
                             knowledge_base_ids=kb_ids,
                             knowledge_ids=body.knowledge_ids,
+                            agent=cfg,
                             req_id=req_id,
                             assistant_message_id=assistant_id,
+                            session_id=session_id,
+                            web_search_enabled=bool(body.web_search_enabled),
+                            summary_model_id=body.summary_model_id or "",
+                            reasoning_effort=body.reasoning_effort or "",
                         )
                     for chunk in stream:
                         try:

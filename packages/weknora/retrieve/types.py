@@ -107,10 +107,11 @@ class RetrievalConfig:
         return self.rrf_k
 
     def GetEffectiveRRFWeights(self) -> tuple[float, float]:
+        # 中文专名/机构名场景关键词更稳；默认略提高关键词权重，避免向量噪声盖住命中
         if self.rrf_vector_weight == 0 and self.rrf_keyword_weight == 0:
-            return 0.7, 0.3
-        vw = self.rrf_vector_weight if self.rrf_vector_weight > 0 else 0.7
-        kw = self.rrf_keyword_weight if self.rrf_keyword_weight > 0 else 0.3
+            return 0.55, 0.45
+        vw = self.rrf_vector_weight if self.rrf_vector_weight > 0 else 0.55
+        kw = self.rrf_keyword_weight if self.rrf_keyword_weight > 0 else 0.45
         return vw, kw
 
     # 白话别名

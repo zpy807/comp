@@ -158,6 +158,18 @@ class KnowledgeBaseService:
     def GetKnowledgeBase(self, kb_id: str) -> KnowledgeBase:
         return self._to_dto(self._get(kb_id), enrich=True)
 
+    def GetKnowledgeBasesByIDsOnly(self, kb_ids: list[str]) -> list[WekKnowledgeBase]:
+        """对照 GetKnowledgeBasesByIDsOnly：不按租户过滤，供检索目标解析。"""
+        ids = [str(x) for x in kb_ids if x]
+        if not ids:
+            return []
+        return (
+            self.session.query(WekKnowledgeBase)
+            .filter(WekKnowledgeBase.id.in_(ids))
+            .filter(WekKnowledgeBase.deleted_at.is_(None))
+            .all()
+        )
+
     def ListKnowledgeBases(
         self,
         tenant_id: int | None = 1,

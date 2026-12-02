@@ -220,3 +220,11 @@ export async function getHostApprovalMode(session_id: string) {
 export async function setHostApprovalMode(session_id: string, mode: 'ask' | 'auto') {
   return put(`/api/v1/sessions/${encodeURIComponent(session_id)}/host-approval-mode`, { mode });
 }
+
+export async function getDefaultHostApprovalMode() {
+  return get('/api/v1/tenants/kv/host-approval-mode');
+}
+
+export async function setDefaultHostApprovalMode(mode: 'ask' | 'auto') {
+  return put('/api/v1/tenants/kv/host-approval-mode', { mode });
+}

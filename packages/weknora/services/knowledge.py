@@ -47,6 +47,23 @@ from weknora.types.folder import (
 )
 from weknora.types.models import Knowledge, KnowledgeListFilter, ParseStatus
 
+# 与前端 knowledge-processing-timeline 的 STAGES 对齐
+OFFICIAL_PROCESS_STAGES = (
+    "docreader",
+    "chunking",
+    "embedding",
+    "multimodal",
+    "postprocess",
+)
+STAGE_NAME_ALIASES = {
+    "parse": "docreader",
+    "chunk_index": "chunking",
+}
+
+
+def _official_stage_name(stage: str) -> str:
+    return STAGE_NAME_ALIASES.get(stage, stage)
+
 
 class KnowledgeService:
     """对齐 WeKnora Knowledge 服务：上传、解析、列表、重解析、文件夹、移动。"""
@@ -494,7 +511,8 @@ class KnowledgeService:
         row.error_message = ""
         attempt_id = new_id()
         self.session.flush()
-        self._start_span(row, attempt_id, "parse")
+        current_stage = "docreader"
+        self._start_span(row, attempt_id, current_stage)
         try:
             raw = Path(row.file_path).read_bytes()
             kb = self.session.get(WekKnowledgeBase, row.knowledge_base_id)
@@ -561,10 +579,11 @@ class KnowledgeService:
                     kb_config=cfg,
                 )
                 doc = fut.result(timeout=parse_timeout)
-            self._end_span(row, attempt_id, "parse", "success")
-            self._start_span(row, attempt_id, "chunk_index")
+            self._end_span(row, attempt_id, current_stage, "success")
 
-            # 解析器没给出定位块时，用 Office/文本结构对齐补齐（对齐 Go attachStructureBlocks）
+            # 多模态：图片落盘与 OCR/Caption（时间线阶段名与前端一致）
+            current_stage = "multimodal"
+            self._start_span(row, attempt_id, current_stage)
             from weknora.sourceloc import attach_structure_blocks
 
             if not (doc.source_blocks or []):
@@ -572,7 +591,6 @@ class KnowledgeService:
                     row.file_type, raw, doc.content or "", doc.source_blocks
                 )
 
-            # 远程/内联图片：落盘并把 Markdown 里的引用换成存储地址
             from weknora.docparser.image_resolver import (
                 HasUnresolvedInlineImagePayload,
                 ImageResolver,
@@ -586,7 +604,6 @@ class KnowledgeService:
                 return path
 
             def _delete_img(url: str) -> None:
-                # LocalFileStore 返回本地路径；删失败只记日志由 resolver 处理
                 p = Path(url)
                 if p.is_file():
                     p.unlink()
@@ -600,7 +617,6 @@ class KnowledgeService:
             if HasUnresolvedInlineImagePayload(md):
                 raise RuntimeError("unresolved inline image payload remains after resolve")
             doc.content = md
-            # 把新下载的远程图并入 images，供后续 OCR/Caption
             images = dict(doc.images or {})
             for img in stored + remote_stored:
                 if img.data is not None:
@@ -612,14 +628,16 @@ class KnowledgeService:
 
             parsed_markdown = doc.content or ""
             doc = run_image_pipeline(doc, kb_config=cfg, saved_images=saved_images)
-            # 图片管线可能改写正文；重新对准 source_blocks
             if doc.source_blocks and (doc.content or "") != parsed_markdown:
                 from weknora.sourceloc import remap_blocks
 
                 doc.source_blocks = remap_blocks(
                     list(doc.source_blocks), parsed_markdown, doc.content or ""
                 )
+            self._end_span(row, attempt_id, current_stage, "success")
 
+            current_stage = "chunking"
+            self._start_span(row, attempt_id, current_stage)
             old = list(
                 self.session.query(WekChunk)
                 .filter_by(knowledge_id=row.id)
@@ -629,7 +647,6 @@ class KnowledgeService:
             for c in old:
                 c.deleted_at = _utcnow()
 
-            # 分块：与 Go knowledge_process 一样走 chunker.Split / SplitParentChild
             text = NormalizeLineEndings(doc.content or "")
             from weknora.docparser.html_table_normalizer import normalize_html_tables
 
@@ -639,6 +656,7 @@ class KnowledgeService:
             from weknora.sourceloc import new_index
 
             source_index = new_index(text, list(doc.source_blocks or []))
+            embed_chunk_ids: list[str] = []
 
             if enable_pc:
                 parent_cfg, child_cfg = DeriveParentChildConfigs(
@@ -669,7 +687,7 @@ class KnowledgeService:
                         end_at=parent.end,
                         pre_chunk_id=prev_parent_id,
                         chunk_type="parent_text",
-                        embedding=[],  # 父块只落库，不进向量
+                        embedding=[],
                         index_status="ready",
                         source_locators=locs,
                         metadata_json={"source_locators": locs},
@@ -692,7 +710,6 @@ class KnowledgeService:
                         if source_index
                         else []
                     )
-                    embed_text = child.EmbeddingContent()
                     ch = WekChunk(
                         id=cid,
                         tenant_id=row.tenant_id,
@@ -706,12 +723,13 @@ class KnowledgeService:
                         end_at=child.end,
                         chunk_type="text",
                         parent_chunk_id=parent_id,
-                        embedding=embed_text_for_kb(self.session, kb, embed_text),
-                        index_status="ready",
+                        embedding=[],
+                        index_status="pending",
                         source_locators=locs,
                         metadata_json={"source_locators": locs},
                     )
                     self.session.add(ch)
+                    embed_chunk_ids.append(cid)
             else:
                 pieces = Split(text, splitter_cfg)
                 prev_id = ""
@@ -722,7 +740,6 @@ class KnowledgeService:
                         if source_index
                         else []
                     )
-                    embed_text = piece.EmbeddingContent()
                     ch = WekChunk(
                         id=cid,
                         tenant_id=row.tenant_id,
@@ -736,26 +753,42 @@ class KnowledgeService:
                         end_at=piece.end,
                         pre_chunk_id=prev_id,
                         chunk_type="text",
-                        embedding=embed_text_for_kb(self.session, kb, embed_text),
-                        index_status="ready",
+                        embedding=[],
+                        index_status="pending",
                         source_locators=locs,
                         metadata_json={"source_locators": locs},
                     )
                     self.session.add(ch)
+                    embed_chunk_ids.append(cid)
                     if prev_id:
                         prev = self.session.get(WekChunk, prev_id)
                         if prev:
                             prev.next_chunk_id = cid
                     prev_id = cid
+            self.session.flush()
+            self._end_span(row, attempt_id, current_stage, "success")
+
+            current_stage = "embedding"
+            self._start_span(row, attempt_id, current_stage)
+            for cid in embed_chunk_ids:
+                ch = self.session.get(WekChunk, cid)
+                if ch is None:
+                    continue
+                body = (ch.content or "").strip()
+                header = (ch.context_header or "").strip()
+                embed_text = f"{header}\n\n{body}" if header else body
+                ch.embedding = embed_text_for_kb(self.session, kb, embed_text)
+                ch.index_status = "ready"
             row.parse_status = ParseStatus.FINALIZING
             self.session.flush()
-            # 分块写入后同步到知识库绑定的检索引擎（外部库不能只靠 WekChunk）
             try:
                 from weknora.retrieve.indexing import sync_index_for_knowledge
 
                 sync_index_for_knowledge(self.session, row.id, kb=kb)
             except Exception:  # noqa: BLE001
                 pass
+            self._end_span(row, attempt_id, current_stage, "success")
+
             row.parse_status = ParseStatus.COMPLETED
             row.processed_at = _utcnow()
             row.updated_at = _utcnow()
@@ -768,37 +801,36 @@ class KnowledgeService:
             if saved_images:
                 meta["image_files"] = saved_images
             row.metadata_json = meta
-            self._end_span(row, attempt_id, "chunk_index", "success")
-            # 图谱抽取：失败只记日志，不阻断入库完成
+
+            current_stage = "postprocess"
+            self._start_span(row, attempt_id, current_stage)
             try:
                 self._maybe_extract_graph(row, kb)
             except Exception as graph_exc:  # noqa: BLE001
                 meta = dict(row.metadata_json or {})
                 meta["graph_extract_error"] = str(graph_exc)
                 row.metadata_json = meta
-            # Wiki 入库：失败只记日志，不阻断完成
             try:
                 self._maybe_wiki_ingest(row, kb)
             except Exception as wiki_exc:  # noqa: BLE001
                 meta = dict(row.metadata_json or {})
                 meta["wiki_ingest_error"] = str(wiki_exc)
                 row.metadata_json = meta
-            # 自动标签（不阻塞完成）
             try:
                 self._maybe_auto_tag(row, kb)
             except Exception:  # noqa: BLE001
                 pass
+            self._end_span(row, attempt_id, current_stage, "success")
         except concurrent.futures.TimeoutError:
             row.parse_status = ParseStatus.FAILED
             row.error_message = "docreader call timeout"
             row.updated_at = _utcnow()
-            self._end_span(row, attempt_id, "parse", "failed", "docreader call timeout")
+            self._end_span(row, attempt_id, current_stage, "failed", "docreader call timeout")
         except Exception as exc:  # noqa: BLE001
             row.parse_status = ParseStatus.FAILED
             row.error_message = str(exc)
             row.updated_at = _utcnow()
-            self._end_span(row, attempt_id, "parse", "failed", str(exc))
-            self._end_span(row, attempt_id, "chunk_index", "failed", str(exc))
+            self._end_span(row, attempt_id, current_stage, "failed", str(exc))
         self.session.flush()
         return self._to_dto(row)
 
@@ -883,7 +915,7 @@ class KnowledgeService:
                 {
                     "span_id": r.id,
                     "parent_span_id": meta.get("parent_span_id") or "",
-                    "name": r.stage,
+                    "name": _official_stage_name(r.stage),
                     "kind": meta.get("kind") or "stage",
                     "status": _node_status(r.status),
                     "started_at": r.started_at.isoformat() if r.started_at else None,
@@ -894,7 +926,7 @@ class KnowledgeService:
                     "input": meta.get("input"),
                     "output": meta.get("output"),
                     "metadata": meta,
-                    "children": meta.get("children") or [],
+                    "children": list(meta.get("children") or []),
                 }
             )
         # 若 meta 里带了 parent_span_id，组装嵌套树；否则阶段并列挂在根下
@@ -907,22 +939,52 @@ class KnowledgeService:
             else:
                 roots.append(c)
 
+        # 已完成文档：旧数据只有 parse/chunk_index 时，把缺的官方阶段补成 skipped，避免时间线显示「未执行」
+        parse_lower = (row.parse_status or "").lower()
+        if parse_lower == ParseStatus.COMPLETED and roots:
+            present = {c["name"] for c in roots}
+            for stage in OFFICIAL_PROCESS_STAGES:
+                if stage in present:
+                    continue
+                roots.append(
+                    {
+                        "span_id": f"synth-{knowledge_id}-{selected or 0}-{stage}",
+                        "parent_span_id": "",
+                        "name": stage,
+                        "kind": "stage",
+                        "status": "skipped",
+                        "started_at": None,
+                        "finished_at": None,
+                        "duration_ms": 0,
+                        "error_code": "",
+                        "error_message": "",
+                        "input": None,
+                        "output": None,
+                        "metadata": {"synthetic": True},
+                        "children": [],
+                    }
+                )
+            by_name = {c["name"]: c for c in roots}
+            ordered = [by_name[s] for s in OFFICIAL_PROCESS_STAGES if s in by_name]
+            extras = [c for c in roots if c["name"] not in OFFICIAL_PROCESS_STAGES]
+            roots = ordered + extras
+
         if any(n["status"] == "failed" for n in children):
             root_status = "failed"
         elif any(n["status"] in {"running", "pending"} for n in children):
             root_status = "running"
-        elif children:
+        elif children or parse_lower == ParseStatus.COMPLETED:
             root_status = "done"
         else:
             root_status = "pending"
 
         last_error = None
-        if (row.parse_status or "").lower() == ParseStatus.FAILED or any(
+        if parse_lower == ParseStatus.FAILED or any(
             n["status"] == "failed" for n in children
         ):
             failed = next((n for n in reversed(children) if n["status"] == "failed"), None)
             last_error = {
-                "name": (failed or {}).get("name") or "parse",
+                "name": (failed or {}).get("name") or "docreader",
                 "error_code": (failed or {}).get("error_code") or "parse_failed",
                 "error_message": (failed or {}).get("error_message") or row.error_message or "",
                 "finished_at": (failed or {}).get("finished_at"),
@@ -933,7 +995,7 @@ class KnowledgeService:
                 "id": r.id,
                 "knowledge_id": r.knowledge_id,
                 "attempt_id": r.attempt_id,
-                "stage": r.stage,
+                "stage": _official_stage_name(r.stage),
                 "status": r.status,
                 "message": r.message,
                 "started_at": r.started_at.isoformat() if r.started_at else None,
@@ -961,8 +1023,11 @@ class KnowledgeService:
                 "name": "knowledge.process",
                 "kind": "trace",
                 "status": root_status,
-                "started_at": roots[0]["started_at"] if roots else None,
-                "finished_at": roots[-1]["finished_at"] if roots else None,
+                "started_at": next((c["started_at"] for c in roots if c.get("started_at")), None),
+                "finished_at": next(
+                    (c["finished_at"] for c in reversed(roots) if c.get("finished_at")),
+                    None,
+                ),
                 "duration_ms": sum(int(c.get("duration_ms") or 0) for c in children),
                 "children": roots,
             },
@@ -988,6 +1053,121 @@ class KnowledgeService:
             for i in ids
             if i in by_id
         ]
+
+    def GetKnowledgeBatch(self, tenant_id: int, ids: list[str]) -> list[WekKnowledge]:
+        """按租户取知识行（原始 ORM，供共享权限过滤）。"""
+        if not ids:
+            return []
+        return (
+            self.session.query(WekKnowledge)
+            .filter(WekKnowledge.id.in_(list(ids)))
+            .filter(WekKnowledge.tenant_id == int(tenant_id))
+            .filter(WekKnowledge.deleted_at.is_(None))
+            .all()
+        )
+
+    def GetKnowledgeByIDOnly(self, knowledge_id: str) -> WekKnowledge | None:
+        return (
+            self.session.query(WekKnowledge)
+            .filter(WekKnowledge.id == knowledge_id)
+            .filter(WekKnowledge.deleted_at.is_(None))
+            .one_or_none()
+        )
+
+    def GetKnowledgeBatchWithSharedAccess(
+        self,
+        tenant_id: int,
+        ids: list[str],
+        *,
+        shares: Any | None = None,
+    ) -> list[WekKnowledge]:
+        """
+        对照 GetKnowledgeBatchWithSharedAccess：
+        本租户命中 + 共享库有 Viewer 权限的外租户文件。
+        """
+        from weknora.access import kb_read_permissions
+        from weknora.types.org_roles import ORG_ROLE_VIEWER
+
+        if not ids:
+            return []
+        if shares is None:
+            from weknora.services.kb_share import KBShareService
+
+            shares = KBShareService(self.session)
+        permissions = kb_read_permissions(shares)
+        rows = self.GetKnowledgeBatch(tenant_id, ids)
+        own_list: list[WekKnowledge] = []
+        found: set[str] = set()
+
+        def append_allowed(k: WekKnowledge | None) -> None:
+            if k is None or k.id in found:
+                return
+            allowed, err = permissions.Check(k.knowledge_base_id, int(k.tenant_id), ORG_ROLE_VIEWER)
+            if err is None and allowed:
+                own_list.append(k)
+                found.add(k.id)
+
+        for k in rows:
+            append_allowed(k)
+            if k is not None:
+                found.add(k.id)
+        for kid in ids:
+            if kid in found:
+                continue
+            k = self.GetKnowledgeByIDOnly(kid)
+            if k is not None:
+                append_allowed(k)
+            found.add(kid)
+        return own_list
+
+    def ListKnowledgeIDsByTagIDs(
+        self,
+        tenant_id: int,
+        kb_id: str,
+        tag_ids: list[str],
+    ) -> list[str]:
+        """对照 ListKnowledgeIDsByTagIDs：按租户+KB+标签（OR）取文档 id。"""
+        from weknora.store.db import WekKnowledgeTag, WekKnowledgeTagRelation
+
+        raw = [str(x).strip() for x in (tag_ids or []) if str(x or "").strip()]
+        if not raw or not kb_id:
+            return []
+        resolved: list[str] = []
+        seen: set[str] = set()
+        for tid in raw:
+            row = (
+                self.session.query(WekKnowledgeTag)
+                .filter_by(id=tid, knowledge_base_id=kb_id)
+                .one_or_none()
+            )
+            if row is None and tid.isdigit():
+                row = (
+                    self.session.query(WekKnowledgeTag)
+                    .filter_by(seq_id=int(tid), knowledge_base_id=kb_id)
+                    .one_or_none()
+                )
+            if row is None:
+                continue
+            if row.id in seen:
+                continue
+            seen.add(row.id)
+            resolved.append(row.id)
+        if not resolved:
+            return []
+        rows = (
+            self.session.query(WekKnowledge.id)
+            .join(
+                WekKnowledgeTagRelation,
+                WekKnowledgeTagRelation.knowledge_id == WekKnowledge.id,
+            )
+            .filter(WekKnowledge.tenant_id == int(tenant_id))
+            .filter(WekKnowledge.knowledge_base_id == kb_id)
+            .filter(WekKnowledge.deleted_at.is_(None))
+            .filter(WekKnowledgeTagRelation.tag_id.in_(resolved))
+            .distinct()
+            .all()
+        )
+        return [str(r[0]) for r in rows if r and r[0]]
 
     def MoveKnowledge(
         self,

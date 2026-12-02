@@ -13,8 +13,10 @@ from weknora.services.session import SessionService
 from weknora.services.session_artifact import SessionArtifactService
 from weknora.services.session_steer import SessionSteerService
 from weknora.services.temporary_document import TemporaryDocumentService
-from weknora.store.db import WekTenantKV
+from weknora.store.db import WekSession, WekTenantKV
 from common.models import _utcnow
+
+_HOST_APPROVAL_KV = "host-approval-mode"
 
 
 def _ok(data=None, **extra):
@@ -23,6 +25,29 @@ def _ok(data=None, **extra):
         body["data"] = data
     body.update(extra)
     return body
+
+
+def _parse_host_approval_mode(raw: Any) -> str:
+    return "auto" if raw == "auto" else "ask"
+
+
+def _get_default_host_approval_mode(session, *, tenant_id: int = 1) -> str:
+    row = session.get(WekTenantKV, {"tenant_id": tenant_id, "key": _HOST_APPROVAL_KV})
+    value = (row.value if row else None) or {}
+    if isinstance(value, dict):
+        return _parse_host_approval_mode(value.get("mode"))
+    return _parse_host_approval_mode(value)
+
+
+def _set_default_host_approval_mode(session, mode: str, *, tenant_id: int = 1) -> str:
+    parsed = _parse_host_approval_mode(mode)
+    row = session.get(WekTenantKV, {"tenant_id": tenant_id, "key": _HOST_APPROVAL_KV})
+    payload = {"mode": parsed}
+    if row is None:
+        session.add(WekTenantKV(tenant_id=tenant_id, key=_HOST_APPROVAL_KV, value=payload))
+    else:
+        row.value = payload
+    return parsed
 
 
 def mount_chat_experience_routes(app, session_factory, data_dir: Path) -> None:
@@ -83,40 +108,79 @@ def mount_chat_experience_routes(app, session_factory, data_dir: Path) -> None:
         message_id = str(body.get("message_id") or "").strip()
         if not message_id:
             raise HTTPException(400, "message_id required")
+        from weknora.services.session_busy_gate import (
+            ErrRewindSourceBusy,
+            default_busy_gate,
+        )
+
         with session_factory() as session:
             svc = SessionService(session)
             try:
                 if svc.HasActiveTurn(session_id):
-                    raise HTTPException(409, {"error": "source session has an active turn", "code": "FORK_SOURCE_BUSY"})
-                result = svc.Fork(session_id, message_id, title=body.get("title"))
-                session.commit()
-                return _ok(result)
+                    raise HTTPException(
+                        409,
+                        {"error": "source session has an active turn", "code": "FORK_SOURCE_BUSY"},
+                    )
+                # 发送占用时也不能分叉（与官方 busy gate 一致）
+                unlock, lock_err = default_busy_gate().TryLockRewind(session_id)
+                if lock_err is not None:
+                    raise HTTPException(
+                        409,
+                        {"error": "source session has an active turn", "code": "FORK_SOURCE_BUSY"},
+                    ) from lock_err
+                try:
+                    result = svc.Fork(session_id, message_id, title=body.get("title"))
+                    session.commit()
+                    return _ok(result)
+                finally:
+                    unlock()
             except ValueError as exc:
                 msg = str(exc)
                 code = 404 if "not found" in msg else 400
                 raise HTTPException(code, msg) from exc
+            except ErrRewindSourceBusy as exc:
+                raise HTTPException(
+                    409,
+                    {"error": "source session has an active turn", "code": "FORK_SOURCE_BUSY"},
+                ) from exc
 
     @router.post("/sessions/{session_id}/rewind")
     def rewind_session(session_id: str, body: dict = Body(default_factory=dict)):
         message_id = str(body.get("message_id") or "").strip()
         if not message_id:
             raise HTTPException(400, "message_id required")
+        from weknora.services.session_busy_gate import (
+            ErrRewindSourceBusy,
+            default_busy_gate,
+        )
+
         with session_factory() as session:
             svc = SessionService(session)
             hist = ChatHistoryService(session)
             try:
                 if svc.HasActiveTurn(session_id):
                     raise HTTPException(409, {"error": "session busy", "code": "REWIND_BUSY"})
-                result = svc.Rewind(session_id, message_id)
-                # 回滚后清掉该会话历史索引，避免搜到已删内容
-                hist.DeleteBySession(session_id)
-                # 重新索引保留下来的消息对（简化：整会话重建由后续对话写入）
-                session.commit()
-                return _ok(result)
+                unlock, lock_err = default_busy_gate().TryLockRewind(session_id)
+                if lock_err is not None:
+                    raise HTTPException(
+                        409, {"error": "session busy", "code": "REWIND_BUSY"}
+                    ) from lock_err
+                try:
+                    result = svc.Rewind(session_id, message_id)
+                    # 回滚后清掉该会话历史索引，避免搜到已删内容
+                    hist.DeleteBySession(session_id)
+                    session.commit()
+                    return _ok(result)
+                finally:
+                    unlock()
             except ValueError as exc:
                 msg = str(exc)
                 code = 404 if "not found" in msg else 400
                 raise HTTPException(code, msg) from exc
+            except ErrRewindSourceBusy as exc:
+                raise HTTPException(
+                    409, {"error": "session busy", "code": "REWIND_BUSY"}
+                ) from exc
 
     # ---- steer ----
     @router.post("/sessions/{session_id}/steer")
@@ -246,15 +310,43 @@ def mount_chat_experience_routes(app, session_factory, data_dir: Path) -> None:
         _ = (session_id, work_id)
         return _ok({"cancelled": True})
 
+    @router.get("/tenants/kv/host-approval-mode")
+    def get_default_host_approval_mode():
+        with session_factory() as session:
+            mode = _get_default_host_approval_mode(session)
+            return _ok({"mode": mode, "default": mode})
+
+    @router.put("/tenants/kv/host-approval-mode")
+    def put_default_host_approval_mode(body: dict = Body(default_factory=dict)):
+        with session_factory() as session:
+            mode = _set_default_host_approval_mode(session, (body or {}).get("mode"))
+            session.commit()
+            return _ok({"mode": mode, "default": mode})
+
     @router.get("/sessions/{session_id}/host-approval-mode")
     def get_host_approval_mode(session_id: str):
-        _ = session_id
-        return _ok({"mode": "ask"})
+        with session_factory() as session:
+            default_mode = _get_default_host_approval_mode(session)
+            row = session.get(WekSession, session_id)
+            meta = dict((row.meta if row else None) or {})
+            mode = _parse_host_approval_mode(meta.get("host_approval_mode") or default_mode)
+            return _ok({"mode": mode, "default": default_mode})
 
     @router.put("/sessions/{session_id}/host-approval-mode")
     def put_host_approval_mode(session_id: str, body: dict = Body(default_factory=dict)):
-        _ = session_id
-        return _ok({"mode": body.get("mode") or "ask"})
+        with session_factory() as session:
+            default_mode = _get_default_host_approval_mode(session)
+            mode = _parse_host_approval_mode((body or {}).get("mode") or default_mode)
+            row = session.get(WekSession, session_id)
+            if row is None:
+                # 会话尚未落库时仍接受模式，避免前端切换失败
+                return _ok({"mode": mode, "default": default_mode})
+            meta = dict(row.meta or {})
+            meta["host_approval_mode"] = mode
+            row.meta = meta
+            row.updated_at = _utcnow()
+            session.commit()
+            return _ok({"mode": mode, "default": default_mode})
 
     # ---- artifacts ----
     @router.get("/sessions/{session_id}/artifacts")

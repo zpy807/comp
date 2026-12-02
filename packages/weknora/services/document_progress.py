@@ -126,6 +126,8 @@ class DocumentProgressService:
             if s.attempt_id and s.attempt_id not in attempt_ids:
                 attempt_ids.append(s.attempt_id)
         attempt = len(attempt_ids) or 1
+        from weknora.services.knowledge import _official_stage_name
+
         stages = []
         latest_attempt = attempt_ids[-1] if attempt_ids else ""
         for s in spans:
@@ -133,7 +135,7 @@ class DocumentProgressService:
                 continue
             stages.append(
                 {
-                    "name": s.stage,
+                    "name": _official_stage_name(s.stage),
                     "status": self._map_status(s.status),
                     "error_code": "",
                     "finished_at": s.ended_at.isoformat() if s.ended_at else None,

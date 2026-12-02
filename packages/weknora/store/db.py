@@ -814,6 +814,52 @@ class WekGraphRelation(WekBase):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
 
+class WekOrganization(WekBase):
+    """对照 organizations：跨租户协作组织。"""
+
+    __tablename__ = "wek_organizations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    owner_id: Mapped[str] = mapped_column(String(36), default="")
+    owner_tenant_id: Mapped[int] = mapped_column(Integer, default=0)
+    invite_code: Mapped[str] = mapped_column(String(32), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class WekOrgTenantMember(WekBase):
+    """对照 organization_tenant_members：租户在组织里的成员角色。"""
+
+    __tablename__ = "wek_org_tenant_members"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    organization_id: Mapped[str] = mapped_column(String(36), index=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, index=True)
+    role: Mapped[str] = mapped_column(String(32), default="viewer")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class WekKBShare(WekBase):
+    """对照 kb_shares：知识库共享到组织。"""
+
+    __tablename__ = "wek_kb_shares"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    knowledge_base_id: Mapped[str] = mapped_column(String(36), index=True)
+    organization_id: Mapped[str] = mapped_column(String(36), index=True)
+    shared_by_user_id: Mapped[str] = mapped_column(String(36), default="")
+    source_tenant_id: Mapped[int] = mapped_column(Integer, default=0, index=True)
+    permission: Mapped[str] = mapped_column(String(32), default="viewer")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
 def make_weknora_session_factory(db_url: str):
     connect_args = {"check_same_thread": False} if db_url.startswith("sqlite") else {}
     engine = create_engine(db_url, future=True, connect_args=connect_args)

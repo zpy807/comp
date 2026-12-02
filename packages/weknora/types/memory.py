@@ -413,3 +413,31 @@ def used_memories_from_items(items: list[dict[str, Any]]) -> list[dict[str, str]
             }
         )
     return out
+
+
+# 对照 MemoryDisabledContextKey / ApplyAgentMemoryPreference
+from contextvars import ContextVar
+
+_memory_disabled_var: ContextVar[bool] = ContextVar("wek_memory_disabled", default=False)
+
+
+def with_memory_disabled() -> None:
+    _memory_disabled_var.set(True)
+
+
+def clear_memory_disabled() -> None:
+    _memory_disabled_var.set(False)
+
+
+def memory_allowed_for_agent() -> bool:
+    """对照 MemoryAllowedForAgent：未标记则允许。"""
+    return not bool(_memory_disabled_var.get())
+
+
+def apply_agent_memory_preference(enabled: bool | None) -> None:
+    """对照 ApplyAgentMemoryPreference：仅显式 False 时关闭。"""
+    if enabled is not None and not bool(enabled):
+        with_memory_disabled()
+    else:
+        # 未设置或 True：不强制关闭（继承工作区开关）
+        clear_memory_disabled()

@@ -18,7 +18,8 @@
 import { onMounted, ref } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { useI18n } from 'vue-i18n'
-import { HOST_APPROVAL_MODES, parseHostApprovalMode, type HostApprovalMode } from '@/components/hostApprovalMode'
+import { getDefaultHostApprovalMode, setDefaultHostApprovalMode } from '@/api/chat/index'
+import { HOST_APPROVAL_MODES, parseHostApprovalMode, readModeResponse, type HostApprovalMode } from '@/components/hostApprovalMode'
 
 const { t } = useI18n()
 const mode = ref<HostApprovalMode>('ask')
@@ -26,12 +27,25 @@ const saving = ref(false)
 
 const nativeApp = () => (window as any).go?.main?.App
 
-onMounted(async () => {
+async function loadMode() {
+  const app = nativeApp()
+  if (app?.GetApprovalMode) {
+    try {
+      mode.value = parseHostApprovalMode(await app.GetApprovalMode())
+      return
+    } catch {
+      // 桌面桥不可用时改走 HTTP
+    }
+  }
   try {
-    mode.value = parseHostApprovalMode(await nativeApp()?.GetApprovalMode?.())
+    mode.value = readModeResponse(await getDefaultHostApprovalMode()).mode
   } catch {
     mode.value = 'ask'
   }
+}
+
+onMounted(() => {
+  void loadMode()
 })
 
 async function onChange(value: unknown) {
@@ -41,8 +55,12 @@ async function onChange(value: unknown) {
   saving.value = true
   try {
     const app = nativeApp()
-    if (!app?.SetApprovalMode) throw new Error('desktop bridge unavailable')
-    await app.SetApprovalMode(next)
+    if (app?.SetApprovalMode) {
+      await app.SetApprovalMode(next)
+      return
+    }
+    const confirmed = readModeResponse(await setDefaultHostApprovalMode(next)).mode
+    mode.value = confirmed
   } catch {
     mode.value = previous
     MessagePlugin.error(t('input.hostApprovalMode.switchFailed'))

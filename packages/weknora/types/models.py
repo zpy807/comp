@@ -377,7 +377,9 @@ class SearchParams:
     disable_vector_match: bool = False
     knowledge_ids: list[str] = field(default_factory=list)
     tag_ids: list[str] = field(default_factory=list)
+    scope_tag_ids: list[str] = field(default_factory=list)
     knowledge_base_ids: list[str] = field(default_factory=list)
+    skip_context_enrichment: bool = False
     rerank: dict[str, Any] | None = None
 
 

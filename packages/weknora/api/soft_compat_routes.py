@@ -1,6 +1,6 @@
-"""前端联调软兼容：认证、部署能力、会话/组织空列表等。
+"""前端联调软兼容：认证、部署能力、部分空列表等。
 
-只为了让复用的 WeKnora Vue 能进到知识库等页面，不实现完整多租户/组织能力。
+组织 CRUD / 共享 KB 列表由 mount_organization_routes 提供真实现。
 """
 
 from __future__ import annotations
@@ -169,10 +169,12 @@ def mount_soft_compat(app) -> None:
 
     @router.get("/system/capabilities")
     def system_capabilities():
-        # 对齐官方侧栏能力：组织入口打开；沙箱/IM 等仍关闭（产物页依赖沙箱，暂不开放）。
+        # 组织由 organization_routes 提供；沙箱/IM/MCP 仍未移植。
         caps = {
             "agents": {"supported": True},
-            "organizations": {"supported": True},
+            "organizations": {
+                "supported": True,
+            },
             "integrations.im": {"supported": False, "reason": "not-ported"},
             "integrations.embed": {"supported": True},
             "integrations.api": {"supported": True},
@@ -188,25 +190,11 @@ def mount_soft_compat(app) -> None:
             "settings.sandbox.user_allocation": {"supported": False, "reason": "not-ported"},
             "settings.graph": {"supported": True},
             "knowledge.graph": {"supported": True},
+            "auth": {"supported": True, "mode": "soft-compat-dev", "reason": "local-dev-stub"},
         }
         return _ok({"edition": "python-scope-a", "capabilities": caps})
 
-    @router.get("/organizations")
-    def list_organizations():
-        return _ok(
-            {
-                "organizations": [],
-                "total": 0,
-                "resource_counts": {
-                    "knowledge_bases": {"by_organization": {}},
-                    "agents": {"by_organization": {}},
-                },
-            }
-        )
-
-    @router.get("/shared-knowledge-bases")
-    def shared_kbs():
-        return _ok([])
+    # /organizations、/shared-knowledge-bases、KB shares 由 mount_organization_routes 提供
 
     @router.get("/shared-agents")
     def shared_agents():

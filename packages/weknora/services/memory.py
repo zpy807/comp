@@ -622,6 +622,98 @@ class MemoryService:
         )
         return [r.knowledge_id for r in rows if r.knowledge_id]
 
+    def DocumentAffinity(self, knowledge_ids: list[str]) -> dict[str, int]:
+        """对照 DocumentAffinity：返回文档命中次数。"""
+        if not self.Effective() or not knowledge_ids:
+            return {}
+        cfg = self.WorkspaceConfig()
+        if not cfg.get("retrieval_conditioning", True):
+            return {}
+        subject = self._subject()
+        if subject is None:
+            return {}
+        ids = [str(x) for x in knowledge_ids if x][:200]
+        if not ids:
+            return {}
+        rows = (
+            self.session.query(WekMemoryDocAffinity)
+            .filter_by(tenant_id=self.tenant_id, subject_uuid=subject.id)
+            .filter(WekMemoryDocAffinity.knowledge_id.in_(ids))
+            .all()
+        )
+        return {r.knowledge_id: int(r.hits or 0) for r in rows if r.knowledge_id}
+
+    def RetrievalContextFor(self) -> dict[str, Any]:
+        """对照 RetrievalContextFor：改写前的问者背景（无模型调用）。"""
+        empty: dict[str, Any] = {
+            "background": "",
+            "interests": [],
+            "documents": [],
+            "items": [],
+        }
+        if not self.Effective():
+            return empty
+        cfg = self.WorkspaceConfig()
+        if not cfg.get("retrieval_conditioning", True):
+            return empty
+        subject = self._subject()
+        if subject is None:
+            return empty
+
+        from weknora.types.memory import sanitize_memory_content
+
+        rows = (
+            self.session.query(WekMemoryItem)
+            .filter_by(
+                tenant_id=self.tenant_id,
+                user_id=self.user_id,
+                status=MEMORY_STATUS_ACTIVE,
+            )
+            .filter(WekMemoryItem.kind.in_([MEMORY_KIND_PROFILE, MEMORY_KIND_INTEREST]))
+            .order_by(WekMemoryItem.updated_at.desc())
+            .limit(30)
+            .all()
+        )
+        background_parts: list[str] = []
+        interests: list[str] = []
+        used: list[dict[str, Any]] = []
+        budget = 0
+        rune_budget = 800
+        for row in rows:
+            line = sanitize_memory_content(str(row.content or ""))
+            if not line:
+                continue
+            cost = len(line) + 2
+            if budget + cost > rune_budget:
+                break
+            budget += cost
+            used.append(self._to_dict(row))
+            if row.kind == MEMORY_KIND_INTEREST:
+                interests.append(line)
+            else:
+                background_parts.append(line)
+
+        docs: list[str] = []
+        doc_rows = (
+            self.session.query(WekMemoryDocAffinity)
+            .filter_by(tenant_id=self.tenant_id, subject_uuid=subject.id)
+            .filter(WekMemoryDocAffinity.hits >= MEMORY_DOC_AFFINITY_MIN_HITS)
+            .order_by(WekMemoryDocAffinity.hits.desc(), WekMemoryDocAffinity.last_used_at.desc())
+            .limit(5)
+            .all()
+        )
+        for r in doc_rows:
+            title = str(r.title or "").strip()
+            if title:
+                docs.append(title)
+
+        return {
+            "background": "；".join(background_parts),
+            "interests": interests,
+            "documents": docs,
+            "items": used,
+        }
+
     # ------------------------------------------------------------------ export / consolidate
     def Export(self) -> dict[str, Any]:
         items: list[dict] = []

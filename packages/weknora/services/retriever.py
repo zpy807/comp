@@ -254,6 +254,9 @@ class HybridSearchService:
         out: list[RetrieveParams] = []
         knowledge_ids = list(params.knowledge_ids or [])
         tag_ids = list(params.tag_ids or [])
+        # 官方 SearchParams.ScopeTagIDs：文档标签范围；无 TagIDs 时用 scope
+        if not tag_ids and getattr(params, "scope_tag_ids", None):
+            tag_ids = list(params.scope_tag_ids or [])
 
         def _append_vector(kb_ids: list[str], knowledge_type: str) -> None:
             if not kb_ids:

@@ -329,12 +329,38 @@ class SessionService:
         }
 
     def HasActiveTurn(self, session_id: str) -> bool:
+        return self.SessionHasIncompleteAssistant(session_id)
+
+    def SessionHasIncompleteAssistant(self, session_id: str) -> bool:
+        """对照 messageRepository.SessionHasIncompleteAssistant。"""
         row = (
             self.session.query(WekMessage)
             .filter_by(session_id=session_id, role="assistant", is_completed=False)
             .first()
         )
         return row is not None
+
+    def UpdateMessageImages(
+        self,
+        session_id: str,
+        message_id: str,
+        images: list[dict[str, Any]],
+    ) -> None:
+        """对照 messageService.UpdateMessageImages：只更新 meta.images。"""
+        row = self.session.get(WekMessage, message_id)
+        if row is None or row.session_id != session_id:
+            return
+        meta = dict(row.meta or {})
+        meta["images"] = list(images or [])
+        row.meta = meta
+        row.updated_at = _utcnow()
+        self.session.flush()
+
+    def GetMessage(self, session_id: str, message_id: str) -> dict[str, Any] | None:
+        row = self.session.get(WekMessage, message_id)
+        if row is None or row.session_id != session_id:
+            return None
+        return self._message_dict(row)
 
     def _get_row(self, session_id: str) -> WekSession | None:
         return (

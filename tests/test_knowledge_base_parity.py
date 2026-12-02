@@ -117,7 +117,15 @@ def test_kb_config_tags_folders_activity_spans_copy_move(tmp_path: Path):
     assert spans.status_code == 200
     payload = spans.json()["data"]
     assert payload["has_trace"] is True
-    assert any(s["stage"] == "parse" for s in payload["spans"])
+    stages = {s["stage"] for s in payload["spans"]}
+    assert "docreader" in stages
+    assert "chunking" in stages
+    assert "embedding" in stages
+    assert "multimodal" in stages
+    assert "postprocess" in stages
+    # 时间线根下应能对上前端固定五阶段（含旧数据别名后的补齐）
+    child_names = {c["name"] for c in (payload.get("trace") or {}).get("children") or []}
+    assert {"docreader", "chunking", "embedding", "multimodal", "postprocess"} <= child_names
 
     act = c.get(f"/api/v1/knowledge-bases/{kb_id}/activity")
     assert act.status_code == 200

@@ -600,8 +600,11 @@ class AgentEngine:
         ctx = self._tool_ctx(bus)
 
         try:
+            self._prefetch_knowledge(query, state, bus, ctx, messages)
             for _ in range(max_iter):
                 if state.is_complete or state.suspended:
+                    break
+                if state.current_round >= max_iter:
                     break
                 outcome = self._run_iteration(state, messages, bus, ctx)
                 if outcome == "break":
@@ -649,8 +652,138 @@ class AgentEngine:
         return (
             "你是知识库助手。可用工具："
             f"{tools}。"
-            "需要检索时先调用 search_knowledge；得到依据后再用纯文本给出最终回答。"
+            "回答事实类问题必须先依据检索结果；没有检索依据时明确说知识库未找到，"
+            "不要用通用常识编造。得到工具结果后用纯文本给出最终回答。"
         )
+
+    def _should_force_knowledge_search(self) -> bool:
+        if not self.knowledge_base_ids:
+            return False
+        allowed = set(effective_allowed_tools(self.config.allowed_tools))
+        return "search_knowledge" in allowed and self.tool_registry.has("search_knowledge")
+
+    @staticmethod
+    def _already_searched(state: AgentState) -> bool:
+        for step in state.round_steps:
+            for tc in step.tool_calls:
+                if tc.name == "search_knowledge":
+                    return True
+        return False
+
+    def _prefetch_knowledge(
+        self,
+        query: str,
+        state: AgentState,
+        bus: EventBus,
+        ctx: ToolContext,
+        messages: list[dict[str, Any]],
+    ) -> None:
+        """有知识库时先检索，避免模型跳过工具直接用常识作答。"""
+        if not self._should_force_knowledge_search():
+            return
+        tid = _call_id()
+        args = {
+            "query": query,
+            "mode": "hybrid",
+            "limit": int(self.config.embedding_top_k or 5) or 5,
+            "knowledge_base_ids": list(self.knowledge_base_ids),
+        }
+        if self.knowledge_ids:
+            args["knowledge_ids"] = list(self.knowledge_ids)
+        bus.tool_call(tool_call_id=tid, tool_name="search_knowledge", arguments=args)
+        result = self.tool_registry.execute(ctx, "search_knowledge", args)
+        bus.tool_result(
+            tool_call_id=tid,
+            tool_name="search_knowledge",
+            output=result.output or result.error or "",
+            success=bool(result.success),
+            error=result.error or "",
+            pending=False,
+        )
+        step = AgentStep(iteration=state.current_round, thought="先检索知识库")
+        step.tool_calls.append(
+            ToolCall(id=tid, name="search_knowledge", args=args, result=result)
+        )
+        state.round_steps.append(step)
+        if result.success and isinstance(result.data, dict):
+            hits = result.data.get("hits") or []
+            if isinstance(hits, list):
+                state.knowledge_refs.extend(hits[:10])
+        messages.append(
+            {
+                "role": "assistant",
+                "content": "先检索知识库",
+                "tool_calls": [
+                    {
+                        "id": tid,
+                        "type": "function",
+                        "function": {
+                            "name": "search_knowledge",
+                            "arguments": json.dumps(args, ensure_ascii=False),
+                        },
+                    }
+                ],
+            }
+        )
+        messages.append(
+            {
+                "role": "tool",
+                "tool_call_id": tid,
+                "content": result.output or result.error or "",
+            }
+        )
+        # 对齐官方 INTO_CHAT_MESSAGE：把检索结果写进对话，防止模型抛开工具结果用常识作答
+        messages.append(
+            {
+                "role": "system",
+                "content": self._format_retrieval_context(state.knowledge_refs),
+            }
+        )
+        state.current_round += 1
+
+    @staticmethod
+    def _format_retrieval_context(refs: list[Any]) -> str:
+        if not refs:
+            return (
+                "【知识库检索结果】无命中。请明确告诉用户知识库中没有找到相关内容，"
+                "禁止用通用常识编造职责、流程或制度条文。"
+            )
+        parts = [
+            "【知识库检索结果——必须据此回答；不得使用资料之外的常识补全】",
+            "",
+        ]
+        for i, h in enumerate(refs[:10], 1):
+            if not isinstance(h, dict):
+                continue
+            title = h.get("knowledge_title") or h.get("knowledge_filename") or "文档"
+            parts.append(f"[{i}] {title}\n{h.get('content') or ''}")
+        parts.append("")
+        parts.append("若资料不足以回答，请说明知识库依据不足，不要编造。")
+        return "\n".join(parts)
+
+    def _grounded_answer_from_refs(self, query: str, refs: list[Any]) -> str:
+        """有检索依据时，按 KnowledgeQA 方式再生成，避免自由发挥。"""
+        from weknora.agent.quick_answer import _build_prompt, _extractive_answer, _resolve_chat
+
+        hit_dicts = [h for h in refs if isinstance(h, dict)]
+        if not hit_dicts:
+            return f"知识库中未检索到与「{query}」相关的内容。"
+        chat = _resolve_chat(self.session, self.config.resolved_model_id())
+        if chat is None:
+            return _extractive_answer(query, hit_dicts)
+        messages = _build_prompt(query, hit_dicts, self.config.system_prompt or "")
+        try:
+            resp = chat.chat(
+                messages,
+                temperature=self.config.temperature,
+                max_tokens=self.config.max_completion_tokens or None,
+            )
+            answer = (
+                ((resp.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+            ).strip()
+            return answer or _extractive_answer(query, hit_dicts)
+        except Exception:
+            return _extractive_answer(query, hit_dicts)
 
     def _run_iteration(
         self,
@@ -666,6 +799,17 @@ class AgentEngine:
         if content and tool_calls:
             bus.thought(content, event_id=f"thought-{state.current_round}", done=True)
         elif content and not tool_calls:
+            # 仍有知识库却从未检索过时，拦截直接作答，先强制检索一轮
+            if self._should_force_knowledge_search() and not self._already_searched(state):
+                self._prefetch_knowledge(self._query or content, state, bus, ctx, messages)
+                return "next"
+            # 已检索：用资料再生成，堵住「跳过工具结果直接用常识答」
+            if self._should_force_knowledge_search() and self._already_searched(state):
+                grounded = self._grounded_answer_from_refs(
+                    self._query or "", state.knowledge_refs
+                )
+                if grounded:
+                    content = grounded
             bus.final_answer(content, done=False)
             state.final_answer = content
             state.is_complete = True

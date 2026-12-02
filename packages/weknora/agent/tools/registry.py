@@ -210,15 +210,11 @@ def _create_pending_write(ctx: ToolContext, tool: str, args: dict[str, Any]) -> 
 
 
 def _kb_id(ctx: ToolContext, args: dict[str, Any]) -> str:
+    # 禁止默默绑空间里第一个库；必须请求或上下文显式给出
     kb = args.get("knowledge_base_id")
     if not kb:
         ids = args.get("knowledge_base_ids") or ctx.knowledge_base_ids
         kb = (ids or [None])[0]
-    if not kb and ctx.session is not None:
-        from weknora.services.knowledge_base import KnowledgeBaseService
-
-        kbs = KnowledgeBaseService(ctx.session).ListKnowledgeBases()
-        kb = kbs[0].id if kbs else ""
     if not kb:
         raise ValueError("knowledge_base_id required")
     return str(kb)
@@ -233,13 +229,56 @@ def _search_knowledge(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         retrieve = HybridSearchService(ctx.session)
     else:
         retrieve = ctx.retrieve
-    kb_id = _kb_id(ctx, args)
-    params = SearchParams(
-        query_text=str(args.get("query_text") or args.get("query") or ""),
-        match_count=int(args.get("match_count") or args.get("top_k") or args.get("limit") or 5),
-        knowledge_ids=list(args.get("knowledge_ids") or ctx.knowledge_ids or []),
-    )
-    hits = [r.to_dict() for r in retrieve.HybridSearch(kb_id, params)]
+    kb_ids = [str(x) for x in (args.get("knowledge_base_ids") or ctx.knowledge_base_ids or []) if x]
+    if not kb_ids:
+        kb_ids = [_kb_id(ctx, args)]
+    limit = int(args.get("match_count") or args.get("top_k") or args.get("limit") or 5)
+    knowledge_ids = list(args.get("knowledge_ids") or ctx.knowledge_ids or [])
+    query_text = str(args.get("query_text") or args.get("query") or "")
+    from weknora.services.util import expand_search_queries
+
+    hits: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    queries = expand_search_queries(query_text) or [query_text]
+
+    def _absorb(rows: list[Any], kb_id: str) -> None:
+        for r in rows:
+            d = r.to_dict() if hasattr(r, "to_dict") else dict(r)
+            cid = str(d.get("id") or d.get("chunk_id") or "")
+            if cid and cid in seen:
+                continue
+            if cid:
+                seen.add(cid)
+            d["knowledge_base_id"] = kb_id
+            hits.append(d)
+
+    for kb_id in kb_ids[:10]:
+        for q in queries:
+            # 先关键词：专名/部门名命中更准，再 hybrid 补语义召回
+            _absorb(
+                retrieve.HybridSearch(
+                    kb_id,
+                    SearchParams(
+                        query_text=q,
+                        match_count=limit,
+                        knowledge_ids=knowledge_ids,
+                        disable_vector_match=True,
+                    ),
+                ),
+                kb_id,
+            )
+            _absorb(
+                retrieve.HybridSearch(
+                    kb_id,
+                    SearchParams(
+                        query_text=q,
+                        match_count=limit,
+                        knowledge_ids=knowledge_ids,
+                    ),
+                ),
+                kb_id,
+            )
+    hits = hits[:limit]
     lines = []
     for i, h in enumerate(hits, 1):
         title = h.get("knowledge_title") or h.get("knowledge_filename") or "文档"
@@ -247,7 +286,12 @@ def _search_knowledge(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     return ToolResult(
         success=True,
         output="\n".join(lines) if lines else "未检索到相关内容",
-        data={"hits": hits, "results": hits, "knowledge_base_id": kb_id},
+        data={
+            "hits": hits,
+            "results": hits,
+            "knowledge_base_ids": kb_ids,
+            "knowledge_base_id": kb_ids[0] if kb_ids else "",
+        },
     )
 
 

@@ -23,8 +23,10 @@
 ```
 管理员配置组织结构树（可树状展示）
         ↓
-管理员配置审核规则（每条写明适用层级、适用部门）
-  （可选：从知识库 / 飞轮出建议 → 人确认后写入正式规则）
+规则入库（三入口）
+  · 人工 CRUD → review_rules（新建默认 enabled=true）
+  · 知识库提取 / 异步任务 → rule_suggestions（pending，人审后才生效）
+  · 审核反馈提炼 → rule_suggestions（pending，人审后才生效）
         ↓
 报送人从树上选择归属层级/部门 → 上传文件
         ↓
@@ -34,20 +36,21 @@
         ↓
 审核员勾选多份材料 → 创建联审
         ↓
-按各材料归属加载匹配规则 → 结构检查为主 → 可选近义/覆盖检查/知识补证/模型建议
+按各材料归属加载规则（同 rule_key 下级覆盖上级）
+  → 结构检查为主 → 可选近义/覆盖检查/知识补证/模型按 claims 抽事实
         ↓
 融合 → Finding → 人审 → 定稿
         ↓
 冻数据出报告（可回放）
         ↓
-人审意见写入 feedback_events → 可再生成 rule_suggestions（飞轮）
+人审意见 → feedback_events → 可再生成 rule_suggestions（仍须人审生效）
 ```
 
 | 阶段 | 输入 | 中间产出 | 交给谁 |
 | --- | --- | --- | --- |
 | 配组织树 | 节点增删改 / 导入 | `org_nodes` 树 | 上传选归属、规则选范围 |
-| 配规则 | 规则内容 + 适用层级 + 适用部门 | `review_rules` | 联审加载 |
-| 挖/学规则 | 知识库材料、人审经验 | `rule_suggestions` | 管理员确认后进正式规则 |
+| 人工配规则 | 规则内容 + 归属部门 + 适用范围 | `review_rules`（默认启用） | 联审加载 |
+| 挖/学规则 | 知识库材料、人审经验 | `rule_suggestions`（待审） | 管理员确认后进正式规则 |
 | 主题缺口 | 主题清单 + 已启用规则 | `work_topics` 缺口 | 优先挖规则 |
 | 上传 | 树上选中的节点 + 文件 | `materials` | 预检 / 解析 |
 | 预检 | 文件 + 归属节点 | `precheck_report` | 能否进联审 |
@@ -125,62 +128,92 @@
 | --- | --- | --- |
 | id | int PK | |
 | scene_id | FK | |
-| rule_key | str | 稳定键，如 `vague.generic`、`coverage.fire_drill` |
+| rule_key | str | 稳定键，如 `vague.generic`、`coverage.fire_drill`；覆盖比较按此键 |
 | version | str | 如 `v3` |
 | name | str | 给人看的短名 |
 | check_type | str | `overlap` / `omission` / `vague` / `broken_handoff` / `conflict` / `coverage` / `hard_to_assign` |
+| owner_dept_id | int FK | **归属部门**（谁管这条）；树上启用节点；启用时必填 |
 | scope_level | str | 适用层级：具体 `level_type`，或 `*` 表示本套结构整树通用 |
-| scope_dept_ids | JSON | 部门 node_id 列表；空数组且 `scope_all_in_level=true` 表示该层全部启用部门 |
+| scope_dept_ids | JSON | 适用部门 node_id 列表；空数组且 `scope_all_in_level=true` 表示该层全部启用部门 |
 | scope_all_in_level | bool | 见上 |
-| definition | JSON | 判定内容：正则、上下游词、覆盖事项清单、阈值等 |
-| enabled | bool | **无归属信息不允许 enabled=true**（保存时校验） |
+| overrides_parent | bool | 默认 true：与祖先同 `rule_key` 同时命中时，本条胜出（下级覆盖上级） |
+| definition | JSON | 结构化判定内容，见下方；禁止只存散文 |
+| enabled | bool | **无 `owner_dept_id` 或不清适用范围不允许 true**。人工新建默认 true |
 | created_at / updated_at | datetime | |
+| created_by | str | |
 
-同一 `rule_key` 可有多版本；联审只加载每条 key 的当前启用版本，或按联审记录钉死的版本集合。
+同一 `rule_key` 可有多版本、也可挂在不同部门节点上；联审按 §3 解析「同键取最近」后加载，或按联审记录钉死的版本集合回放。
 
-`definition` 示例：
+`definition` 示例（模型可读层 + 确定性检测并存）：
 
 ```json
 {
-  "vague_patterns": ["配合做好有关", "做好有关"],
-  "vague_exclude_patterns": ["有关法规", "有关规定"],
-  "upstream_markers": ["申报", "呈报"],
-  "downstream_markers": ["审批", "批复", "把关"],
-  "coverage_matters": ["营区消防设施维护与演练组织"]
+  "intent": "同一预算审核事项不能同时两个部门都写主责",
+  "applies_when": ["材料含预算/经费审核类职责"],
+  "look_for": ["主责", "牵头", "审核", "批复"],
+  "ask_claims": [
+    {"id": "matters", "q": "材料里有哪些预算审核类事项？列出原文短句"},
+    {"id": "owners", "q": "每个事项分别写了哪些部门为主责？"}
+  ],
+  "pass_example": "财务处主责预算审核；业务处配合提供依据",
+  "fail_example": "财务处、审计处都写主责预算审核",
+  "exceptions": ["联合领导小组明确共管且文档写清分工"],
+  "decide": "若同一事项≥2个主责部门且不在 exceptions → 命中 overlap",
+  "severity": "major",
+  "evidence_need": "必须引用职责原文短句",
+  "detectors": {
+    "vague_patterns": ["配合做好有关", "做好有关"],
+    "vague_exclude_patterns": ["有关法规", "有关规定"],
+    "upstream_markers": ["申报", "呈报"],
+    "downstream_markers": ["审批", "批复", "把关"],
+    "coverage_matters": ["营区消防设施维护与演练组织"]
+  }
 }
 ```
 
-规则文件也可以先从 `rules/*.yaml` 导入再写入表，但**运行时以表（或导入后的生效副本）为准**，并且每条必须带 scope。
+规则文件也可以先从 `rules/*.yaml` 导入再写入表，但**运行时以表为准**，并且每条必须带 `owner_dept_id` 与 scope。
 
-规则分三层（与 PRD §2.3 一致），落表时不要混成一张「什么都能自动启用」的表：
+规则分三层（与 PRD §2.3 一致）：
 
 | 层 | 落哪 | 说明 |
 | --- | --- | --- |
-| 硬检查 | `review_rules` 且 `enabled` 可 true | overlap / omission / vague / broken_handoff / conflict / hard_to_assign |
-| 工作覆盖 | 同上，`check_type=coverage` | 只增强遗漏；建议先写 `rule_suggestions` 再人工晋升 |
-| 辅助 | 近义词表 / 别名 / 模型提示配置；飞轮经验 | 不单独改 Finding.category |
+| 硬检查 | `review_rules` 且可 `enabled=true` | overlap / omission / vague / broken_handoff / conflict / hard_to_assign |
+| 工作覆盖 | 同上，`check_type=coverage` | 只增强遗漏；机器挖出时先写 `rule_suggestions` |
+| 辅助 | 近义词表 / 别名 / 模型提示；飞轮经验 | 不单独改 Finding.category |
 
-### 2.4 规则建议 `rule_suggestions`（F-16，未生效）
+**三入口落表纪律：**
+
+| 入口 | 写哪 | 默认 enabled |
+| --- | --- | --- |
+| 人工增删改 | 可直接 `review_rules` | **新建默认 true**；可立刻改 false |
+| 知识库提取 / 异步任务 | 只写 `rule_suggestions` | 接受后写入正式规则且默认 true |
+| 审核反馈提炼 | 只写 `rule_suggestions` | 同上 |
+
+### 2.4 规则建议 `rule_suggestions`（待审草稿，未生效）
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | id | int PK | |
 | scene_id | FK | 不得跨 scene 使用 |
 | source | str | `knowledge_base` / `feedback_flywheel` / `manual` |
+| proposed_rule_key | str | 建议稳定键 |
 | check_type | str | 同 review_rules |
+| proposed_owner_dept_id | int | 建议归属部门；空则不可 accept |
 | proposed_scope_level | str | 建议适用层级 |
 | proposed_scope_dept_ids | JSON | |
 | proposed_scope_all_in_level | bool | |
-| definition | JSON | 可执行判定内容；禁止只存散文 |
-| source_refs | JSON | 知识片段 / 材料出处列表；空则不可 accept |
+| definition | JSON | 同正式规则结构；禁止只存散文 |
+| source_refs | JSON | 知识片段 / 材料 / finding 出处；机器入口空则不可 accept |
 | support_stats | JSON | 试跑摘要：命中数、疑似误报数等 |
-| status | str | `pending` / `failed_gate` / `redundant` / `accepted` / `rejected` |
+| status | str | `pending` / `needs_edit` / `failed_gate` / `redundant` / `accepted` / `rejected` |
 | reject_reason | str | 拒绝时必填原因码 |
 | created_from_feedback_id | int 可空 | 来自飞轮时指向 feedback_events |
+| created_from_knowledge_id | str 可空 | 知识库文档/片段 id |
+| accepted_rule_id | int 可空 | accept 后生成的正式规则 id |
 | created_at / decided_at / decided_by | | |
 
-**禁止**：任何路径把 `pending` 直接写成 `review_rules.enabled=true`。  
-`accept` 时：写入 `review_rules` 新 version，建议行 `status=accepted`，并记下生成的 `rule_id`。
+**禁止**：任何机器路径把 `pending` 直接写成 `review_rules.enabled=true`。  
+`accept` / `edit_accept` 时：写入 `review_rules` 新 version（`enabled=true`，带 `owner_dept_id`），建议行 `status=accepted`，记下 `accepted_rule_id`。
 
 ### 2.5 人审经验 `feedback_events`（F-21 飞轮）
 
@@ -276,7 +309,7 @@
 | name | str | |
 | status | str | 见 §2.9 |
 | material_ids | JSON[int] | 勾选的材料，≥2 个不同 `org_node_id` |
-| rules_used | JSON | 开审时钉死的规则列表：`[{rule_id, rule_key, version, scope_level, scope_dept_ids, check_type}]` |
+| rules_used | JSON | 开审时钉死的规则列表：`[{rule_id, rule_key, version, owner_dept_id, scope_level, scope_dept_ids, check_type}]` |
 | coverage_enabled | bool | 本次是否用到了 coverage 类规则 |
 | model_version | str | 未用则 `off` |
 | precheck_summary | JSON | 各材料预检汇总 |
@@ -345,13 +378,17 @@ in_review → finalizing → finalized
 函数: load_rules_for_material(scene_id, org_node_id, level_type) -> list[ReviewRule]
 
 步骤:
-1. 取该 scene 下 enabled=true 的规则当前版本
-2. 保留满足任一条件者：
+1. 取材料部门节点 D，以及 D 的祖先链 ancestors（从近到远）
+2. 取该 scene 下 enabled=true 的规则当前版本，保留适用范围命中 D 者：
    a. scope_level == '*'（整树通用）
    b. scope_level == 材料的 level_type
-      且 (scope_all_in_level 或 org_node_id in scope_dept_ids)
-   c. scope_dept_ids 显式包含 org_node_id（即便 level 写法不同，以部门命中为准）
-3. 返回列表；空列表不代表不能联审——至少应有内置/导入的通用结构规则挂在 '*' 或机关层
+      且 (scope_all_in_level 或 D in scope_dept_ids)
+   c. scope_dept_ids 显式包含 D
+3. 按 rule_key 分组。同一 key 若有多条命中：
+   - 计算每条相对 D 的「距离」：owner_dept_id==D 最近；否则在 ancestors 中的下标；
+     仅 scope 命中、owner 不在链上的，距离记为无穷大（仍可用，但同键时让位给链上更近者）
+   - 只保留距离最小的一条（下级覆盖上级；overrides_parent=false 时仍参与距离比较，但产品默认 true）
+4. 返回去重后列表；空列表不代表不能联审——至少应有内置/导入的通用结构规则挂在根或 '*'
 ```
 
 联审时：
@@ -359,52 +396,64 @@ in_review → finalizing → finalized
 ```text
 对每个 material_id:
   rules[m] = load_rules_for_material(...)
-本次 rules_used = 去重合并所有 rules[m]，写入 audit_reviews.rules_used
+本次 rules_used = 去重合并所有 rules[m]
+  （每项含 rule_id, rule_key, version, owner_dept_id, scope_*, check_type, overridden_keys?）
+写入 audit_reviews.rules_used
 
 跑检查时:
   - 单材料检查（模糊等）：只用 rules[m]
   - 跨部门检查（重叠等）：用参与部门并集上相关的规则；Finding 上记录实际命中的那条 rule
+  - 有 ask_claims 时：先让模型按 claims 抽事实，再按 decide / detectors 判定
 ```
 
-**禁止**：材料归属是部门甲，却用了只适用部门乙的规则出结论且不写明。匹配函数单测要覆盖。
+**禁止**：材料归属是部门甲，却用了只适用部门乙、且无覆盖关系的规则出结论且不写明。  
+**单测必覆盖**：上级同键 + 下级同键同时启用时，审下级材料只用下级；审仅命中上级的部门仍用上级。
 
 ---
 
-## 3.1 从知识库挖规则建议（F-16）
+## 3.1 从知识库挖规则建议（F-16，入口 B）
 
 ```text
 propose_rules_from_knowledge(scene_id, kb_scope, actor) -> list[RuleSuggestion]
+  也可在知识库文档入库完成后触发，或异步任务扫库
 
 1. 只读本 scene 下知识库材料（制度 / 历史定稿 / 已确认案例）
 2. 程序先抽锚点（不靠模型发明部门）：部门名、事项短语、主责/配合词、申报/审批类词
-3. 生成候选 definition（优先 coverage_matters、vague_patterns、上下游词对）
-4. 自动闸门 gate_suggestion(s):
+3. 生成候选：proposed_rule_key + 完整 definition schema（intent/claims/正反例/decide/detectors…）
+4. 猜测 proposed_owner_dept_id（文档归属 / 锚点部门名映射到树上节点）；猜不到则 failed_gate
+5. 自动闸门 gate_suggestion(s):
    - definition 符合 schema
-   - 有 proposed_scope
+   - 有 proposed_owner_dept_id 与 proposed_scope
    - source_refs 都能解析到真实片段
    - 与已启用 review_rules 高度重复 → status=redundant
    - 否则不过闸 → status=failed_gate
-5. 可选 dry_run_on_corpus：在样例包 + 近期已定稿材料副本上试跑，写入 support_stats
-   - 误报过高 → 不得标成可一键启用（UI 禁用 accept 或强提示）
-6. 通过闸门的写入 rule_suggestions status=pending
-7. 人 accept / edit_accept / reject → 仅 accept 路径调用 upsert_rule 写新 version
+6. 可选 dry_run_on_corpus：在样例包 + 近期已定稿材料副本上试跑，写入 support_stats
+   - 误报过高 → UI 禁用一键 accept 或强提示
+7. 通过闸门的写入 rule_suggestions status=pending（**不写 review_rules**）
+8. 人 accept / edit_accept / reject → 仅 accept 路径调用 upsert_rule(..., enabled=true)
 ```
 
-对抗复核（可后置）：另一次只看「建议文案 + source_refs」的检查，投 supported / partial / unsupported；unsupported 默认不进 pending，或进 pending 但标争议。
+对抗复核（可后置）：另一次只看「建议文案 + source_refs」；unsupported 默认不进 pending，或进 pending 但标争议。
 
 ---
 
-## 3.2 飞轮：从人审意见吸收（F-21）
+## 3.2 飞轮：从人审意见吸收（F-21，入口 C）
 
 ```text
 record_feedback(action, ...) -> FeedbackEvent
   relabel/reject 无 reason → learnable=false
 
+# 工作台确认 finding 时可勾选：
+extract_rule_draft_from_feedback(feedback_id) -> RuleSuggestion
+  source=feedback_flywheel
+  status=pending
+  source_refs 挂 finding / 材料原文
+  禁止直接 enabled
+
 promote_feedback_to_suggestions(scene_id, since):
   聚合高频 reject / relabel / return / reject_suggestion
-  生成 rule_suggestions 或词表/预检提示候选
-  source=feedback_flywheel
-  仍须人走 accept，禁止直接 enabled
+  批量生成 rule_suggestions 或词表/预检提示候选
+  仍须人走 accept
 
 disable_feedback_learning(event_id):
   promotion_status=disabled；已据此生成且未接受的建议可一并作废
@@ -417,7 +466,8 @@ disable_feedback_learning(event_id):
 3. `mark_exception` 只在 payload 声明的范围内降噪；取消例外即恢复。  
 4. 新经验上线后若误报上升，将相关 suggestion/rule 降权或打回 pending。
 
-与知识库挖规则的关系：知识库解决「冷启动写过什么」；飞轮解决「你们实际认什么」；两者产出都进 `rule_suggestions`，正式生效只有一条路——人工确认写入 `review_rules`。
+与知识库挖规则的关系：知识库解决「冷启动写过什么」；飞轮解决「你们实际认什么」；两者都进 `rule_suggestions`。  
+与人工入口的关系：**仅人工新建可默认直接生效**；B/C 必须人审 accept 后才写入 `review_rules`。
 
 ---
 
@@ -438,25 +488,31 @@ disable_node:
 
 前端：左侧树，支持展开折叠；上传页、规则配置页复用同一树组件。
 
-### 4.2 维护规则
+### 4.2 维护规则（含三入口）
 
 ```text
+# 入口 A：人工
 upsert_rule(...):
+  if not owner_dept_id: reject
   if not scope_level: reject
-  if not scope_all_in_level and not scope_dept_ids: reject
-  if enabled and 引用了 disabled 的 dept: reject
-  保存新 version 或覆盖策略按产品定（建议只追加 version）
-```
+  if not scope_all_in_level and not scope_dept_ids and scope_level != '*': reject
+  if enabled and (owner 或 scope 引用了 disabled 的 dept): reject
+  if definition 缺 intent/applies_when/decide/evidence_need: reject（或 needs_edit）
+  人工新建：enabled 默认 true
+  只追加 version（不原地改历史版本）
 
-覆盖类规则 `check_type=coverage` 的 `definition.coverage_matters` 为人读事项列表；未配置任何 coverage 规则时，遗漏只靠材料互核。
+set_rule_enabled(rule_id, enabled):
+  失效不等于删除；历史联审仍可按 rules_used 回放
 
-```text
-list_rule_suggestions(scene_id, status=pending)
+# 入口 B / C：待审
+list_rule_suggestions(scene_id, status=pending, source?)
 decide_rule_suggestion(id, accept|reject|edit_accept, patch?, reason?)
-  accept / edit_accept → upsert_rule(...); suggestion.status=accepted
+  accept / edit_accept → upsert_rule(..., enabled=true); suggestion.status=accepted
   reject → status=rejected; reject_reason 必填
+  禁止跳过 decide 直接写 enabled 正式规则
 ```
 
+覆盖类规则 `check_type=coverage` 的 `definition.detectors.coverage_matters`（或兼容旧字段 `coverage_matters`）为人读事项列表；未配置任何 coverage 规则时，遗漏只靠材料互核。
 ### 4.3 上传
 
 ```text
@@ -614,13 +670,14 @@ query_accountability(scene_code, keyword, review_id=None):
 | GET | `/api/scenes/{code}/org-tree` | 树状结构 |
 | POST | `/api/scenes/{code}/org-nodes` | 增节点 |
 | PATCH | `/api/org-nodes/{id}` | 改 / 停用 / 移动 |
-| GET/POST | `/api/scenes/{code}/rules` | 规则列表 / 新建 |
-| PATCH | `/api/rules/{id}` | 改规则；启用时校验归属 |
-| POST | `/api/scenes/{code}/rule-suggestions:propose` | 从知识库生成建议 |
-| GET | `/api/scenes/{code}/rule-suggestions` | 建议列表 |
-| POST | `/api/rule-suggestions/{id}/decide` | accept / reject / edit_accept |
+| GET/POST | `/api/scenes/{code}/rules` | 规则列表 / 新建（新建默认 enabled=true；必填 owner_dept_id） |
+| PATCH | `/api/rules/{id}` | 改规则 / 启停；启用时校验归属与 definition schema |
+| POST | `/api/scenes/{code}/rule-suggestions:propose` | 从知识库生成待审草稿 |
+| GET | `/api/scenes/{code}/rule-suggestions` | 待审列表（可按 source 过滤） |
+| POST | `/api/rule-suggestions/{id}/decide` | accept / reject / edit_accept → 正式规则默认启用 |
 | GET | `/api/scenes/{code}/feedback-events` | 飞轮经验列表 |
-| POST | `/api/scenes/{code}/feedback:promote` | 由经验生成建议 |
+| POST | `/api/scenes/{code}/feedback:promote` | 由经验批量生成待审草稿 |
+| POST | `/api/findings/{id}/extract-rule-draft` | 确认意见时提炼单条待审草稿 |
 | GET/POST | `/api/scenes/{code}/work-topics` | 主题清单 / 缺口 |
 | POST | `/api/materials` | multipart：`org_node_id` + file |
 | GET | `/api/materials/{id}/precheck` | 预检结果 |
@@ -635,7 +692,7 @@ query_accountability(scene_code, keyword, review_id=None):
 | POST | `/api/reviews/{id}/report:verify` | 校验哈希 |
 | POST | `/api/reviews/{id}/accountability` | `{keyword}` |
 
-错误：`400` 参数（含未选 org_node_id）；`409` 状态/乐观锁；`422` 规则无归属却启用；`415` 文件类型。
+错误：`400` 参数（含未选 org_node_id）；`409` 状态/乐观锁；`422` 规则无归属部门/适用范围却启用，或 definition 缺必填结构；`415` 文件类型。
 
 ---
 
@@ -644,12 +701,13 @@ query_accountability(scene_code, keyword, review_id=None):
 ### 6.1 正确性
 
 1. 正式归属 = 上传所选 `org_node_id`，不用模型发明部门。  
-2. 主结论来自匹配到的硬检查规则（及已启用的 coverage）；知识库 / 模型 / 飞轮建议不改 category。  
+2. 主结论来自匹配到的硬检查规则（及已启用的 coverage）；待审草稿与飞轮建议不改 category。  
 3. 同一 items + 同一 `rules_used`，关闭近义/模型后，两次 `finding_key` 集合一致。  
 4. 样例包应覆盖：争主、悬空、空话、上下游断裂；有 coverage 规则时应能解释「多出来的遗漏」来自哪条规则。  
 5. `llm_suggestion` 渲染前过滤「应由某某主责」类表述。  
-6. `rule_suggestions` 无 `source_refs` 或无 scope → 不能 accept。  
-7. `feedback_events` 默认不改 `review_rules`；只有 decide accept 后新联审才用新规则。
+6. `rule_suggestions` 无 `source_refs`、无 `proposed_owner_dept_id` 或无 scope → 不能 accept。  
+7. 知识库/反馈入口默认不改 `review_rules`；只有 decide accept 后新联审才用新规则。人工新建除外（默认立即生效）。  
+8. 同 `rule_key` 上下级同时启用时：审下级材料只用下级；审仅命中上级的部门仍用上级。
 
 ### 6.2 可用性
 
@@ -687,7 +745,7 @@ query_accountability(scene_code, keyword, review_id=None):
 | `orchestrator/pipeline.py` | `run_review`；加载 `load_rules_for_material`；channels 用 coverage |
 | `report/builder.py` | 总览打归属与 rules_used；manifest + verify |
 | `apps/api/duty_routes.py` | 上传必收 `org_node_id`；`/reviews`；规则建议与飞轮 API |
-| 前端 | 组织树；上传强制选节点；规则编辑；建议确认台；飞轮/缺口简单页 |
+| 前端 | 组织树；上传强制选节点；规则库（启停）+ 待审台（三入口）；飞轮/缺口简单页 |
 
 迁移建议：先加新表/新字段并行，读路径切到新模型，再删 `batch_id` 与 `framework_*`。
 
@@ -697,9 +755,9 @@ query_accountability(scene_code, keyword, review_id=None):
 
 详细阶段、测试分层、联调剧本与出口标准见 [duty-development-plan.md](./duty-development-plan.md)。摘要：
 
-1. P0 表结构并行 + 迁移；P1 组织树；P2 规则匹配。  
+1. P0 表结构并行 + 迁移（含 `owner_dept_id`、definition schema）；P1 组织树；P2 规则匹配（含下级覆盖上级）。  
 2. P3 上传/预检/解析；P4 硬检查联审；P5 人审定稿报告（**最小可联调闭环**）。  
-3. P6 覆盖规则与知识补证；P7 挖规则建议；P8 飞轮；P9 主题缺口与打磨。  
+3. P6 覆盖规则与知识补证；P7 知识库挖规则待审；P8 反馈提炼待审；P9 主题缺口与打磨。  
 
 每步未达该计划中的出口标准（单测 + 接口 + 回归 + 本步 E2E）不得进入下一步。  
 
@@ -714,3 +772,6 @@ query_accountability(scene_code, keyword, review_id=None):
 | 联审单阶段超时 | 60s（模型 120s） |
 | 近义阈值 | 0.55 |
 | level_type 枚举 | 每套 org_scene 可配置；样例：`root,department,office` |
+| 人工新建规则 | `enabled=true` |
+| 同键上下级 | 下级覆盖上级（取离材料部门最近） |
+| 机器入口草稿 | 仅 `rule_suggestions.pending`，accept 后正式规则默认启用 |

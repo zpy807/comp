@@ -36,6 +36,7 @@ def _prep_review(session):
         scope_all_in_level=False,
         definition={},
         enabled=True,
+        owner_dept_id=root.id,
     )
     ma = Material(
         scene_id=scene.id,

@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { makeApi } from "./api.js";
 import DutyAuditPanel from "./DutyAuditPanel.jsx";
-import { AuditLogPanel, EvalPanel, RulesPanel } from "./PlatformPanels.jsx";
 import "./styles.css";
 
 const PAGE_LABELS = {
@@ -11,10 +10,7 @@ const PAGE_LABELS = {
   workbench: "审核工作台",
   reports: "报告中心",
   assign: "难落责查询",
-  improve: "规则与经验",
-  rules: "规则治理",
-  eval: "金标评测",
-  audit: "审核审计",
+  improve: "规则管理",
 };
 
 const DUTY_PAGES = new Set(["scenes", "batches", "workbench", "reports", "assign", "improve"]);
@@ -84,9 +80,6 @@ function DutyApp() {
         {DUTY_PAGES.has(page) && (
           <DutyAuditPanel api={api} wrap={wrap} setMsg={setMsg} page={page} />
         )}
-        {page === "rules" && <RulesPanel api={api} wrap={wrap} setMsg={setMsg} />}
-        {page === "eval" && <EvalPanel api={api} wrap={wrap} setMsg={setMsg} />}
-        {page === "audit" && <AuditLogPanel api={api} wrap={wrap} />}
       </main>
     </div>
   );

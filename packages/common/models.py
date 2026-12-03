@@ -92,6 +92,70 @@ class OrgNode(Base):
     )
 
 
+class RuleCheckType(Base):
+    """规则问题类型字典（可增删改查；内置默认可改名，删除前须无引用）。"""
+
+    __tablename__ = "rule_check_types"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(64), unique=True)
+    label: Mapped[str] = mapped_column(String(128))
+    hint: Mapped[str] = mapped_column(String(256), default="")
+    severity_default: Mapped[str] = mapped_column(String(16), default="minor")
+    sort_order: Mapped[int] = mapped_column(Integer, default=100)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    is_builtin: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+
+DEFAULT_RULE_CHECK_TYPES: list[dict[str, Any]] = [
+    {"code": "overlap", "label": "重叠", "hint": "同一事项多个主责", "severity_default": "major", "sort_order": 10},
+    {"code": "omission", "label": "遗漏", "hint": "该有人管却没人管", "severity_default": "minor", "sort_order": 20},
+    {"code": "vague", "label": "模糊", "hint": "写法空泛，落不了责", "severity_default": "minor", "sort_order": 30},
+    {
+        "code": "broken_handoff",
+        "label": "衔接断裂",
+        "hint": "申报与审批对不上",
+        "severity_default": "minor",
+        "sort_order": 40,
+    },
+    {"code": "conflict", "label": "冲突", "hint": "说法互相打架", "severity_default": "major", "sort_order": 50},
+    {"code": "coverage", "label": "工作覆盖", "hint": "常见事项应有主责", "severity_default": "minor", "sort_order": 60},
+    {
+        "code": "hard_to_assign",
+        "label": "难落责",
+        "hint": "写了也分不清谁干",
+        "severity_default": "major",
+        "sort_order": 70,
+    },
+]
+
+
+def ensure_default_rule_check_types(session) -> int:
+    """写入缺省问题类型；已存在的 code 不覆盖用户改过的名称。返回新增条数。"""
+    added = 0
+    existing = {row.code for row in session.query(RuleCheckType).all()}
+    for item in DEFAULT_RULE_CHECK_TYPES:
+        if item["code"] in existing:
+            continue
+        session.add(
+            RuleCheckType(
+                code=item["code"],
+                label=item["label"],
+                hint=item.get("hint") or "",
+                severity_default=item.get("severity_default") or "minor",
+                sort_order=int(item.get("sort_order") or 100),
+                enabled=True,
+                is_builtin=True,
+            )
+        )
+        added += 1
+    if added:
+        session.flush()
+    return added
+
+
 class ReviewRule(Base):
     """正式审核规则（设计 §2.3）。无归属不得 enabled=true。"""
 
@@ -103,11 +167,16 @@ class ReviewRule(Base):
     version: Mapped[str] = mapped_column(String(32), default="v1")
     name: Mapped[str] = mapped_column(String(256), default="")
     check_type: Mapped[str] = mapped_column(String(64))
+    owner_dept_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("org_nodes.id"), nullable=True
+    )
     scope_level: Mapped[str] = mapped_column(String(64), default="*")
     scope_dept_ids: Mapped[Any] = mapped_column(JSON, default=list)
     scope_all_in_level: Mapped[bool] = mapped_column(Boolean, default=False)
+    overrides_parent: Mapped[bool] = mapped_column(Boolean, default=True)
     definition: Mapped[Any] = mapped_column(JSON, default=dict)
-    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by: Mapped[str] = mapped_column(String(64), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
 
@@ -115,14 +184,16 @@ class ReviewRule(Base):
 
 
 class RuleSuggestion(Base):
-    """未生效的规则建议（F-16）。"""
+    """未生效的规则建议（F-16 / 待审草稿）。"""
 
     __tablename__ = "rule_suggestions"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     scene_id: Mapped[int] = mapped_column(ForeignKey("org_scenes.id"))
     source: Mapped[str] = mapped_column(String(64), default="manual")
+    proposed_rule_key: Mapped[str] = mapped_column(String(128), default="")
     check_type: Mapped[str] = mapped_column(String(64), default="")
+    proposed_owner_dept_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     proposed_scope_level: Mapped[str] = mapped_column(String(64), default="")
     proposed_scope_dept_ids: Mapped[Any] = mapped_column(JSON, default=list)
     proposed_scope_all_in_level: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -133,6 +204,7 @@ class RuleSuggestion(Base):
     reject_reason: Mapped[str] = mapped_column(String(256), default="")
     accepted_rule_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     created_from_feedback_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    created_from_knowledge_id: Mapped[str] = mapped_column(String(128), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
     decided_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     decided_by: Mapped[str] = mapped_column(String(64), default="")
@@ -347,16 +419,44 @@ def validate_review_rule_scope(
     scope_dept_ids: list | None,
     scope_all_in_level: bool,
     enabled: bool,
+    owner_dept_id: int | None = None,
+    require_owner: bool = True,
 ) -> None:
     """启用规则前校验归属；无归属不得 enabled。"""
     if not enabled:
         return
+    if require_owner and not owner_dept_id:
+        raise ValueError("启用规则必须指定归属部门 owner_dept_id")
     level = (scope_level or "").strip()
     if not level:
         raise ValueError("启用规则必须指定适用层级 scope_level")
     depts = list(scope_dept_ids or [])
     if level != "*" and not scope_all_in_level and not depts:
         raise ValueError("启用规则须指定部门列表，或声明该层全部部门")
+
+
+def validate_rule_definition(definition: dict | None, *, strict: bool = False) -> list[str]:
+    """检查规则 definition 结构；返回缺失项列表。strict 时缺必填则抛错。"""
+    definition = definition or {}
+    missing: list[str] = []
+    for key in ("intent", "applies_when", "decide", "evidence_need"):
+        val = definition.get(key)
+        if val is None or val == "" or val == []:
+            missing.append(key)
+    has_signals = bool(definition.get("look_for") or definition.get("ask_claims"))
+    detectors = definition.get("detectors") or {}
+    # 兼容旧字段：仅有 detectors / coverage_matters / vague_patterns 也可过闸
+    legacy = bool(
+        detectors
+        or definition.get("coverage_matters")
+        or definition.get("vague_patterns")
+        or definition.get("upstream_markers")
+    )
+    if not has_signals and not legacy:
+        missing.append("look_for|ask_claims|detectors")
+    if strict and missing:
+        raise ValueError("规则判定内容缺少必填项: " + ", ".join(missing))
+    return missing
 
 
 def make_session_factory(db_url: str = "sqlite:///./data/duty_platform.db"):
@@ -366,6 +466,11 @@ def make_session_factory(db_url: str = "sqlite:///./data/duty_platform.db"):
     connect_args = {"check_same_thread": False} if db_url.startswith("sqlite") else {}
     engine = create_engine(db_url, future=True, connect_args=connect_args)
     Base.metadata.create_all(engine)
+    # 问题类型字典：空库写入默认项
+    bootstrap = sessionmaker(bind=engine, autoflush=False, autocommit=False, future=True)
+    with bootstrap() as seed_session:
+        ensure_default_rule_check_types(seed_session)
+        seed_session.commit()
     if db_url.startswith("sqlite"):
         with engine.begin() as conn:
             _ensure_sqlite_column(
@@ -407,6 +512,16 @@ def make_session_factory(db_url: str = "sqlite:///./data/duty_platform.db"):
             _ensure_sqlite_column(conn, "duty_items", "content_hash", "VARCHAR(64) DEFAULT ''")
             _ensure_sqlite_column(conn, "duty_items", "ext_fields", "JSON")
             _ensure_sqlite_column(conn, "audit_events", "audit_review_id", "INTEGER")
+            _ensure_sqlite_column(conn, "review_rules", "owner_dept_id", "INTEGER")
+            _ensure_sqlite_column(conn, "review_rules", "overrides_parent", "BOOLEAN DEFAULT 1")
+            _ensure_sqlite_column(conn, "review_rules", "created_by", "VARCHAR(64) DEFAULT ''")
+            _ensure_sqlite_column(
+                conn, "rule_suggestions", "proposed_rule_key", "VARCHAR(128) DEFAULT ''"
+            )
+            _ensure_sqlite_column(conn, "rule_suggestions", "proposed_owner_dept_id", "INTEGER")
+            _ensure_sqlite_column(
+                conn, "rule_suggestions", "created_from_knowledge_id", "VARCHAR(128) DEFAULT ''"
+            )
             # 旧库 duty_items / findings 的 batch_id 可能是 NOT NULL；组织树入库不再填批次。
             _ensure_sqlite_nullable(conn, "duty_items", "batch_id")
             _ensure_sqlite_nullable(conn, "findings", "batch_id")

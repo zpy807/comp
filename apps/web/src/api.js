@@ -309,10 +309,48 @@ export function makeApi(authHeader) {
       URL.revokeObjectURL(url);
     },
 
-    // 规则建议 / 飞轮 / 工作主题（新联审链路）
-    listRuleSuggestions: (sceneCode, status = "pending") =>
+    // 问题类型字典
+    listRuleCheckTypes: (enabledOnly = false) =>
+      req(`/api/rule-check-types?enabled_only=${enabledOnly}`),
+    createRuleCheckType: (body) =>
+      req("/api/rule-check-types", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    patchRuleCheckType: (id, body) =>
+      req(`/api/rule-check-types/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    deleteRuleCheckType: (id) =>
+      req(`/api/rule-check-types/${id}`, { method: "DELETE" }),
+
+    // 正式规则 / 待审草稿 / 飞轮 / 工作主题
+    listRules: (sceneCode, enabled = null) =>
       req(
-        `/api/scenes/${encodeURIComponent(sceneCode)}/rule-suggestions?status=${encodeURIComponent(status || "")}`
+        `/api/scenes/${encodeURIComponent(sceneCode)}/rules${
+          enabled == null ? "" : `?enabled=${enabled}`
+        }`
+      ),
+    createRule: (sceneCode, body) =>
+      req(`/api/scenes/${encodeURIComponent(sceneCode)}/rules`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    patchRule: (ruleId, body) =>
+      req(`/api/rules/${ruleId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    listRuleSuggestions: (sceneCode, status = "pending", source = "") =>
+      req(
+        `/api/scenes/${encodeURIComponent(sceneCode)}/rule-suggestions?status=${encodeURIComponent(
+          status || ""
+        )}${source ? `&source=${encodeURIComponent(source)}` : ""}`
       ),
     proposeRuleSuggestions: (sceneCode, body) =>
       req(`/api/scenes/${encodeURIComponent(sceneCode)}/rule-suggestions:propose`, {
@@ -320,11 +358,17 @@ export function makeApi(authHeader) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       }),
-    decideRuleSuggestion: (id, action, note = "") =>
+    extractRulesFromKb: (sceneCode, body = {}) =>
+      req(`/api/scenes/${encodeURIComponent(sceneCode)}/rule-suggestions:extract-from-kb`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    decideRuleSuggestion: (id, action, note = "", patch = null) =>
       req(`/api/rule-suggestions/${id}/decide`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, note }),
+        body: JSON.stringify(patch ? { action, note, patch } : { action, note }),
       }),
     listFeedbackEvents: (sceneCode, learnableOnly = false) =>
       req(
@@ -336,6 +380,8 @@ export function makeApi(authHeader) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ min_count: minCount }),
       }),
+    extractRuleDraftFromFeedback: (eventId) =>
+      req(`/api/feedback-events/${eventId}/extract-rule-draft`, { method: "POST" }),
     disableFeedback: (eventId) =>
       req(`/api/feedback-events/${eventId}/disable`, { method: "POST" }),
     listWorkTopics: (sceneCode, gapsOnly = false) =>

@@ -35,6 +35,7 @@ def _scene_with_coverage_and_reject(session):
         scope_all_in_level=False,
         definition={"coverage_matters": ["营区消防设施维护与演练组织"]},
         enabled=True,
+        owner_dept_id=root.id,
     )
     ma = Material(
         scene_id=scene.id,

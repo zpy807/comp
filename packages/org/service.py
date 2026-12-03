@@ -592,6 +592,31 @@ def collect_coverage_matters(rules: list[ReviewRule]) -> list[str]:
     return out
 
 
+def ancestor_chain(session: Session, org_node_id: int) -> list[int]:
+    """从近到远：本节点 → 父 → … → 根。"""
+    chain: list[int] = []
+    seen: set[int] = set()
+    cur = session.get(OrgNode, org_node_id)
+    while cur is not None and cur.id not in seen:
+        chain.append(cur.id)
+        seen.add(cur.id)
+        if cur.parent_id is None:
+            break
+        cur = session.get(OrgNode, cur.parent_id)
+    return chain
+
+
+def _rule_distance(rule: ReviewRule, chain: list[int]) -> int:
+    """距离越小越优先（下级覆盖上级）。不在链上记为大数。"""
+    owner = getattr(rule, "owner_dept_id", None)
+    if owner is None:
+        return 10_000
+    try:
+        return chain.index(int(owner))
+    except ValueError:
+        return 10_000
+
+
 def load_rules_for_material(
     session: Session,
     *,
@@ -599,15 +624,15 @@ def load_rules_for_material(
     org_node_id: int,
     level_type: str,
 ) -> list[ReviewRule]:
-    """按材料归属加载启用规则（设计 §3）。"""
+    """按材料归属加载启用规则；同 rule_key 取离材料部门最近者（下级覆盖上级）。"""
+    chain = ancestor_chain(session, org_node_id)
     rules = (
         session.query(ReviewRule)
         .filter_by(scene_id=scene_id, enabled=True)
         .order_by(ReviewRule.rule_key, ReviewRule.id)
         .all()
     )
-    matched: list[ReviewRule] = []
-    seen_keys: set[str] = set()
+    by_key: dict[str, ReviewRule] = {}
     for rule in rules:
         depts = list(rule.scope_dept_ids or [])
         ok = False
@@ -621,12 +646,11 @@ def load_rules_for_material(
             ok = True
         if not ok:
             continue
-        # 同 rule_key 多版本时取已启用的（调用方应只保留一版 enabled）
-        if rule.rule_key in seen_keys:
-            continue
-        seen_keys.add(rule.rule_key)
-        matched.append(rule)
-    return matched
+        key = rule.rule_key or f"id:{rule.id}"
+        prev = by_key.get(key)
+        if prev is None or _rule_distance(rule, chain) < _rule_distance(prev, chain):
+            by_key[key] = rule
+    return list(by_key.values())
 
 
 def upsert_review_rule(
@@ -641,13 +665,22 @@ def upsert_review_rule(
     scope_dept_ids: list[int] | None,
     scope_all_in_level: bool,
     definition: dict,
-    enabled: bool,
+    enabled: bool = True,
+    owner_dept_id: int | None = None,
+    overrides_parent: bool = True,
+    created_by: str = "",
 ) -> ReviewRule:
+    # 兼容旧调用：未传归属时，若指定了唯一部门则用作归属
+    depts = list(scope_dept_ids or [])
+    if owner_dept_id is None and len(depts) == 1:
+        owner_dept_id = int(depts[0])
     validate_review_rule_scope(
         scope_level=scope_level,
-        scope_dept_ids=scope_dept_ids,
+        scope_dept_ids=depts,
         scope_all_in_level=scope_all_in_level,
         enabled=enabled,
+        owner_dept_id=owner_dept_id,
+        require_owner=True,
     )
     rule = ReviewRule(
         scene_id=scene_id,
@@ -655,12 +688,38 @@ def upsert_review_rule(
         version=version,
         name=name,
         check_type=check_type,
+        owner_dept_id=owner_dept_id,
         scope_level=scope_level,
-        scope_dept_ids=list(scope_dept_ids or []),
+        scope_dept_ids=depts,
         scope_all_in_level=scope_all_in_level,
+        overrides_parent=overrides_parent,
         definition=definition or {},
         enabled=enabled,
+        created_by=created_by or "",
     )
     session.add(rule)
+    session.flush()
+    return rule
+
+
+def set_review_rule_enabled(
+    session: Session,
+    rule_id: int,
+    *,
+    enabled: bool,
+) -> ReviewRule:
+    rule = session.get(ReviewRule, rule_id)
+    if rule is None:
+        raise ValueError("rule not found")
+    if enabled:
+        validate_review_rule_scope(
+            scope_level=rule.scope_level,
+            scope_dept_ids=list(rule.scope_dept_ids or []),
+            scope_all_in_level=bool(rule.scope_all_in_level),
+            enabled=True,
+            owner_dept_id=getattr(rule, "owner_dept_id", None),
+            require_owner=True,
+        )
+    rule.enabled = enabled
     session.flush()
     return rule

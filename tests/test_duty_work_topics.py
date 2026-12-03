@@ -17,7 +17,9 @@ def test_topic_gap_without_rule_and_covered_with_rule(tmp_path):
 
     SessionLocal = make_session_factory(f"sqlite:///{(tmp_path / 't.db').as_posix()}")
     with SessionLocal() as session:
-        scene = OrgService(session).ensure_scene("t1", "主题场景")
+        org = OrgService(session)
+        scene = org.ensure_scene("t1", "主题场景")
+        root = org.create_node(scene.code, code="r", name="根", level_type="root")
         upsert_work_topic(session, scene_id=scene.id, title="营区消防设施维护与演练组织")
         gaps = list_gaps(session, scene.id)
         assert any(g.title.startswith("营区消防") and g.status == "gap" for g in gaps)
@@ -34,6 +36,7 @@ def test_topic_gap_without_rule_and_covered_with_rule(tmp_path):
             scope_all_in_level=False,
             definition={"coverage_matters": ["营区消防设施维护与演练组织"]},
             enabled=True,
+            owner_dept_id=root.id,
         )
         gaps2 = list_gaps(session, scene.id)
         assert not any(g.title.startswith("营区消防") for g in gaps2)

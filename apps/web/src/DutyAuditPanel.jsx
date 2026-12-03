@@ -136,11 +136,8 @@ export default function DutyAuditPanel({ api, wrap, setMsg, page: pageProp }) {
   const [evidenceFocus, setEvidenceFocus] = useState(null);
   const [diffView, setDiffView] = useState(null);
   const [suggestions, setSuggestions] = useState([]);
-  const [feedbackEvents, setFeedbackEvents] = useState([]);
-  const [workTopics, setWorkTopics] = useState([]);
-  const [proposeMatter, setProposeMatter] = useState("营区消防设施维护与演练组织");
-  const [proposeRef, setProposeRef] = useState("");
-  const [topicTitle, setTopicTitle] = useState("");
+  const [rules, setRules] = useState([]);
+  const [checkTypes, setCheckTypes] = useState([]);
   const [loading, setLoading] = useState(false);
 
   function setSceneCode(code) {
@@ -229,9 +226,14 @@ export default function DutyAuditPanel({ api, wrap, setMsg, page: pageProp }) {
 
   async function refreshImprove(code = sceneCode) {
     if (!code) return;
-    setSuggestions(await api.listRuleSuggestions(code, "pending").catch(() => []));
-    setFeedbackEvents(await api.listFeedbackEvents(code).catch(() => []));
-    setWorkTopics(await api.listWorkTopics(code).catch(() => []));
+    const [sugs, ruleRows, types] = await Promise.all([
+      api.listRuleSuggestions(code, "").catch(() => []),
+      api.listRules(code).catch(() => []),
+      api.listRuleCheckTypes(false).catch(() => []),
+    ]);
+    setSuggestions(sugs);
+    setRules(ruleRows);
+    setCheckTypes(Array.isArray(types) ? types : []);
   }
 
   useEffect(() => {
@@ -265,7 +267,7 @@ export default function DutyAuditPanel({ api, wrap, setMsg, page: pageProp }) {
     wrap(() => refreshImprove(sceneCode));
   }, [page, sceneCode]);
 
-  const deptNodes = orgFlat.filter((n) => n.level_type === "department" && n.enabled !== false);
+  const deptNodes = orgFlat.filter((n) => n.enabled !== false);
   const canCreateReview = selectedIds.length >= 2;
   const canRun = Boolean(reviewId && review && (review.material_ids || []).length >= 2);
 
@@ -396,16 +398,11 @@ export default function DutyAuditPanel({ api, wrap, setMsg, page: pageProp }) {
           wrap={wrap}
           setMsg={setMsg}
           sceneCode={sceneCode}
+          deptNodes={deptNodes}
+          rules={rules}
           suggestions={suggestions}
-          feedbackEvents={feedbackEvents}
-          workTopics={workTopics}
+          checkTypes={checkTypes}
           refreshImprove={refreshImprove}
-          proposeMatter={proposeMatter}
-          setProposeMatter={setProposeMatter}
-          proposeRef={proposeRef}
-          setProposeRef={setProposeRef}
-          topicTitle={topicTitle}
-          setTopicTitle={setTopicTitle}
         />
       )}
     </div>

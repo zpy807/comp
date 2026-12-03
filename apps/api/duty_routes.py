@@ -56,15 +56,45 @@ class OrgOutlineIn(BaseModel):
 
 
 class ReviewRuleIn(BaseModel):
-    rule_key: str
+    rule_key: str = ""  # 可空：默认用名称，始终下级覆盖上级
     version: str = "v1"
     name: str = ""
     check_type: str
+    owner_dept_id: int | None = None
     scope_level: str = "*"
     scope_dept_ids: list[int] = []
     scope_all_in_level: bool = False
+    overrides_parent: bool = True
     definition: dict = {}
-    enabled: bool = False
+    enabled: bool = True
+
+
+class RuleCheckTypeIn(BaseModel):
+    code: str
+    label: str
+    hint: str = ""
+    severity_default: str = "minor"
+    sort_order: int = 100
+    enabled: bool = True
+
+
+class RuleCheckTypePatchIn(BaseModel):
+    label: str | None = None
+    hint: str | None = None
+    severity_default: str | None = None
+    sort_order: int | None = None
+    enabled: bool | None = None
+
+
+class ReviewRulePatchIn(BaseModel):
+    name: str | None = None
+    enabled: bool | None = None
+    owner_dept_id: int | None = None
+    scope_level: str | None = None
+    scope_dept_ids: list[int] | None = None
+    scope_all_in_level: bool | None = None
+    overrides_parent: bool | None = None
+    definition: dict | None = None
 
 
 class DecisionIn(BaseModel):
@@ -122,6 +152,12 @@ class RuleProposeIn(BaseModel):
     matters: list[str]
     source_refs: list[dict] = []
     scope_level: str = "*"
+    owner_dept_id: int | None = None
+
+
+class RuleExtractFromKbIn(BaseModel):
+    kb_id: int | None = None
+    document_id: int | None = None
 
 
 class RuleSuggestionDecideIn(BaseModel):
@@ -416,9 +452,58 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             session.commit()
             return {"id": node.id, "enabled": node.enabled, "name": node.name}
 
+    def _serialize_rule(r) -> dict:
+        definition = r.definition or {}
+        provenance = definition.get("provenance") if isinstance(definition, dict) else None
+        return {
+            "id": r.id,
+            "rule_key": r.rule_key,
+            "version": r.version,
+            "name": r.name,
+            "check_type": r.check_type,
+            "owner_dept_id": getattr(r, "owner_dept_id", None),
+            "scope_level": r.scope_level,
+            "scope_dept_ids": list(r.scope_dept_ids or []),
+            "scope_all_in_level": r.scope_all_in_level,
+            "overrides_parent": bool(getattr(r, "overrides_parent", True)),
+            "enabled": r.enabled,
+            "definition": definition,
+            "created_by": getattr(r, "created_by", "") or "",
+            "provenance": provenance if isinstance(provenance, dict) else {},
+        }
+
+    def _serialize_suggestion(s) -> dict:
+        stats = s.support_stats or {}
+        definition = s.definition or {}
+        display_name = (
+            (stats.get("display_name") or "").strip()
+            or (definition.get("intent") or "").strip()[:40]
+            or s.check_type
+        )
+        return {
+            "id": s.id,
+            "status": s.status,
+            "source": s.source,
+            "name": display_name,
+            "proposed_rule_key": getattr(s, "proposed_rule_key", "") or "",
+            "check_type": s.check_type,
+            "proposed_owner_dept_id": getattr(s, "proposed_owner_dept_id", None),
+            "proposed_scope_level": s.proposed_scope_level,
+            "proposed_scope_dept_ids": list(s.proposed_scope_dept_ids or []),
+            "proposed_scope_all_in_level": bool(s.proposed_scope_all_in_level),
+            "definition": definition,
+            "source_refs": s.source_refs,
+            "support_stats": stats,
+            "reject_reason": s.reject_reason,
+            "accepted_rule_id": s.accepted_rule_id,
+            "created_from_feedback_id": s.created_from_feedback_id,
+            "created_from_knowledge_id": getattr(s, "created_from_knowledge_id", "") or "",
+        }
+
     @router.get("/api/scenes/{scene_code}/rules")
     def list_rules(
         scene_code: str,
+        enabled: bool | None = None,
         authorization: Annotated[str | None, Header()] = None,
         x_api_key: Annotated[str | None, Header()] = None,
     ):
@@ -429,27 +514,135 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
             if scene is None:
                 raise HTTPException(404, "scene not found")
-            rows = (
-                session.query(ReviewRule)
-                .filter_by(scene_id=scene.id)
-                .order_by(ReviewRule.rule_key, ReviewRule.id)
-                .all()
+            q = session.query(ReviewRule).filter_by(scene_id=scene.id)
+            if enabled is not None:
+                q = q.filter_by(enabled=enabled)
+            rows = q.order_by(ReviewRule.rule_key, ReviewRule.id).all()
+            return [_serialize_rule(r) for r in rows]
+
+    def _serialize_check_type(row) -> dict:
+        return {
+            "id": row.id,
+            "code": row.code,
+            "label": row.label,
+            "hint": row.hint or "",
+            "severity_default": row.severity_default or "minor",
+            "sort_order": int(row.sort_order or 100),
+            "enabled": bool(row.enabled),
+            "is_builtin": bool(row.is_builtin),
+        }
+
+    @router.get("/api/rule-check-types")
+    def list_rule_check_types(
+        enabled_only: bool = False,
+        authorization: Annotated[str | None, Header()] = None,
+        x_api_key: Annotated[str | None, Header()] = None,
+    ):
+        from common.models import RuleCheckType, ensure_default_rule_check_types
+
+        with session_factory() as session:
+            auth_deps(authorization, x_api_key, session, "duty:read")
+            ensure_default_rule_check_types(session)
+            session.commit()
+            q = session.query(RuleCheckType)
+            if enabled_only:
+                q = q.filter_by(enabled=True)
+            rows = list(q.order_by(RuleCheckType.sort_order, RuleCheckType.id).all())
+            return [_serialize_check_type(r) for r in rows]
+
+    @router.post("/api/rule-check-types")
+    def create_rule_check_type(
+        body: RuleCheckTypeIn,
+        authorization: Annotated[str | None, Header()] = None,
+        x_api_key: Annotated[str | None, Header()] = None,
+    ):
+        import re
+
+        from common.models import RuleCheckType
+
+        code = (body.code or "").strip()
+        label = (body.label or "").strip()
+        if not code or not label:
+            raise HTTPException(422, "编码和名称不能为空")
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,62}", code):
+            raise HTTPException(422, "编码须为英文开头，仅含字母数字下划线")
+        if body.severity_default not in {"major", "minor"}:
+            raise HTTPException(422, "默认严重度只能是 major 或 minor")
+
+        with session_factory() as session:
+            auth_deps(authorization, x_api_key, session, "duty:write")
+            if session.query(RuleCheckType).filter_by(code=code).first():
+                raise HTTPException(409, f"编码已存在：{code}")
+            row = RuleCheckType(
+                code=code,
+                label=label,
+                hint=(body.hint or "").strip(),
+                severity_default=body.severity_default,
+                sort_order=int(body.sort_order),
+                enabled=bool(body.enabled),
+                is_builtin=False,
             )
-            return [
-                {
-                    "id": r.id,
-                    "rule_key": r.rule_key,
-                    "version": r.version,
-                    "name": r.name,
-                    "check_type": r.check_type,
-                    "scope_level": r.scope_level,
-                    "scope_dept_ids": list(r.scope_dept_ids or []),
-                    "scope_all_in_level": r.scope_all_in_level,
-                    "enabled": r.enabled,
-                    "definition": r.definition or {},
-                }
-                for r in rows
-            ]
+            session.add(row)
+            session.commit()
+            session.refresh(row)
+            return _serialize_check_type(row)
+
+    @router.patch("/api/rule-check-types/{type_id}")
+    def patch_rule_check_type(
+        type_id: int,
+        body: RuleCheckTypePatchIn,
+        authorization: Annotated[str | None, Header()] = None,
+        x_api_key: Annotated[str | None, Header()] = None,
+    ):
+        from common.models import RuleCheckType
+
+        with session_factory() as session:
+            auth_deps(authorization, x_api_key, session, "duty:write")
+            row = session.get(RuleCheckType, type_id)
+            if row is None:
+                raise HTTPException(404, "问题类型不存在")
+            if body.label is not None:
+                label = body.label.strip()
+                if not label:
+                    raise HTTPException(422, "名称不能为空")
+                row.label = label
+            if body.hint is not None:
+                row.hint = body.hint.strip()
+            if body.severity_default is not None:
+                if body.severity_default not in {"major", "minor"}:
+                    raise HTTPException(422, "默认严重度只能是 major 或 minor")
+                row.severity_default = body.severity_default
+            if body.sort_order is not None:
+                row.sort_order = int(body.sort_order)
+            if body.enabled is not None:
+                row.enabled = bool(body.enabled)
+            session.commit()
+            session.refresh(row)
+            return _serialize_check_type(row)
+
+    @router.delete("/api/rule-check-types/{type_id}")
+    def delete_rule_check_type(
+        type_id: int,
+        authorization: Annotated[str | None, Header()] = None,
+        x_api_key: Annotated[str | None, Header()] = None,
+    ):
+        from common.models import ReviewRule, RuleCheckType, RuleSuggestion
+
+        with session_factory() as session:
+            auth_deps(authorization, x_api_key, session, "duty:write")
+            row = session.get(RuleCheckType, type_id)
+            if row is None:
+                raise HTTPException(404, "问题类型不存在")
+            used_rules = session.query(ReviewRule).filter_by(check_type=row.code).count()
+            used_sugs = session.query(RuleSuggestion).filter_by(check_type=row.code).count()
+            if used_rules or used_sugs:
+                raise HTTPException(
+                    409,
+                    f"仍有规则或待审草稿在使用「{row.label}」，请先改掉或失效后再删（也可只停用）",
+                )
+            session.delete(row)
+            session.commit()
+            return {"ok": True, "deleted_id": type_id}
 
     @router.post("/api/scenes/{scene_code}/rules")
     def create_rule(
@@ -458,29 +651,93 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
         authorization: Annotated[str | None, Header()] = None,
         x_api_key: Annotated[str | None, Header()] = None,
     ):
+        from common.models import RuleCheckType
+
         with session_factory() as session:
-            auth_deps(authorization, x_api_key, session, "duty:write")
+            user = auth_deps(authorization, x_api_key, session, "duty:write")
             scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
             if scene is None:
                 raise HTTPException(404, "scene not found")
+            name = (body.name or "").strip() or (body.rule_key or "").strip()
+            if not name:
+                raise HTTPException(422, "请填写规则名称")
+            ctype = (
+                session.query(RuleCheckType)
+                .filter_by(code=body.check_type, enabled=True)
+                .one_or_none()
+            )
+            if ctype is None:
+                raise HTTPException(422, f"未知或已停用的问题类型：{body.check_type}")
+            # 覆盖代号默认=名称；始终允许下级覆盖上级，无需手工填
+            rule_key = (body.rule_key or "").strip() or name
             try:
                 rule = upsert_review_rule(
                     session,
                     scene_id=scene.id,
-                    rule_key=body.rule_key,
+                    rule_key=rule_key,
                     version=body.version,
-                    name=body.name or body.rule_key,
+                    name=name,
                     check_type=body.check_type,
                     scope_level=body.scope_level,
                     scope_dept_ids=body.scope_dept_ids,
                     scope_all_in_level=body.scope_all_in_level,
                     definition=body.definition,
                     enabled=body.enabled,
+                    owner_dept_id=body.owner_dept_id,
+                    overrides_parent=True,
+                    created_by=user.username,
                 )
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from exc
             session.commit()
-            return {"id": rule.id, "rule_key": rule.rule_key, "enabled": rule.enabled}
+            return _serialize_rule(rule)
+
+    @router.patch("/api/rules/{rule_id}")
+    def patch_rule(
+        rule_id: int,
+        body: ReviewRulePatchIn,
+        authorization: Annotated[str | None, Header()] = None,
+        x_api_key: Annotated[str | None, Header()] = None,
+    ):
+        from common.models import ReviewRule, validate_review_rule_scope
+        from org.service import set_review_rule_enabled
+
+        with session_factory() as session:
+            auth_deps(authorization, x_api_key, session, "duty:write")
+            rule = session.get(ReviewRule, rule_id)
+            if rule is None:
+                raise HTTPException(404, "rule not found")
+            if body.name is not None:
+                rule.name = body.name
+            if body.owner_dept_id is not None:
+                rule.owner_dept_id = body.owner_dept_id
+            if body.scope_level is not None:
+                rule.scope_level = body.scope_level
+            if body.scope_dept_ids is not None:
+                rule.scope_dept_ids = list(body.scope_dept_ids)
+            if body.scope_all_in_level is not None:
+                rule.scope_all_in_level = body.scope_all_in_level
+            if body.overrides_parent is not None:
+                rule.overrides_parent = body.overrides_parent
+            if body.definition is not None:
+                rule.definition = body.definition
+            try:
+                if body.enabled is not None:
+                    set_review_rule_enabled(session, rule_id, enabled=body.enabled)
+                else:
+                    validate_review_rule_scope(
+                        scope_level=rule.scope_level,
+                        scope_dept_ids=list(rule.scope_dept_ids or []),
+                        scope_all_in_level=bool(rule.scope_all_in_level),
+                        enabled=bool(rule.enabled),
+                        owner_dept_id=rule.owner_dept_id,
+                        require_owner=True,
+                    )
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
+            session.commit()
+            rule = session.get(ReviewRule, rule_id)
+            return _serialize_rule(rule)
 
     @router.post("/api/materials")
     async def upload_material(
@@ -907,26 +1164,48 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
                 source_refs=refs,
                 scope_level=body.scope_level,
                 actor=user.username,
+                owner_dept_id=body.owner_dept_id,
             )
             session.commit()
             return {
                 "count": len(rows),
-                "suggestions": [
-                    {
-                        "id": s.id,
-                        "status": s.status,
-                        "reject_reason": s.reject_reason,
-                        "check_type": s.check_type,
-                        "definition": s.definition,
-                    }
-                    for s in rows
-                ],
+                "suggestions": [_serialize_suggestion(s) for s in rows],
+            }
+
+    @router.post("/api/scenes/{scene_code}/rule-suggestions:extract-from-kb")
+    def extract_rules_from_kb(
+        scene_code: str,
+        body: RuleExtractFromKbIn | None = None,
+        authorization: Annotated[str | None, Header()] = None,
+        x_api_key: Annotated[str | None, Header()] = None,
+    ):
+        from duty_engine.rule_extract import propose_rules_from_knowledge
+
+        body = body or RuleExtractFromKbIn()
+        with session_factory() as session:
+            user = auth_deps(authorization, x_api_key, session, "duty:write")
+            scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
+            if scene is None:
+                raise HTTPException(404, "scene not found")
+            rows = propose_rules_from_knowledge(
+                session,
+                scene_id=scene.id,
+                kb_id=body.kb_id,
+                document_id=body.document_id,
+                actor=user.username,
+            )
+            session.commit()
+            return {
+                "count": len(rows),
+                "pending": sum(1 for s in rows if s.status == "pending"),
+                "suggestions": [_serialize_suggestion(s) for s in rows],
             }
 
     @router.get("/api/scenes/{scene_code}/rule-suggestions")
     def list_rule_suggestions(
         scene_code: str,
         status: str | None = None,
+        source: str | None = None,
         authorization: Annotated[str | None, Header()] = None,
         x_api_key: Annotated[str | None, Header()] = None,
     ):
@@ -940,21 +1219,29 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             q = session.query(RuleSuggestion).filter_by(scene_id=scene.id)
             if status:
                 q = q.filter_by(status=status)
+            if source:
+                q = q.filter_by(source=source)
             rows = list(q.order_by(RuleSuggestion.id.desc()).all())
-            return [
-                {
-                    "id": s.id,
-                    "status": s.status,
-                    "source": s.source,
-                    "check_type": s.check_type,
-                    "proposed_scope_level": s.proposed_scope_level,
-                    "definition": s.definition,
-                    "source_refs": s.source_refs,
-                    "reject_reason": s.reject_reason,
-                    "accepted_rule_id": s.accepted_rule_id,
-                }
-                for s in rows
-            ]
+            return [_serialize_suggestion(s) for s in rows]
+
+    @router.post("/api/feedback-events/{event_id}/extract-rule-draft")
+    def extract_rule_draft(
+        event_id: int,
+        authorization: Annotated[str | None, Header()] = None,
+        x_api_key: Annotated[str | None, Header()] = None,
+    ):
+        from duty_engine.rule_extract import extract_rule_draft_from_feedback
+
+        with session_factory() as session:
+            user = auth_deps(authorization, x_api_key, session, "duty:write")
+            try:
+                sug = extract_rule_draft_from_feedback(
+                    session, feedback_id=event_id, actor=user.username
+                )
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
+            session.commit()
+            return _serialize_suggestion(sug)
 
     @router.post("/api/rule-suggestions/{suggestion_id}/decide")
     def decide_rule_suggestion(

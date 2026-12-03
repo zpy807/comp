@@ -36,18 +36,27 @@ def _scene_with_depts(session):
         level_type="department",
         parent_id=root.id,
     )
-    return org, scene, staff, logistics, upsert_review_rule
+    return org, scene, root, staff, logistics, upsert_review_rule
 
 
 def test_cannot_enable_rule_without_scope(session_factory):
     from common.models import validate_review_rule_scope
 
+    with pytest.raises(ValueError, match="归属部门"):
+        validate_review_rule_scope(
+            scope_level="*",
+            scope_dept_ids=[],
+            scope_all_in_level=False,
+            enabled=True,
+            owner_dept_id=None,
+        )
     with pytest.raises(ValueError, match="适用层级"):
         validate_review_rule_scope(
             scope_level="",
             scope_dept_ids=[],
             scope_all_in_level=False,
             enabled=True,
+            owner_dept_id=1,
         )
     with pytest.raises(ValueError, match="部门"):
         validate_review_rule_scope(
@@ -55,12 +64,14 @@ def test_cannot_enable_rule_without_scope(session_factory):
             scope_dept_ids=[],
             scope_all_in_level=False,
             enabled=True,
+            owner_dept_id=1,
         )
     validate_review_rule_scope(
         scope_level="*",
         scope_dept_ids=[],
         scope_all_in_level=False,
         enabled=True,
+        owner_dept_id=1,
     )
 
 
@@ -68,7 +79,7 @@ def test_load_rules_for_material_respects_dept_scope(session_factory):
     from org.service import load_rules_for_material
 
     with session_factory() as session:
-        org, scene, staff, logistics, upsert = _scene_with_depts(session)
+        org, scene, root, staff, logistics, upsert = _scene_with_depts(session)
         upsert(
             session,
             scene_id=scene.id,
@@ -81,6 +92,7 @@ def test_load_rules_for_material_respects_dept_scope(session_factory):
             scope_all_in_level=False,
             definition={"vague_patterns": ["配合做好有关"]},
             enabled=True,
+            owner_dept_id=staff.id,
         )
         upsert(
             session,
@@ -94,6 +106,7 @@ def test_load_rules_for_material_respects_dept_scope(session_factory):
             scope_all_in_level=False,
             definition={"vague_patterns": ["有关工作"]},
             enabled=True,
+            owner_dept_id=root.id,
         )
         session.commit()
 
@@ -121,7 +134,7 @@ def test_scope_all_in_level_matches_same_level(session_factory):
     from org.service import load_rules_for_material
 
     with session_factory() as session:
-        _, scene, staff, logistics, upsert = _scene_with_depts(session)
+        _, scene, root, staff, logistics, upsert = _scene_with_depts(session)
         upsert(
             session,
             scene_id=scene.id,
@@ -134,6 +147,7 @@ def test_scope_all_in_level_matches_same_level(session_factory):
             scope_all_in_level=True,
             definition={},
             enabled=True,
+            owner_dept_id=root.id,
         )
         session.commit()
         for_staff = load_rules_for_material(
@@ -149,3 +163,49 @@ def test_scope_all_in_level_matches_same_level(session_factory):
         )
         # level 不匹配且未显式列入 dept 时不应命中 all_in_level
         assert not any(r.rule_key == "overlap.dept" for r in for_root_level)
+
+
+def test_child_rule_overrides_parent_same_key(session_factory):
+    from org.service import load_rules_for_material
+
+    with session_factory() as session:
+        _, scene, root, staff, logistics, upsert = _scene_with_depts(session)
+        parent = upsert(
+            session,
+            scene_id=scene.id,
+            rule_key="vague.generic",
+            version="v1",
+            name="上级空话",
+            check_type="vague",
+            scope_level="*",
+            scope_dept_ids=[],
+            scope_all_in_level=False,
+            definition={"intent": "parent"},
+            enabled=True,
+            owner_dept_id=root.id,
+        )
+        child = upsert(
+            session,
+            scene_id=scene.id,
+            rule_key="vague.generic",
+            version="v1",
+            name="下级空话",
+            check_type="vague",
+            scope_level="department",
+            scope_dept_ids=[staff.id],
+            scope_all_in_level=False,
+            definition={"intent": "child"},
+            enabled=True,
+            owner_dept_id=staff.id,
+        )
+        session.commit()
+        for_staff = load_rules_for_material(
+            session, scene_id=scene.id, org_node_id=staff.id, level_type="department"
+        )
+        keyed = {r.rule_key: r for r in for_staff}
+        assert keyed["vague.generic"].id == child.id
+        for_log = load_rules_for_material(
+            session, scene_id=scene.id, org_node_id=logistics.id, level_type="department"
+        )
+        keyed_log = {r.rule_key: r for r in for_log}
+        assert keyed_log["vague.generic"].id == parent.id

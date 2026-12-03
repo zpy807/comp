@@ -1,17 +1,13 @@
 import React, { useMemo, useState } from "react";
 import { makeApi } from "./api.js";
 import DutyAuditPanel from "./DutyAuditPanel.jsx";
-import { AuditLogPanel, EvalPanel, RulesPanel } from "./PlatformPanels.jsx";
-
 const DUTY_CHILDREN = [
   { id: "scenes", label: "组织名录" },
   { id: "batches", label: "材料与联审" },
   { id: "workbench", label: "审核工作台" },
   { id: "reports", label: "报告中心" },
   { id: "assign", label: "难落责查询" },
-  { id: "improve", label: "规则与经验" },
-  { id: "rules", label: "规则治理" },
-  { id: "eval", label: "金标评测" },
+  { id: "improve", label: "规则管理" },
 ];
 
 const DUTY_CHILD_IDS = new Set(DUTY_CHILDREN.map((c) => c.id));
@@ -23,7 +19,6 @@ const NAV = [
     label: "职责审核",
     children: DUTY_CHILDREN,
   },
-  { id: "audit", label: "审核审计" },
 ];
 
 export default function App() {
@@ -119,9 +114,6 @@ export default function App() {
         {DUTY_PAGES.has(active) && (
           <DutyAuditPanel api={api} wrap={wrap} setMsg={setMsg} page={active} />
         )}
-        {active === "rules" && <RulesPanel api={api} wrap={wrap} setMsg={setMsg} />}
-        {active === "eval" && <EvalPanel api={api} wrap={wrap} setMsg={setMsg} />}
-        {active === "audit" && <AuditLogPanel api={api} wrap={wrap} />}
       </main>
     </div>
   );

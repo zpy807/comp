@@ -7,7 +7,12 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from common.models import ReviewRule, RuleSuggestion, validate_review_rule_scope
+from common.models import (
+    ReviewRule,
+    RuleSuggestion,
+    validate_review_rule_scope,
+    validate_rule_definition,
+)
 from org.service import upsert_review_rule
 
 
@@ -23,24 +28,34 @@ def gate_suggestion(
     proposed_scope_all_in_level: bool,
     definition: dict,
     source_refs: list,
+    proposed_owner_dept_id: int | None = None,
 ) -> tuple[str, str]:
     """返回 (status, reject_or_fail_reason)。pending 表示可进人审台。"""
     if not (proposed_scope_level or "").strip():
         return "failed_gate", "缺少建议适用层级"
     if not source_refs:
         return "failed_gate", "缺少知识出处，不能启用"
+    if not proposed_owner_dept_id:
+        depts = list(proposed_scope_dept_ids or [])
+        if len(depts) == 1:
+            proposed_owner_dept_id = int(depts[0])
+    if not proposed_owner_dept_id:
+        return "failed_gate", "缺少建议归属部门"
+    detectors = (definition or {}).get("detectors") or {}
     if check_type == "coverage":
-        matters = (definition or {}).get("coverage_matters") or []
+        matters = (definition or {}).get("coverage_matters") or detectors.get("coverage_matters") or []
         retire = (definition or {}).get("retire_coverage_matters") or []
-        if not matters and not retire:
-            return "failed_gate", "覆盖类建议须含 coverage_matters 或 retire_coverage_matters"
+        missing_struct = validate_rule_definition(definition, strict=False)
+        if not matters and not retire and missing_struct:
+            return "failed_gate", "覆盖类建议须含判定结构或 coverage_matters"
     try:
-        # 用 enabled=True 跑同样校验，确保以后能接受
         validate_review_rule_scope(
             scope_level=proposed_scope_level,
             scope_dept_ids=proposed_scope_dept_ids,
             scope_all_in_level=proposed_scope_all_in_level,
             enabled=True,
+            owner_dept_id=proposed_owner_dept_id,
+            require_owner=True,
         )
     except ValueError as exc:
         return "failed_gate", str(exc)
@@ -55,7 +70,10 @@ def is_redundant(
     definition: dict,
     proposed_scope_level: str,
 ) -> bool:
-    matters = set((definition or {}).get("coverage_matters") or [])
+    detectors = (definition or {}).get("detectors") or {}
+    matters = set(
+        (definition or {}).get("coverage_matters") or detectors.get("coverage_matters") or []
+    )
     if check_type != "coverage" or not matters:
         return False
     existing = (
@@ -66,7 +84,9 @@ def is_redundant(
     for rule in existing:
         if (rule.scope_level or "") != proposed_scope_level:
             continue
-        have = set((rule.definition or {}).get("coverage_matters") or [])
+        rd = rule.definition or {}
+        rdet = rd.get("detectors") or {}
+        have = set(rd.get("coverage_matters") or rdet.get("coverage_matters") or [])
         if matters and matters.issubset(have):
             return True
     return False
@@ -85,16 +105,23 @@ def create_suggestion(
     source_refs: list | None = None,
     support_stats: dict | None = None,
     created_from_feedback_id: int | None = None,
+    proposed_owner_dept_id: int | None = None,
+    proposed_rule_key: str = "",
+    created_from_knowledge_id: str = "",
 ) -> RuleSuggestion:
     definition = definition or {}
     source_refs = list(source_refs or [])
+    depts = list(proposed_scope_dept_ids or [])
+    if proposed_owner_dept_id is None and len(depts) == 1:
+        proposed_owner_dept_id = int(depts[0])
     status, reason = gate_suggestion(
         check_type=check_type,
         proposed_scope_level=proposed_scope_level,
-        proposed_scope_dept_ids=proposed_scope_dept_ids,
+        proposed_scope_dept_ids=depts,
         proposed_scope_all_in_level=proposed_scope_all_in_level,
         definition=definition,
         source_refs=source_refs,
+        proposed_owner_dept_id=proposed_owner_dept_id,
     )
     if status == "pending" and is_redundant(
         session,
@@ -108,9 +135,11 @@ def create_suggestion(
     row = RuleSuggestion(
         scene_id=scene_id,
         source=source,
+        proposed_rule_key=proposed_rule_key or "",
         check_type=check_type,
+        proposed_owner_dept_id=proposed_owner_dept_id,
         proposed_scope_level=proposed_scope_level,
-        proposed_scope_dept_ids=list(proposed_scope_dept_ids or []),
+        proposed_scope_dept_ids=depts,
         proposed_scope_all_in_level=proposed_scope_all_in_level,
         definition=definition,
         source_refs=source_refs,
@@ -118,6 +147,7 @@ def create_suggestion(
         status=status,
         reject_reason=reason if status != "pending" else "",
         created_from_feedback_id=created_from_feedback_id,
+        created_from_knowledge_id=created_from_knowledge_id or "",
     )
     session.add(row)
     session.flush()
@@ -132,22 +162,60 @@ def propose_coverage_from_texts(
     source_refs: list[dict[str, Any]],
     scope_level: str = "*",
     actor: str = "system",
+    owner_dept_id: int | None = None,
 ) -> list[RuleSuggestion]:
     """最小挖规则：把事项列表做成 coverage 建议。"""
     cleaned = [m.strip() for m in matters if (m or "").strip()]
     if not cleaned:
         return []
+    if owner_dept_id is None:
+        from common.models import OrgNode, OrgScene
+
+        root = (
+            session.query(OrgNode)
+            .filter_by(scene_id=scene_id, parent_id=None, enabled=True)
+            .order_by(OrgNode.id)
+            .first()
+        )
+        if root is None:
+            scene = session.get(OrgScene, scene_id)
+            root = OrgNode(
+                scene_id=scene_id,
+                parent_id=None,
+                code=f"auto-root-{scene_id}",
+                name=(scene.name if scene else "根"),
+                level_type="root",
+                enabled=True,
+            )
+            session.add(root)
+            session.flush()
+        owner_dept_id = root.id
+    definition = {
+        "intent": f"检查是否覆盖事项：{'、'.join(cleaned[:3])}",
+        "applies_when": ["联审检查工作覆盖时"],
+        "look_for": cleaned,
+        "ask_claims": [{"id": "matters", "q": "材料中是否出现下列应覆盖事项？列出原文"}],
+        "pass_example": "事项有明确主责部门",
+        "fail_example": "事项无人主责",
+        "exceptions": [],
+        "decide": "若应覆盖事项无人主责则命中 omission/coverage",
+        "severity": "minor",
+        "evidence_need": "引用职责原文",
+        "detectors": {"coverage_matters": cleaned},
+        "coverage_matters": cleaned,
+    }
     sug = create_suggestion(
         session,
         scene_id=scene_id,
         source="knowledge_base",
         check_type="coverage",
         proposed_scope_level=scope_level,
-        proposed_scope_dept_ids=[],
+        proposed_scope_dept_ids=[owner_dept_id] if owner_dept_id else [],
         proposed_scope_all_in_level=False,
-        definition={"coverage_matters": cleaned},
+        definition=definition,
         source_refs=source_refs,
         support_stats={"proposer": actor, "matter_count": len(cleaned)},
+        proposed_owner_dept_id=owner_dept_id,
     )
     return [sug]
 
@@ -218,25 +286,34 @@ def decide_suggestion(
             "proposed_scope_all_in_level",
             "definition",
             "check_type",
+            "proposed_owner_dept_id",
+            "proposed_rule_key",
         ):
             if key in patch and patch[key] is not None:
                 setattr(sug, key, patch[key])
+
+    owner_id = getattr(sug, "proposed_owner_dept_id", None)
+    depts = list(sug.proposed_scope_dept_ids or [])
+    if owner_id is None and len(depts) == 1:
+        owner_id = int(depts[0])
 
     # 接受前再过闸门
     status, reason = gate_suggestion(
         check_type=sug.check_type,
         proposed_scope_level=sug.proposed_scope_level,
-        proposed_scope_dept_ids=list(sug.proposed_scope_dept_ids or []),
+        proposed_scope_dept_ids=depts,
         proposed_scope_all_in_level=bool(sug.proposed_scope_all_in_level),
         definition=sug.definition or {},
         source_refs=list(sug.source_refs or []),
+        proposed_owner_dept_id=owner_id,
     )
     if status != "pending":
         raise ValueError(f"不能接受：{reason}")
 
     definition = sug.definition or {}
     retire = list(definition.get("retire_coverage_matters") or [])
-    add_matters = list(definition.get("coverage_matters") or [])
+    detectors = definition.get("detectors") or {}
+    add_matters = list(definition.get("coverage_matters") or detectors.get("coverage_matters") or [])
     if retire and not add_matters:
         apply_retire_coverage_on_accept(session, sug)
         sug.status = "accepted"
@@ -249,19 +326,43 @@ def decide_suggestion(
 
     # 新建正式规则时不要把 retire 字段写进生效 definition
     clean_def = {k: v for k, v in definition.items() if k != "retire_coverage_matters"}
-    rule_key = f"{sug.check_type}.suggested.{sug.id}"
+    type_cn = {
+        "overlap": "重叠",
+        "omission": "遗漏",
+        "vague": "模糊",
+        "broken_handoff": "衔接断裂",
+        "conflict": "冲突",
+        "coverage": "工作覆盖",
+        "hard_to_assign": "难落责",
+    }.get(sug.check_type, sug.check_type)
+    stats = sug.support_stats or {}
+    display = (stats.get("display_name") or "").strip()
+    if display.startswith("文档抽取"):
+        display = ""
+    if not display:
+        intent = str((definition or {}).get("intent") or "").strip()
+        display = intent[:36] if intent else f"{type_cn}规则"
+    clean_def["provenance"] = {
+        "entry": sug.source or "manual",
+        "source_refs": list(sug.source_refs or []),
+        "suggestion_id": sug.id,
+        "accepted_by": actor,
+    }
+    rule_key = (getattr(sug, "proposed_rule_key", None) or "").strip() or display
     rule = upsert_review_rule(
         session,
         scene_id=sug.scene_id,
         rule_key=rule_key,
         version="v1",
-        name=f"建议采纳#{sug.id}",
+        name=display,
         check_type=sug.check_type,
         scope_level=sug.proposed_scope_level,
-        scope_dept_ids=list(sug.proposed_scope_dept_ids or []),
+        scope_dept_ids=depts,
         scope_all_in_level=bool(sug.proposed_scope_all_in_level),
         definition=clean_def,
         enabled=True,
+        owner_dept_id=owner_id,
+        created_by=actor,
     )
     sug.status = "accepted"
     sug.accepted_rule_id = rule.id

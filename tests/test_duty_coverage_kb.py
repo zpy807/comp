@@ -38,6 +38,7 @@ def _two_dept_review(session, *, with_coverage: bool):
         scope_all_in_level=False,
         definition={},
         enabled=True,
+        owner_dept_id=root.id,
     )
     if with_coverage:
         upsert_review_rule(
@@ -52,6 +53,7 @@ def _two_dept_review(session, *, with_coverage: bool):
             scope_all_in_level=False,
             definition={"coverage_matters": ["营区消防设施维护与演练组织"]},
             enabled=True,
+            owner_dept_id=root.id,
         )
     ma = Material(
         scene_id=scene.id,

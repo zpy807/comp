@@ -2,7 +2,6 @@ import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { makeApi } from '../../web/src/api.js'
 import DutyAuditPanel from '../../web/src/DutyAuditPanel.jsx'
-import { AuditLogPanel, EvalPanel, PluginsPanel, RulesPanel } from '../../web/src/PlatformPanels.jsx'
 import '../../web/src/styles.css'
 
 const PAGE_LABELS = {
@@ -11,11 +10,7 @@ const PAGE_LABELS = {
   workbench: '审核工作台',
   reports: '报告中心',
   assign: '难落责查询',
-  improve: '规则与经验',
-  rules: '规则治理',
-  eval: '金标评测',
-  audit: '审核审计',
-  plugins: '扩展位',
+  improve: '规则管理',
 }
 
 const DUTY_PAGES = new Set(['scenes', 'batches', 'workbench', 'reports', 'assign', 'improve'])
@@ -81,10 +76,6 @@ function DutyApp() {
         {DUTY_PAGES.has(page) && (
           <DutyAuditPanel api={api} wrap={wrap} setMsg={setMsg} page={page} />
         )}
-        {page === 'rules' && <RulesPanel api={api} wrap={wrap} setMsg={setMsg} />}
-        {page === 'eval' && <EvalPanel api={api} wrap={wrap} setMsg={setMsg} />}
-        {page === 'audit' && <AuditLogPanel api={api} wrap={wrap} />}
-        {page === 'plugins' && <PluginsPanel api={api} wrap={wrap} />}
       </main>
     </div>
   )
@@ -101,6 +92,6 @@ if (!el) {
       </React.StrictMode>,
     )
   } catch (e) {
-    el.innerHTML = `<pre style="color:red;white-space:pre-wrap">${String(e?.stack || e)}</pre>`
+    el.innerHTML = `<pre style="color:red">${String(e)}</pre>`
   }
 }

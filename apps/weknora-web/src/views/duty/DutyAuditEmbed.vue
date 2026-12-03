@@ -11,10 +11,6 @@ const DUTY_PAGES = new Set([
   'reports',
   'assign',
   'improve',
-  'rules',
-  'eval',
-  'audit',
-  'plugins',
 ])
 
 const page = computed(() => {

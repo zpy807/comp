@@ -7,13 +7,23 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from common.models import FeedbackEvent, Finding, ReviewRule, RuleSuggestion
+from common.models import FeedbackEvent, Finding, OrgNode, ReviewRule, RuleSuggestion
 from duty_engine.rule_propose import (
     apply_retire_coverage_on_accept,
     create_suggestion,
     decide_suggestion,
     gate_suggestion,
 )
+
+
+def _scene_root_id(session: Session, scene_id: int) -> int | None:
+    root = (
+        session.query(OrgNode)
+        .filter_by(scene_id=scene_id, parent_id=None, enabled=True)
+        .order_by(OrgNode.id)
+        .first()
+    )
+    return root.id if root else None
 
 
 def list_feedback_events(
@@ -102,15 +112,26 @@ def promote_feedback_to_suggestions(
         ):
             continue
         primary = evs[0]
+        owner_id = _scene_root_id(session, scene_id)
         sug = create_suggestion(
             session,
             scene_id=scene_id,
             source="feedback_flywheel",
             check_type="coverage",
             proposed_scope_level="*",
-            proposed_scope_dept_ids=[],
+            proposed_scope_dept_ids=[owner_id] if owner_id else [],
             proposed_scope_all_in_level=False,
             definition={
+                "intent": f"收回误报覆盖事项：{matter}",
+                "applies_when": ["覆盖检查出现该事项时"],
+                "look_for": [matter],
+                "ask_claims": [{"id": "m", "q": f"是否仍应强制覆盖「{matter}」？"}],
+                "pass_example": "不再将该事项作为强制覆盖",
+                "fail_example": "继续误报该覆盖遗漏",
+                "exceptions": [],
+                "decide": "接受后从启用覆盖规则中移除该事项",
+                "severity": "minor",
+                "evidence_need": "人审驳回记录",
                 "coverage_matters": [],
                 "retire_coverage_matters": [matter],
             },
@@ -125,6 +146,7 @@ def promote_feedback_to_suggestions(
             ],
             support_stats={"reject_count": len(evs), "matter": matter},
             created_from_feedback_id=primary.id,
+            proposed_owner_dept_id=owner_id,
         )
         if sug.status == "pending":
             created.append(sug)
@@ -144,13 +166,28 @@ def promote_feedback_to_suggestions(
         ):
             continue
         primary = evs[0]
+        owner_id = _scene_root_id(session, scene_id)
         sug = create_suggestion(
             session,
             scene_id=scene_id,
             source="feedback_flywheel",
             check_type="coverage",
             proposed_scope_level="*",
-            definition={"coverage_matters": [matter]},
+            proposed_scope_dept_ids=[owner_id] if owner_id else [],
+            definition={
+                "intent": f"补覆盖事项：{matter}",
+                "applies_when": ["联审检查工作覆盖时"],
+                "look_for": [matter],
+                "ask_claims": [{"id": "m", "q": f"材料是否覆盖「{matter}」？"}],
+                "pass_example": "事项有主责",
+                "fail_example": "事项无人主责",
+                "exceptions": [],
+                "decide": "无人主责则命中遗漏",
+                "severity": "minor",
+                "evidence_need": "职责原文",
+                "coverage_matters": [matter],
+                "detectors": {"coverage_matters": [matter]},
+            },
             source_refs=[
                 {
                     "ref": f"feedback:{e.id}",
@@ -162,6 +199,7 @@ def promote_feedback_to_suggestions(
             ],
             support_stats={"relabel_count": len(evs), "matter": matter},
             created_from_feedback_id=primary.id,
+            proposed_owner_dept_id=owner_id,
         )
         if sug.status == "pending":
             created.append(sug)

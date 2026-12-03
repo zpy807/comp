@@ -23,7 +23,7 @@ export default {
     }
   },
   assistant: {
-    title: 'WeKnora Assistant',
+    title: 'xxxx Assistant',
     newConversation: 'New conversation',
     history: 'Conversation history',
     untitledConversation: 'Untitled conversation',
@@ -37,10 +37,10 @@ export default {
     },
     welcomeTitle: 'How can I help?',
     agentWelcomeDesc: 'Check this agent’s configuration, change its model or see which knowledge bases it can search.',
-    welcomeDesc: 'I can answer questions about WeKnora, organize knowledge and documents, and help set up agents, tools and automations.',
+    welcomeDesc: 'I can answer questions about xxxx, organize knowledge and documents, and help set up agents, tools and automations.',
     help: {
       label: 'About the assistant',
-      title: 'What the WeKnora assistant can do',
+      title: 'What the xxxx assistant can do',
       identity: 'The assistant works as you. It can see and change only what your role in this workspace allows.',
       page: 'It keeps the current page attached, so it can summarize what is on screen, set up agents and automations, or fill in forms. It will not click buttons or save for you.',
       access: 'Under the input you can switch access: read-only, confirm before changes, or run recoverable changes automatically. Deletes always need your confirmation, and an admin ceiling cannot be exceeded.'

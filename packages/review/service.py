@@ -160,20 +160,25 @@ class ReviewService:
             batch = self.session.get(AuditBatch, finding.batch_id)
             scene_id = batch.scene_id if batch else None
 
+        feedback_ev = None
         if scene_id is not None:
-            self.session.add(
-                FeedbackEvent(
-                    scene_id=scene_id,
-                    audit_review_id=finding.audit_review_id,
-                    finding_id=finding.id,
-                    actor=actor,
-                    action=action_map.get(status, "accept_finding"),
-                    reason=note or "",
-                    payload={"before": before, "status": status},
-                    learnable=learnable,
-                    promotion_status="recorded",
-                )
+            feedback_ev = FeedbackEvent(
+                scene_id=scene_id,
+                audit_review_id=finding.audit_review_id,
+                finding_id=finding.id,
+                actor=actor,
+                action=action_map.get(status, "accept_finding"),
+                reason=note or "",
+                payload={
+                    "before": before,
+                    "status": status,
+                    "matter": (finding.matter or finding.summary or "")[:200],
+                    "category": finding.category or "",
+                },
+                learnable=learnable,
+                promotion_status="recorded",
             )
+            self.session.add(feedback_ev)
 
         self.session.add(
             AuditEvent(
@@ -190,6 +195,27 @@ class ReviewService:
                 },
             )
         )
+        self.session.flush()
+
+        # 驳回/改判/例外：自动提炼待审规则草稿，不再依赖「人审经验」手工入口
+        if (
+            feedback_ev is not None
+            and learnable
+            and status in {"rejected", "revised", "exception"}
+        ):
+            try:
+                from duty_engine.rule_extract import extract_rule_draft_from_feedback
+
+                sug = extract_rule_draft_from_feedback(
+                    self.session, feedback_id=feedback_ev.id, actor=actor
+                )
+                if sug is not None and sug.status == "pending":
+                    feedback_ev.promotion_status = "suggested"
+                    feedback_ev.rule_suggestion_id = sug.id
+            except Exception:
+                # 人审本身已成功；提炼失败不回滚判定
+                pass
+
         self.session.flush()
         return finding
 

@@ -7,7 +7,8 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      "/api": "http://127.0.0.1:8000",
+      // 本机完整职责路由当前在 8001；标准口 8000 若被旧进程占坑，勿改回默认 8000
+      "/api": process.env.VITE_DEV_PROXY_TARGET || "http://127.0.0.1:8001",
     },
   },
   build: {

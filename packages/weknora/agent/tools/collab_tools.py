@@ -72,12 +72,34 @@ def _child_runner(ctx, task):
     return runner
 
 
+def _timeout_seconds(args: dict[str, Any]) -> float:
+    """对照官方 timeout_ms：默认 30000，范围 1000–60000。"""
+    if "timeout_ms" in args and args.get("timeout_ms") is not None:
+        ms = int(args.get("timeout_ms"))
+        if ms < 1000 or ms > 60000:
+            raise ValueError("timeout_ms must be between 1000 and 60000")
+        return ms / 1000.0
+    if args.get("timeout") is not None:
+        return float(args.get("timeout"))
+    return 30.0
+
+
 def spawn_agent(ctx, args: dict[str, Any]) -> ToolResult:
     rt = get_collaboration_runtime()
+    name = str(args.get("task_name") or args.get("name") or "").strip()
+    if not name:
+        name = f"task_{new_id()[:6]}"
+    message = str(
+        args.get("message")
+        or args.get("query")
+        or args.get("task")
+        or args.get("prompt")
+        or ""
+    )
     return rt.spawn(
         group_id=_group_id(ctx),
-        name=str(args.get("name") or args.get("task_name") or f"task_{new_id()[:6]}"),
-        query=str(args.get("query") or args.get("task") or args.get("prompt") or ""),
+        name=name,
+        query=message,
         agent_id=str(args.get("agent_id") or ""),
         parent_session_id=ctx.session_id or "",
         runner=_child_runner(ctx, None),
@@ -90,13 +112,35 @@ def list_agents(ctx, args: dict[str, Any]) -> ToolResult:
     return get_collaboration_runtime().list_agents(group_id=_group_id(ctx))
 
 
+def _binding(ctx):
+    from weknora.agent.collaboration.binding import Binding
+
+    existing = getattr(ctx, "collaboration_binding", None)
+    if existing is not None:
+        return existing
+    b = Binding(
+        get_collaboration_runtime(),
+        _group_id(ctx),
+        child_task_id=str(getattr(ctx, "child_task_id", "") or ""),
+        HasInput=getattr(ctx, "collaboration_has_input", None),
+    )
+    ctx.collaboration_binding = b
+    return b
+
+
 def wait_agent(ctx, args: dict[str, Any]) -> ToolResult:
+    try:
+        timeout = _timeout_seconds(args)
+    except ValueError as exc:
+        return ToolResult(success=False, error=str(exc), output=str(exc))
     return get_collaboration_runtime().wait_agent(
         group_id=_group_id(ctx),
         task_id=str(args.get("task_id") or args.get("id") or ""),
-        name=str(args.get("name") or ""),
-        timeout=float(args.get("timeout") or 30),
+        name=str(args.get("name") or args.get("task_name") or ""),
+        timeout=timeout,
         emit_status=_emit(ctx),
+        binding=_binding(ctx),
+        has_input=getattr(ctx, "collaboration_has_input", None),
     )
 
 
@@ -105,16 +149,24 @@ def send_message(ctx, args: dict[str, Any]) -> ToolResult:
         group_id=_group_id(ctx),
         message=str(args.get("message") or args.get("content") or args.get("query") or ""),
         task_id=str(args.get("task_id") or args.get("id") or ""),
-        name=str(args.get("name") or ""),
+        name=str(args.get("name") or args.get("task_name") or ""),
+        target=str(args.get("target") or ""),
+        child_task_id=str(getattr(ctx, "child_task_id", "") or ""),
+        request_key=str(
+            args.get("request_key")
+            or getattr(ctx, "tool_call_id", "")
+            or ""
+        ),
     )
 
 
 def followup_task(ctx, args: dict[str, Any]) -> ToolResult:
     return get_collaboration_runtime().followup_task(
         group_id=_group_id(ctx),
-        query=str(args.get("query") or args.get("task") or args.get("message") or ""),
+        query=str(args.get("message") or args.get("query") or args.get("task") or ""),
         task_id=str(args.get("task_id") or args.get("id") or ""),
-        name=str(args.get("name") or ""),
+        name=str(args.get("name") or args.get("task_name") or ""),
+        target=str(args.get("target") or ""),
         runner=_child_runner(ctx, None),
         emit_status=_emit(ctx),
     )
@@ -124,7 +176,8 @@ def interrupt_agent(ctx, args: dict[str, Any]) -> ToolResult:
     return get_collaboration_runtime().interrupt_agent(
         group_id=_group_id(ctx),
         task_id=str(args.get("task_id") or args.get("id") or ""),
-        name=str(args.get("name") or ""),
+        name=str(args.get("name") or args.get("task_name") or ""),
+        target=str(args.get("target") or ""),
         emit_status=_emit(ctx),
     )
 

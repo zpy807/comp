@@ -6,13 +6,25 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from common.adapters import FrameworkStore, KnowledgeStore, NullFrameworkStore, NullKnowledgeStore
-from common.models import AuditBatch, AuditEvent, DutyItem, Finding, OrgScene
+from common.models import (
+    AuditBatch,
+    AuditEvent,
+    AuditReview,
+    DutyItem,
+    Finding,
+    Material,
+    OrgScene,
+)
 from duty_engine.agent_tools import AuditToolRegistry
 from duty_engine.fusion import fuse_hits
 from duty_engine.llm_suggest import attach_llm_guidance, get_llm_client
+from duty_engine.precheck import run_material_precheck
 from duty_engine.rules import StructuralRuleEngine
 from duty_engine.types import StrategyHit
 from framework.store import ConfigFrameworkStore
+from common.adapters import NullKnowledgeStore
+from org.service import collect_coverage_matters, load_rules_for_material
+from knowledge.store import KnowledgeStoreAdapter
 
 
 class AuditPipeline:
@@ -208,6 +220,231 @@ class AuditPipeline:
                         "red": sum(1 for f in saved if f.severity == "red"),
                         "yellow": sum(1 for f in saved if f.severity == "yellow"),
                     },
+                },
+            )
+        )
+        self.session.flush()
+        return saved
+
+    def run_review(self, review_id: int, actor: str = "system") -> list[Finding]:
+        """
+        新联审路径：勾选材料 + 按归属加载规则；P4 先跑硬检查（结构）为主。
+        近义/图谱/模型默认跳过并记入 skipped_stages，保证可复现。
+        """
+        review = self.session.get(AuditReview, review_id)
+        if review is None:
+            raise ValueError(f"review not found: {review_id}")
+        scene = self.session.get(OrgScene, review.scene_id)
+        assert scene is not None
+
+        material_ids = [int(x) for x in (review.material_ids or [])]
+        materials = (
+            list(self.session.query(Material).filter(Material.id.in_(material_ids)).all())
+            if material_ids
+            else []
+        )
+        if len(materials) != len(set(material_ids)):
+            raise ValueError("部分材料不存在")
+        node_ids = {m.org_node_id for m in materials if m.org_node_id}
+        if len(node_ids) < 2:
+            raise ValueError("交叉联审至少需要 2 个不同组织节点的材料")
+
+        trace: list[dict] = []
+        skipped: list[str] = ["graph_check", "semantic_cluster", "llm_guidance"]
+        enable_kb = os.getenv("DUTY_KB_EVIDENCE", "0") in {"1", "true", "True"}
+        precheck_summary: dict = {}
+        for m in materials:
+            pc = run_material_precheck(self.session, m.id)
+            precheck_summary[str(m.id)] = pc
+            if pc.get("status") == "failed":
+                review.status = "blocked"
+                review.precheck_summary = precheck_summary
+                review.pipeline_trace = [{"stage": "precheck", "blocked": True}]
+                review.skipped_stages = skipped
+                self.session.flush()
+                raise ValueError(f"材料预检失败: material_id={m.id}")
+
+        items = (
+            list(
+                self.session.query(DutyItem)
+                .filter(DutyItem.material_id.in_(material_ids))
+                .all()
+            )
+            if material_ids
+            else []
+        )
+        if not items:
+            review.status = "blocked"
+            review.precheck_summary = precheck_summary
+            self.session.flush()
+            raise ValueError("勾选材料无职责条目")
+
+        rules_used: list[dict] = []
+        matched_rules = []
+        seen_rule_ids: set[int] = set()
+        for m in materials:
+            matched = load_rules_for_material(
+                self.session,
+                scene_id=scene.id,
+                org_node_id=int(m.org_node_id),
+                level_type=m.level_type or "department",
+            )
+            for r in matched:
+                if r.id in seen_rule_ids:
+                    continue
+                seen_rule_ids.add(r.id)
+                matched_rules.append(r)
+                rules_used.append(
+                    {
+                        "rule_id": r.id,
+                        "rule_key": r.rule_key,
+                        "version": r.version,
+                        "scope_level": r.scope_level,
+                        "scope_dept_ids": list(r.scope_dept_ids or []),
+                        "check_type": r.check_type,
+                    }
+                )
+        coverage_matters = collect_coverage_matters(matched_rules)
+        review.rules_used = rules_used
+        review.coverage_enabled = bool(coverage_matters)
+        review.status = "running"
+        review.precheck_summary = precheck_summary
+        self.session.flush()
+
+        # 硬检查 + 可选工作覆盖事项
+        structural = self.tools.run(
+            "structural_rules",
+            items=items,
+            framework_matters=coverage_matters or None,
+        )
+        all_hits: list[StrategyHit] = list(structural)
+        trace.append(
+            {
+                "stage": "structural_rules",
+                "hits": len(structural),
+                "categories": sorted({h.category for h in structural}),
+                "coverage_matters": len(coverage_matters),
+            }
+        )
+        if coverage_matters:
+            cov_hits = sum(1 for h in structural if h.channel == "coverage")
+            trace.append({"stage": "coverage_check", "hits": cov_hits, "matters": coverage_matters})
+        else:
+            skipped.append("coverage_check")
+
+        for name in skipped:
+            if name == "kb_evidence":
+                continue
+            trace.append({"stage": name, "skipped": True})
+
+        fused = fuse_hits(all_hits)
+
+        # 知识补证：只追加 evidence，不改 category
+        kb_applied = False
+        if enable_kb:
+            store = self.knowledge_store
+            if isinstance(store, NullKnowledgeStore):
+                try:
+                    store = KnowledgeStoreAdapter(self.session)
+                except Exception:
+                    store = NullKnowledgeStore()
+            if not isinstance(store, NullKnowledgeStore):
+                for ff in fused:
+                    before_cat = ff.category
+                    kb_ev = self.tools.run(
+                        "kb_evidence",
+                        knowledge_store=store,
+                        scene_code=scene.code,
+                        matter=ff.matter,
+                        limit=3,
+                    )
+                    if kb_ev:
+                        ff.evidence = list(ff.evidence or []) + kb_ev
+                        if "kb" not in ff.channels:
+                            ff.channels = list(ff.channels) + ["kb"]
+                        ff.strategy_trace = list(ff.strategy_trace or []) + [
+                            {
+                                "channel": "kb",
+                                "strategy": "supplement_only",
+                                "confidence": "n/a",
+                                "score": 0,
+                            }
+                        ]
+                    assert ff.category == before_cat
+                kb_applied = True
+                trace.append({"stage": "kb_evidence", "applied": True})
+        if not kb_applied:
+            skipped.append("kb_evidence")
+            trace.append({"stage": "kb_evidence", "skipped": True})
+
+        esc = self.tools.run("escalate_human", fused_findings=fused)
+        trace.append({"stage": "escalate", "escalated": esc.get("escalated", 0)})
+        trace.append({"stage": "fuse", "fused": len(fused)})
+
+        self.session.query(Finding).filter_by(audit_review_id=review_id).delete()
+        saved: list[Finding] = []
+        for ff in fused:
+            channels = list(ff.channels or [])
+            if "coverage" in channels:
+                source_kind = "coverage_rule"
+            else:
+                source_kind = "cross_check"
+            # 给覆盖类补一条可展示出处，避免报告正文被整条丢掉
+            evidence = list(ff.evidence or [])
+            if source_kind == "coverage_rule" and not any(
+                isinstance(e, dict) and (e.get("source_ref") or e.get("knowledge_hits"))
+                for e in evidence
+            ):
+                evidence.append(
+                    {
+                        "source_ref": f"coverage-rule:{ff.matter}",
+                        "source_display": f"工作覆盖规则：{ff.matter}",
+                        "from_channel": "coverage",
+                        "text": ff.summary,
+                        "department": "",
+                        "role": "",
+                    }
+                )
+            finding = Finding(
+                batch_id=None,
+                audit_review_id=review_id,
+                finding_key=ff.finding_key,
+                category=ff.category,
+                matter=ff.matter,
+                summary=ff.summary,
+                departments=ff.departments,
+                evidence=evidence,
+                strategy=ff.strategy,
+                confidence=ff.confidence,
+                conflict_type=ff.conflict_type,
+                cluster_key=ff.cluster_key,
+                llm_suggestion=ff.llm_suggestion,
+                severity=ff.severity,
+                review_hint=ff.review_hint,
+                strategy_trace=ff.strategy_trace,
+                channels=channels,
+                source_kind=source_kind,
+                needs_human=ff.needs_human,
+                human_status="pending",
+            )
+            self.session.add(finding)
+            saved.append(finding)
+
+        review.status = "reviewed_machine"
+        review.pipeline_trace = trace
+        review.skipped_stages = skipped
+        review.model_version = "off"
+        self.session.add(
+            AuditEvent(
+                batch_id=None,
+                audit_review_id=review_id,
+                actor=actor,
+                action="review_pipeline_run",
+                detail={
+                    "item_count": len(items),
+                    "finding_count": len(saved),
+                    "rules_used": len(rules_used),
+                    "skipped_stages": skipped,
                 },
             )
         )

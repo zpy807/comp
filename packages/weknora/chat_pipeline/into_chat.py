@@ -5,14 +5,16 @@ from __future__ import annotations
 import html
 from typing import Any, Callable
 
-from weknora.chat_pipeline.errors import PluginError
+from weknora.chat_pipeline.errors import ErrTemplateExecute, PluginError
 from weknora.chat_pipeline.types import ChatManage, EventType
 from weknora.config.prompt_templates import (
     SOURCE_DATA_BOUNDARY_PROMPT,
     SOURCED_ANSWER_OUTPUT_PROMPT,
     resolve_context_template,
 )
+from weknora.searchutil.image_evidence import MAX_CONTEXT_IMAGES, context_images
 from weknora.types.placeholders import render_prompt_placeholders
+from weknora.utils.security import ValidateInput
 
 
 def pre_boost_score(hit: dict[str, Any] | None) -> float:
@@ -122,13 +124,16 @@ def _context_template(chat: ChatManage) -> str:
     )
 
 
-def build_rendered_contexts(chat: ChatManage) -> str:
-    """把 MergeResult 编成官方 <context> / FAQ 分源结构。"""
+def build_rendered_contexts(
+    chat: ChatManage,
+) -> tuple[str, list[dict[str, Any]]]:
+    """把 MergeResult 编成官方 <context> / FAQ 分源结构；顺带返回 context 顺序。"""
     merge = list(chat.merge_result or chat.effective_refs())
     faq_results: list[dict[str, Any]] = []
     doc_results: list[dict[str, Any]] = []
     exact_faq = -1
     has_high = False
+    context_order: list[dict[str, Any]] = []
 
     if chat.faq_priority_enabled:
         for result in merge:
@@ -156,6 +161,7 @@ def build_rendered_contexts(chat: ChatManage) -> str:
         parts.append('<source type="faq" priority="high">')
         for i, result in enumerate(faq_results):
             passage = get_enriched_passage_for_chat(result)
+            context_order.append(result)
             if i == exact_faq:
                 parts.append(
                     f'<context id="FAQ-{i + 1}" match="exact">{passage}</context>'
@@ -167,17 +173,19 @@ def build_rendered_contexts(chat: ChatManage) -> str:
             parts.append('<source type="document" priority="supplementary">')
             for i, result in enumerate(doc_results):
                 passage = get_enriched_passage_for_chat(result)
+                context_order.append(result)
                 parts.append(f'<context id="DOC-{i + 1}">{passage}</context>')
             parts.append("</source>")
     else:
         ctx_lines = []
         for i, result in enumerate(merge):
             passage = get_enriched_passage_for_chat(result)
+            context_order.append(result)
             ctx_lines.append(f'<context id="{i + 1}">{passage}</context>')
         if ctx_lines:
             parts.append("\n".join(ctx_lines))
 
-    return "\n".join(parts)
+    return "\n".join(parts), context_order
 
 
 def prepare_system_prompt(chat: ChatManage) -> str:
@@ -205,8 +213,11 @@ def prepare_system_prompt(chat: ChatManage) -> str:
     return system
 
 
-def prepare_chat_messages(chat: ChatManage) -> list[dict[str, str]]:
-    messages: list[dict[str, str]] = [{"role": "system", "content": prepare_system_prompt(chat)}]
+def prepare_chat_messages(chat: ChatManage) -> list[dict[str, Any]]:
+    """对照 prepareMessagesWithHistory：用户图在前，检索图在后。"""
+    messages: list[dict[str, Any]] = [
+        {"role": "system", "content": prepare_system_prompt(chat)}
+    ]
     for h in chat.history or []:
         q = str(h.get("query") or "").strip()
         a = str(h.get("answer") or "").strip()
@@ -214,8 +225,62 @@ def prepare_chat_messages(chat: ChatManage) -> list[dict[str, str]]:
             messages.append({"role": "user", "content": q})
         if a:
             messages.append({"role": "assistant", "content": a})
-    messages.append({"role": "user", "content": chat.user_content or chat.query or ""})
+    user_msg: dict[str, Any] = {
+        "role": "user",
+        "content": chat.user_content or chat.query or "",
+    }
+    if chat.chat_model_supports_vision and (
+        list(chat.images or []) or list(chat.context_images or [])
+    ):
+        user_msg["images"] = list(chat.images or []) + list(chat.context_images or [])
+    messages.append(user_msg)
     return messages
+
+
+def attach_context_images(
+    chat: ChatManage,
+    contexts: list[dict[str, Any]],
+    *,
+    read_chunk_image: Callable[[dict[str, Any]], bytes] | None = None,
+) -> None:
+    """对照 attachContextImages。"""
+    chat.context_images = []
+    chat.context_image_chunk_ids = []
+    if not chat.chat_model_supports_vision or read_chunk_image is None:
+        return
+    images, positions = context_images(
+        contexts, read_chunk_image, MAX_CONTEXT_IMAGES
+    )
+    if not images:
+        return
+    chat.context_images = list(images)
+    named: list[str] = []
+    for pos in positions:
+        if 0 <= pos < len(contexts):
+            named.append(str(contexts[pos].get("id") or ""))
+        else:
+            named.append("")
+    chat.context_image_chunk_ids = named
+
+
+def persist_rendered_content(session: Any, chat: ChatManage) -> None:
+    """对照 persistRenderedContent：把 RAG 后的 UserContent 写回用户消息。"""
+    mid = str(chat.user_message_id or "").strip()
+    content = chat.user_content or ""
+    if not mid or not content:
+        return
+    if content == (chat.query or ""):
+        return
+    if session is None:
+        return
+    try:
+        from weknora.services.session import SessionService
+
+        SessionService(session).UpdateMessageRenderedContent(
+            chat.session_id, mid, content
+        )
+    except Exception:
+        return
 
 
 class PluginIntoChatMessage:
@@ -231,7 +296,7 @@ class PluginIntoChatMessage:
         session: Any = None,
         retrieve: Any = None,
     ) -> PluginError | None:
-        _ = event_type, session, retrieve
+        _ = event_type, retrieve
         refs = chat.effective_refs()
         # 官方以 MergeResult 为主；无 merge 时用 effective_refs 回填，便于测试
         if not chat.merge_result and refs:
@@ -239,11 +304,28 @@ class PluginIntoChatMessage:
         chat.final_refs = list(chat.merge_result or refs)
 
         tpl = _context_template(chat)
-        safe_query = chat.query or ""
+        safe_query, ok = ValidateInput(chat.query or "")
+        if not ok:
+            return ErrTemplateExecute
+
+        read_image = None
+        if session is not None and chat.chat_model_supports_vision:
+            try:
+                from weknora.services.knowledge_base import KnowledgeBaseService
+
+                kb_svc = KnowledgeBaseService(session)
+                read_image = kb_svc.ReadChunkImage
+            except Exception:
+                read_image = None
 
         # 意图判定无需检索：仍走模板，contexts 为空
         if not chat.needs_retrieval():
-            user_content = (chat.rewrite_query or safe_query).strip() or safe_query
+            user_content = safe_query
+            rewrite = (chat.rewrite_query or "").strip()
+            if rewrite:
+                safe_rewrite, rewrite_ok = ValidateInput(rewrite)
+                if rewrite_ok:
+                    user_content = safe_rewrite
             user_content = _append_multimodal_and_attachments(chat, user_content)
             chat.rendered_contexts = ""
             if tpl:
@@ -263,7 +345,8 @@ class PluginIntoChatMessage:
             chat.chat_messages = prepare_chat_messages(chat)
             return next_fn()
 
-        chat.rendered_contexts = build_rendered_contexts(chat)
+        rendered, context_order = build_rendered_contexts(chat)
+        chat.rendered_contexts = rendered
         user_content = render_prompt_placeholders(
             tpl,
             {
@@ -272,11 +355,22 @@ class PluginIntoChatMessage:
                 "language": chat.language or "",
             },
         )
-        user_content = _append_multimodal_and_attachments(chat, user_content)
+        # 官方：先拼图描述，再挂检索图，再引用/附件
+        if chat.image_description and not chat.chat_model_supports_vision:
+            user_content += f"\n\n[用户上传图片内容]\n{chat.image_description}"
+        attach_context_images(chat, context_order, read_chunk_image=read_image)
+        if chat.quoted_context:
+            user_content += f"\n\n{chat.quoted_context}"
+        from weknora.types.message_attachment import build_attachments_prompt, coerce_attachments
+
+        atts = coerce_attachments(chat.attachments)
+        if atts:
+            user_content += build_attachments_prompt(atts)
         # 官方 IntoChat 不往 user 拼 no_match_prefix；无命中走 ErrSearchNothing → fallback
 
         chat.user_content = append_data_analysis_failure_note(
             user_content, chat.data_analysis_failure
         )
         chat.chat_messages = prepare_chat_messages(chat)
+        persist_rendered_content(session, chat)
         return next_fn()

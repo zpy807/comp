@@ -181,3 +181,53 @@ def test_build_manager_has_web_fetch():
     mgr = _build_manager()
     names = [type(p).__name__ for p in mgr._listeners[EventType.WEB_FETCH]]
     assert "PluginWebFetch" in names
+
+
+def test_web_fetch_uses_registered_provider_then_falls_back():
+    from weknora.services.web_search import WebSearchService
+
+    svc = WebSearchService()
+    svc.RegisterFn("prov-a", lambda url: f"PROV::{url}")
+    mgr = EventManager()
+    mgr.register(PluginWebFetch(web_search=svc))
+    chat = ChatManage(
+        web_search_enabled=True,
+        web_fetch_enabled=True,
+        web_search_provider_id="prov-a",
+        web_fetch_top_n=1,
+        rerank_result=[
+            {
+                "id": "https://a.example/1",
+                "content": "snip",
+                "knowledge_source": "web_search",
+            }
+        ],
+    )
+    assert mgr.trigger(EventType.WEB_FETCH, chat) is None
+    assert chat.rerank_result[0]["content"] == "PROV::https://a.example/1"
+
+    # 未注册 provider → 降级本地；注入本地假 fetch 验证仍可走完
+    calls: list[str] = []
+    mgr2 = EventManager()
+    mgr2.register(
+        PluginWebFetch(
+            fetch_fn=lambda u: calls.append(u) or f"LOCAL::{u}",
+            web_search=WebSearchService(),
+        )
+    )
+    chat2 = ChatManage(
+        web_search_enabled=True,
+        web_fetch_enabled=True,
+        web_search_provider_id="missing",
+        web_fetch_top_n=1,
+        rerank_result=[
+            {
+                "id": "https://b.example/2",
+                "content": "snip",
+                "knowledge_source": "web_search",
+            }
+        ],
+    )
+    assert mgr2.trigger(EventType.WEB_FETCH, chat2) is None
+    assert calls == ["https://b.example/2"]
+    assert chat2.rerank_result[0]["content"].startswith("LOCAL::")

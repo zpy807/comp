@@ -1,156 +1,31 @@
 import React, { useEffect, useState } from "react";
-
-export function OrgPanel({ api, wrap, setMsg }) {
-  const [scenes, setScenes] = useState([]);
-  const [code, setCode] = useState("army-military-region");
-  const [depts, setDepts] = useState([]);
-  const [orgPath, setOrgPath] = useState("docs/samples/army-military-region/org/organization-directory.csv");
-  const [uniPath, setUniPath] = useState("docs/samples/university/org/organization-directory.csv");
-
-  useEffect(() => {
-    wrap(async () => {
-      setScenes(await api.listScenes());
-      try {
-        setDepts(await api.departments(code));
-      } catch {
-        setDepts([]);
-      }
-    });
-  }, [code]);
-
-  return (
-    <div className="card">
-      <h2>组织名录</h2>
-      <p className="lead">多组织场景切换：名录跟着场景走，不能串场景。</p>
-      <div className="actions">
-        <select value={code} onChange={(e) => setCode(e.target.value)}>
-          <option value="army-military-region">陆军军区样例</option>
-          <option value="university-demo">大学样例</option>
-          {scenes.map((s) => (
-            <option key={s.code} value={s.code}>
-              {s.name}
-            </option>
-          ))}
-        </select>
-        <button
-          className="primary"
-          onClick={() =>
-            wrap(async () => {
-              const isUni = code === "university-demo";
-              await api.createScene({
-                code,
-                name: isUni ? "示例·某大学" : "示例·某陆军军区",
-                framework_mounted: false,
-              });
-              await api.importOrg(code, isUni ? uniPath : orgPath);
-              setDepts(await api.departments(code));
-              setScenes(await api.listScenes());
-              setMsg("名录已导入");
-            })
-          }
-        >
-          创建/导入名录
-        </button>
-      </div>
-      <input style={{ width: "100%", marginTop: 8 }} value={code === "university-demo" ? uniPath : orgPath} onChange={(e) => (code === "university-demo" ? setUniPath(e.target.value) : setOrgPath(e.target.value))} />
-      <table style={{ marginTop: 12 }}>
-        <thead>
-          <tr>
-            <th>编码</th>
-            <th>名称</th>
-            <th>类型</th>
-          </tr>
-        </thead>
-        <tbody>
-          {depts.map((d) => (
-            <tr key={d.code + d.name}>
-              <td>{d.code}</td>
-              <td>{d.name}</td>
-              <td>{d.type}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-export function ReportCenterPanel({ api, wrap, setMsg }) {
-  const [scenes, setScenes] = useState([]);
-  const [sceneCode, setSceneCode] = useState("army-military-region");
-  const [batches, setBatches] = useState([]);
-  const [batchId, setBatchId] = useState(null);
-  const [report, setReport] = useState("");
-
-  useEffect(() => {
-    wrap(async () => {
-      setScenes(await api.listScenes());
-      const list = await api.listBatches(sceneCode).catch(() => []);
-      setBatches(list);
-      setBatchId(list[0]?.id || null);
-    });
-  }, [sceneCode]);
-
-  return (
-    <div className="card">
-      <h2>报告中心</h2>
-      <p className="lead">仅内部审核使用；可预览 Markdown 并导出 Word（页眉带内部使用声明）。</p>
-      <div className="actions">
-        <select value={sceneCode} onChange={(e) => setSceneCode(e.target.value)}>
-          {scenes.map((s) => (
-            <option key={s.code} value={s.code}>
-              {s.name}
-            </option>
-          ))}
-        </select>
-        <select value={batchId || ""} onChange={(e) => setBatchId(Number(e.target.value))}>
-          {batches.map((b) => (
-            <option key={b.id} value={b.id}>
-              #{b.id} {b.name} · {b.status}
-            </option>
-          ))}
-        </select>
-        <button
-          className="ghost"
-          disabled={!batchId}
-          onClick={() =>
-            wrap(async () => {
-              setReport((await api.reportMd(batchId)).markdown || "");
-            })
-          }
-        >
-          预览
-        </button>
-        <button
-          className="primary"
-          disabled={!batchId}
-          onClick={() =>
-            wrap(async () => {
-              await api.downloadReportDocx(batchId);
-              setMsg("已导出 Word");
-            })
-          }
-        >
-          导出 Word
-        </button>
-      </div>
-      {report && (
-        <pre style={{ whiteSpace: "pre-wrap", marginTop: 12, maxHeight: 480, overflow: "auto", background: "#fff", padding: 12, borderRadius: 8, border: "1px solid var(--line)" }}>
-          {report}
-        </pre>
-      )}
-    </div>
-  );
-}
+import {
+  DutyEmpty,
+  DutyHero,
+  DutyListCard,
+  DutyPage,
+  DutyPanel,
+  DutyPill,
+  DutyStatus,
+  DutyToolbar,
+} from "./dutyUi.jsx";
 
 export function EvalPanel({ api, wrap, setMsg }) {
   const [result, setResult] = useState(null);
   return (
-    <div className="card">
-      <h2>金标评测</h2>
-      <p className="lead">用陆军样例重跑互核，对照 expected-findings；含无框架用例。</p>
-      <div className="actions">
+    <DutyPage>
+      <DutyHero
+        title="金标评测"
+        desc="用陆军样例重跑互核，对照 expected-findings；可分别看无框架与有框架增强。"
+        stats={[
+          { value: result ? (result.pass ? "通过" : "未过") : "—", label: "最近结果" },
+          { value: result?.matched ?? "—", label: "命中" },
+          { value: result?.total ?? "—", label: "用例" },
+        ]}
+      />
+      <DutyToolbar>
         <button
+          type="button"
           className="primary"
           onClick={() =>
             wrap(async () => {
@@ -163,6 +38,7 @@ export function EvalPanel({ api, wrap, setMsg }) {
           跑无框架金标
         </button>
         <button
+          type="button"
           className="warn"
           onClick={() =>
             wrap(async () => {
@@ -174,11 +50,23 @@ export function EvalPanel({ api, wrap, setMsg }) {
         >
           跑有框架增强
         </button>
-      </div>
-      {result && (
-        <pre style={{ marginTop: 12, whiteSpace: "pre-wrap" }}>{JSON.stringify(result, null, 2)}</pre>
-      )}
-    </div>
+      </DutyToolbar>
+      <DutyPanel>
+        {!result ? (
+          <DutyEmpty title="还没有评测结果">
+            <p>点上方按钮跑一轮金标，结果会显示在这里。</p>
+          </DutyEmpty>
+        ) : (
+          <div className="du-assign">
+            <div className={`du-banner ${result.pass ? "du-banner--ok" : "du-banner--warn"}`}>
+              <strong>{result.pass ? "通过" : "未通过"}</strong>
+              <span>对照样例期望结论查看下方明细。</span>
+            </div>
+            <pre className="du-mini-pre du-mini-pre--lg">{JSON.stringify(result, null, 2)}</pre>
+          </div>
+        )}
+      </DutyPanel>
+    </DutyPage>
   );
 }
 
@@ -199,79 +87,96 @@ export function RulesPanel({ api, wrap, setMsg }) {
   }, []);
 
   return (
-    <div className="workbench two">
-      <div className="card">
-        <h2>规则包治理</h2>
-        <p className="lead">版本切换会归档当前包；流水线读生效包。</p>
-        <button className="ghost" onClick={() => wrap(refresh)}>
+    <DutyPage>
+      <DutyHero
+        title="规则治理"
+        desc="切换规则包会归档当前包；流水线只读生效包。对照框架可回滚到历史快照。"
+        stats={[
+          { value: packs.length, label: "规则包" },
+          { value: snaps.length, label: "快照" },
+          { value: active?.version || "—", label: "生效版本" },
+        ]}
+      />
+      <DutyToolbar>
+        <button type="button" className="ghost" onClick={() => wrap(refresh)}>
           刷新
         </button>
-        <table>
-          <thead>
-            <tr>
-              <th>文件</th>
-              <th>版本</th>
-              <th>生效</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {packs.map((p) => (
-              <tr key={p.file}>
-                <td>{p.file}</td>
-                <td>{p.version}</td>
-                <td>{String(!!p.active)}</td>
-                <td>
-                  {!p.active && (
-                    <button
-                      className="primary"
-                      onClick={() =>
-                        wrap(async () => {
-                          await api.activateRule(p.file.replace(/^archive\//, ""));
-                          setMsg("已切换规则包");
-                          await refresh();
-                        })
-                      }
-                    >
-                      启用
-                    </button>
-                  )}
-                </td>
-              </tr>
+      </DutyToolbar>
+      <div className="du-body has-side">
+        <DutyPanel className="du-stage">
+          <div className="od-kicker">规则包</div>
+          <h3 style={{ marginTop: 0 }}>版本切换</h3>
+          {!packs.length ? (
+            <DutyEmpty title="暂无规则包">
+              <p>规则包就绪后会出现在这里。</p>
+            </DutyEmpty>
+          ) : (
+            <div className="du-card-grid">
+              {packs.map((p) => (
+                <DutyListCard
+                  key={p.file}
+                  title={p.file}
+                  meta={`版本 ${p.version}`}
+                  badges={p.active ? <DutyPill tone="ok">生效中</DutyPill> : <DutyPill tone="muted">未启用</DutyPill>}
+                  actions={
+                    !p.active ? (
+                      <button
+                        type="button"
+                        className="primary"
+                        onClick={() =>
+                          wrap(async () => {
+                            await api.activateRule(p.file.replace(/^archive\//, ""));
+                            setMsg("已切换规则包");
+                            await refresh();
+                          })
+                        }
+                      >
+                        启用
+                      </button>
+                    ) : null
+                  }
+                />
+              ))}
+            </div>
+          )}
+          {active?.raw && (
+            <pre className="du-mini-pre du-mini-pre--lg" style={{ marginTop: 14 }}>
+              {active.raw.slice(0, 1600)}
+            </pre>
+          )}
+        </DutyPanel>
+        <aside className="card du-side">
+          <div className="od-kicker">对照框架</div>
+          <h3>版本回滚</h3>
+          <p className="lead">采纳知识库反哺前会自动快照；可回滚。</p>
+          {!snaps.length && <p className="lead">暂无快照。</p>}
+          <div className="du-mini-list">
+            {snaps.map((s) => (
+              <div key={s.file} className="du-mini-item" style={{ cursor: "default" }}>
+                <strong>
+                  {s.file} · {s.version}
+                </strong>
+                <span>{s.note}</span>
+                <button
+                  type="button"
+                  className="warn"
+                  style={{ marginTop: 8 }}
+                  onClick={() =>
+                    wrap(async () => {
+                      await api.frameworkRollback(s.file);
+                      setMsg("框架已回滚");
+                      await refresh();
+                    })
+                  }
+                >
+                  回滚到此版本
+                </button>
+              </div>
             ))}
-          </tbody>
-        </table>
-        {active && (
-          <pre style={{ marginTop: 10, maxHeight: 200, overflow: "auto", fontSize: "0.75rem" }}>
-            {active.raw?.slice(0, 1200)}
-          </pre>
-        )}
-      </div>
-      <div className="card">
-        <h2>对照框架版本回滚</h2>
-        <p className="lead">采纳知识库反哺前会自动快照；可回滚。</p>
-        {snaps.map((s) => (
-          <div key={s.file} className="doc-item">
-            <strong>
-              {s.file} · {s.version}
-            </strong>
-            <div className="cite">{s.note}</div>
-            <button
-              className="warn"
-              onClick={() =>
-                wrap(async () => {
-                  await api.frameworkRollback(s.file);
-                  setMsg("框架已回滚");
-                  await refresh();
-                })
-              }
-            >
-              回滚到此版本
-            </button>
           </div>
-        ))}
+        </aside>
       </div>
-    </div>
+    </DutyPage>
   );
 }
 
@@ -281,35 +186,38 @@ export function AuditLogPanel({ api, wrap }) {
     wrap(async () => setRows(await api.audit(80)));
   }, []);
   return (
-    <div className="card">
-      <h2>权限与审计</h2>
-      <p className="lead">谁、何时、哪版规则/框架、人机结论均可回查。</p>
-      <button className="ghost" onClick={() => wrap(async () => setRows(await api.audit(80)))}>
-        刷新
-      </button>
-      <table style={{ marginTop: 10 }}>
-        <thead>
-          <tr>
-            <th>时间</th>
-            <th>人</th>
-            <th>动作</th>
-            <th>批次</th>
-            <th>详情</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((e) => (
-            <tr key={e.id}>
-              <td style={{ fontSize: "0.75rem" }}>{e.created_at}</td>
-              <td>{e.actor}</td>
-              <td>{e.action}</td>
-              <td>{e.batch_id ?? e.detail?.batch_id ?? "-"}</td>
-              <td style={{ fontSize: "0.75rem" }}>{JSON.stringify(e.detail || {}).slice(0, 120)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <DutyPage>
+      <DutyHero
+        title="权限审计"
+        desc="谁、何时、哪版规则/框架、人机结论均可回查。"
+        stats={[{ value: rows.length, label: "最近记录" }]}
+      />
+      <DutyToolbar>
+        <button type="button" className="ghost" onClick={() => wrap(async () => setRows(await api.audit(80)))}>
+          刷新
+        </button>
+      </DutyToolbar>
+      <DutyPanel>
+        {!rows.length ? (
+          <DutyEmpty title="暂无审计记录">
+            <p>操作发生后会出现在这里。</p>
+          </DutyEmpty>
+        ) : (
+          <div className="du-card-grid du-card-grid--wide">
+            {rows.map((e) => (
+              <DutyListCard
+                key={e.id}
+                title={`${e.actor} · ${e.action}`}
+                meta={String(e.created_at || "")}
+                badges={<DutyStatus value={e.action} />}
+              >
+                <pre className="du-mini-pre">{JSON.stringify(e.detail || {}).slice(0, 180)}</pre>
+              </DutyListCard>
+            ))}
+          </div>
+        )}
+      </DutyPanel>
+    </DutyPage>
   );
 }
 
@@ -320,35 +228,60 @@ export function PluginsPanel({ api, wrap }) {
   }, []);
   if (!data) return null;
   return (
-    <div className="card">
-      <h2>扩展插件位</h2>
-      <p className="lead">职责清单已启用；编制表仅预留材料类型，不做审核规则。</p>
-      <h3>业务应用</h3>
-      <ul>
-        {data.apps.map((a) => (
-          <li key={a.code}>
-            {a.label} · {a.enabled ? "启用" : "未启用"} — {a.description}
-          </li>
-        ))}
-      </ul>
-      <h3>材料类型</h3>
-      <ul>
-        {data.material_types.map((m) => (
-          <li key={m.code}>
-            {m.label} · 审核支持={String(m.audit_supported)} — {m.description}
-          </li>
-        ))}
-      </ul>
-      <h3>OCR / 版面（可装）</h3>
-      <ul>
-        {data.ocr_adapters.map((o) => (
-          <li key={o.code}>
-            {o.label} · installed={String(o.installed)} · available={String(o.available)}
-            <div className="cite">{o.desc}</div>
-            {o.how_to_enable && <div className="cite">{o.how_to_enable}</div>}
-          </li>
-        ))}
-      </ul>
-    </div>
+    <DutyPage>
+      <DutyHero
+        title="扩展位"
+        desc="职责清单已启用；编制表仅预留材料类型，不做审核规则。"
+        stats={[
+          { value: data.apps?.length || 0, label: "应用" },
+          { value: data.material_types?.length || 0, label: "材料类型" },
+        ]}
+      />
+      <div className="du-body has-side">
+        <DutyPanel>
+          <h3 style={{ marginTop: 0 }}>业务应用</h3>
+          <div className="du-card-grid">
+            {(data.apps || []).map((a) => (
+              <DutyListCard
+                key={a.code}
+                title={a.label}
+                meta={a.description}
+                badges={
+                  a.enabled ? <DutyPill tone="ok">启用</DutyPill> : <DutyPill tone="muted">未启用</DutyPill>
+                }
+              />
+            ))}
+          </div>
+          <h3>材料类型</h3>
+          <div className="du-card-grid">
+            {(data.material_types || []).map((m) => (
+              <DutyListCard
+                key={m.code}
+                title={m.label}
+                meta={m.description}
+                badges={
+                  <DutyPill tone={m.audit_supported ? "ok" : "muted"}>
+                    审核={String(m.audit_supported)}
+                  </DutyPill>
+                }
+              />
+            ))}
+          </div>
+        </DutyPanel>
+        <aside className="card du-side">
+          <div className="od-kicker">OCR / 版面</div>
+          <h3>可装适配器</h3>
+          <div className="du-mini-list">
+            {(data.ocr_adapters || []).map((o) => (
+              <div key={o.code} className="du-mini-item" style={{ cursor: "default" }}>
+                <strong>{o.label || o.code}</strong>
+                <span>{o.description || o.code}</span>
+              </div>
+            ))}
+            {!(data.ocr_adapters || []).length && <p className="lead">暂无适配器。</p>}
+          </div>
+        </aside>
+      </div>
+    </DutyPage>
   );
 }

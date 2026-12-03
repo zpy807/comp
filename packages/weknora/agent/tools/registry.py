@@ -58,6 +58,8 @@ class ToolContext:
     event_bus: Any = None
     file_store: Any = None
     group_id: str = ""
+    child_task_id: str = ""
+    tool_call_id: str = ""
 
 
 Handler = Callable[[ToolContext, dict[str, Any]], ToolResult]

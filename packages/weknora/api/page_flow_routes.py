@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,7 @@ from weknora.agent.engine import AgentEngine, is_smart_reasoning
 from weknora.agent.errors import ConfigError
 from weknora.services.session_knowledge_qa import knowledge_qa
 from weknora.agent.resume_scheduler import iter_resume_sse
+from weknora.agent.stream_queue import get_resume_hub
 from weknora.agent.types import CustomAgentConfig
 from weknora.services.chat_history import ChatHistoryService
 from weknora.services.chunk import ChunkService
@@ -84,6 +86,19 @@ class ChatBody(BaseModel):
 
 def _sse(payload: dict[str, Any]) -> str:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def _resume_marker_ready(events: list[dict[str, Any]], pending_id: str) -> bool:
+    """对照官方：agent_query.resume_pending_id 或 run_resumed.pending_id。"""
+    for ev in events:
+        data = ev.get("data") or {}
+        rtype = ev.get("response_type") or ""
+        if rtype == "agent_query" and data.get("resume_pending_id") == pending_id:
+            return True
+        if rtype == "run_resumed" and data.get("pending_id") == pending_id:
+            return True
+    return False
+
 
 
 def mount_page_flow(app, session_factory, data_dir: Path) -> None:
@@ -366,6 +381,45 @@ def mount_page_flow(app, session_factory, data_dir: Path) -> None:
                 elif memory_prompt:
                     cfg.system_prompt = memory_prompt.strip()
 
+                # 仅联调：环境开关打开且提问以魔法前缀开头时，固定先 ask_user 挂起，
+                # 方便浏览器验证「确认后挂接 continue-stream」。
+                e2e_ask = (
+                    os.environ.get("WEKNORA_E2E_HOOKS") == "1"
+                    and query.startswith("__e2e_ask_user__")
+                )
+                e2e_chat_fn = None
+                if e2e_ask:
+                    cfg = CustomAgentConfig.from_dict(
+                        {
+                            "agent_mode": "smart-reasoning",
+                            "access_level": "confirm",
+                            "allowed_tools": ["ask_user"],
+                            "max_iterations": 5,
+                            "model_id": cfg.resolved_model_id() or "local-summary",
+                        }
+                    )
+                    calls = {"n": 0}
+
+                    def e2e_chat_fn(*, messages, tools=None):
+                        calls["n"] += 1
+                        if calls["n"] == 1:
+                            return {
+                                "content": "",
+                                "tool_calls": [
+                                    {
+                                        "id": "call_ask_e2e",
+                                        "name": "ask_user",
+                                        "arguments": {"question": "E2E：继续吗？"},
+                                    }
+                                ],
+                                "finish_reason": "tool_calls",
+                            }
+                        return {
+                            "content": "E2E 已根据你的回答继续。",
+                            "tool_calls": [],
+                            "finish_reason": "stop",
+                        }
+
                 try:
                     if is_smart_reasoning(cfg):
                         engine = AgentEngine(
@@ -379,6 +433,7 @@ def mount_page_flow(app, session_factory, data_dir: Path) -> None:
                             session_id=session_id,
                             messages_by_session=_MESSAGES,
                             pending_store=get_pending_store(),
+                            chat_fn=e2e_chat_fn,
                         )
                         stream = engine.run(
                             query, req_id=req_id, assistant_message_id=assistant_id
@@ -690,10 +745,116 @@ def mount_page_flow(app, session_factory, data_dir: Path) -> None:
         session_id: str,
         message_id: str = "",
         resume_pending_id: str = "",
+        resource_urls: str = "",
     ):
-        """挂接 HITL 续跑事件流（按助手消息订阅队列）。"""
-        if not message_id and not resume_pending_id:
-            raise HTTPException(400, "message_id or resume_pending_id required")
+        """挂接 HITL 续跑事件流（按助手消息订阅队列）。
+
+        对照官方 ContinueStream：message_id 必填；带 resume_pending_id 且消息
+        未完成时，事件里必须已有恢复标记，否则 JSON 409（不要先写 SSE）。
+        resource_urls 非法时在写 SSE 前返回 JSON 400。
+        """
+        if not message_id:
+            raise HTTPException(400, "Missing message ID")
+
+        # 对照官方：先解析 resource_urls，再开 SSE
+        from weknora.storageurl import (
+            NewRequestRewriter,
+            NewStreamRewriter,
+            ParseModeError,
+            ResolveMode,
+        )
+
+        try:
+            url_mode = ResolveMode(resource_urls or None)
+        except ParseModeError as exc:
+            raise HTTPException(400, detail={"success": False, "error": str(exc)}) from exc
+
+        # 对照官方 NewRequestRewriter(ctx, mode, fileService, storageResolver)
+        import os
+
+        from weknora.storageurl import LocalFileService, LocalStorageBaseDir
+
+        default_file_svc = LocalFileService(
+            LocalStorageBaseDir(),
+            (os.getenv("APP_EXTERNAL_URL") or "").strip(),
+        )
+        stream_rewriter = NewStreamRewriter(
+            NewRequestRewriter(url_mode, default_svc=default_file_svc)
+        )
+        delta_types = frozenset({"answer", "thinking", "reflection"})
+        terminal_types = frozenset({"complete", "error", "session_interrupted"})
+
+        # 对照官方：门禁与回放都读 StreamManager.GetEvents
+        from weknora.stream import get_stream_manager, stream_event_to_dict
+
+        hub = get_resume_hub()
+        q = hub.get(
+            session_id=session_id,
+            message_id=message_id,
+            pending_id=resume_pending_id,
+        )
+        sm_events, _ = get_stream_manager().GetEvents(session_id, message_id, 0)
+        events = [stream_event_to_dict(e) for e in sm_events]
+        if not events and q is not None:
+            events = list(q.events)
+
+        msg = next(
+            (m for m in (_MESSAGES.get(session_id) or []) if m.get("id") == message_id),
+            None,
+        )
+        completed = bool(msg and msg.get("is_completed"))
+
+        if resume_pending_id and not completed:
+            if not _resume_marker_ready(events, resume_pending_id):
+                raise HTTPException(
+                    409,
+                    detail={
+                        "success": False,
+                        "error": "The resumed stream is not ready yet",
+                    },
+                )
+        elif not events:
+            raise HTTPException(
+                404,
+                detail={"success": False, "error": "No stream events found"},
+            )
+
+        def _rewrite_payload(payload: dict[str, Any]) -> list[dict[str, Any]]:
+            """对照 buildStreamResponseFor + flushHeldStreamContent。"""
+            if not stream_rewriter.Enabled():
+                return [payload]
+            out: list[dict[str, Any]] = []
+            rtype = str(payload.get("response_type") or "")
+            eid = str(payload.get("id") or (payload.get("data") or {}).get("event_id") or "")
+            content = str(payload.get("content") or "")
+            data = payload.get("data")
+            if rtype in delta_types:
+                key = f"{rtype}\x00{eid}"
+                payload = dict(payload)
+                payload["content"] = stream_rewriter.Push(
+                    key, content, flush=bool(payload.get("done")), meta=data
+                )
+            elif content:
+                payload = dict(payload)
+                rw = stream_rewriter.Rewriter()
+                if rw is not None:
+                    payload["content"] = rw.String(content)
+            if rtype in terminal_types:
+                for key, held in stream_rewriter.FlushAll().items():
+                    if not held.content:
+                        continue
+                    held_type, held_id = key.split("\x00", 1) if "\x00" in key else ("answer", key)
+                    out.append(
+                        {
+                            "id": held_id or eid,
+                            "response_type": held_type,
+                            "content": held.content,
+                            "done": False,
+                            "data": held.meta if isinstance(held.meta, dict) else {},
+                        }
+                    )
+            out.append(payload)
+            return out
 
         def gen():
             lines = iter_resume_sse(
@@ -702,36 +863,20 @@ def mount_page_flow(app, session_factory, data_dir: Path) -> None:
                 resume_pending_id=resume_pending_id,
             )
             if lines is None:
-                # 队列尚未创建时短暂等待（前端会重试）
-                import time
-
-                for _ in range(40):
-                    time.sleep(0.25)
-                    lines = iter_resume_sse(
-                        session_id=session_id,
-                        message_id=message_id,
-                        resume_pending_id=resume_pending_id,
-                    )
-                    if lines is not None:
-                        break
-                if lines is None:
-                    yield _sse(
-                        {
-                            "id": resume_pending_id or message_id,
-                            "response_type": "error",
-                            "content": "resume stream not found",
-                            "done": True,
-                            "data": {"stage": "continue-stream"},
-                        }
-                    )
-                    return
-            completed = False
+                yield _sse(
+                    {
+                        "id": resume_pending_id or message_id,
+                        "response_type": "error",
+                        "content": "resume stream not found",
+                        "done": True,
+                        "data": {"stage": "continue-stream"},
+                    }
+                )
+                return
             for line in lines:
                 try:
                     payload = json.loads(line[len("data: ") :].strip())
                     if payload.get("response_type") == "complete":
-                        completed = True
-                        # 更新内存消息
                         for m in _MESSAGES.get(session_id) or []:
                             if m.get("id") == message_id:
                                 m["is_completed"] = True
@@ -741,11 +886,10 @@ def mount_page_flow(app, session_factory, data_dir: Path) -> None:
                                     m["content"] = data["final_content"]
                                 if data.get("agent_steps"):
                                     m["agent_steps"] = data["agent_steps"]
+                    for frame in _rewrite_payload(payload):
+                        yield _sse(frame)
                 except Exception:
-                    pass
-                yield line
-            if not completed:
-                pass
+                    yield line
 
         return StreamingResponse(
             gen(),

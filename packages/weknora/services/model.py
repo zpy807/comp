@@ -297,22 +297,24 @@ class ModelService:
         self.session_factory = session_factory
 
     def EnsureSeedBuiltins(self, tenant_id: int = 1) -> None:
-        """空库时种入三个本地内置模型，保证离线测试可用。"""
-        existing = (
-            self.session.query(WekModel)
-            .filter(WekModel.deleted_at.is_(None))
-            .limit(1)
-            .first()
-        )
-        if existing is not None:
-            return
+        """种入三个本地内置模型（按 id 补齐），保证离线对话/Agent 可用。"""
         seeds = [
             ("local-summary", "Local Summary", "KnowledgeQA"),
             ("local-embedding", "Local Embedding", "Embedding"),
             ("local-rerank", "Local Rerank", "Rerank"),
         ]
         now = _utcnow()
+        changed = False
         for mid, dname, mtype in seeds:
+            row = self.session.get(WekModel, mid)
+            if row is not None and row.deleted_at is None:
+                continue
+            if row is not None and row.deleted_at is not None:
+                row.deleted_at = None
+                row.status = "active"
+                row.updated_at = now
+                changed = True
+                continue
             self.session.add(
                 WekModel(
                     id=mid,
@@ -336,7 +338,9 @@ class ModelService:
                     updated_at=now,
                 )
             )
-        self.session.flush()
+            changed = True
+        if changed:
+            self.session.flush()
 
     def _get_row(self, model_id: str, *, include_inactive: bool = False) -> WekModel:
         row = self.session.get(WekModel, model_id)

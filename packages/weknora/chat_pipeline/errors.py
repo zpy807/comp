@@ -20,3 +20,8 @@ ErrPipelineCancelled = PluginError(
     description="Pipeline cancelled",
     error_type="pipeline_cancelled",
 )
+
+ErrTemplateExecute = PluginError(
+    description="Failed to execute template",
+    error_type="template_execute",
+)

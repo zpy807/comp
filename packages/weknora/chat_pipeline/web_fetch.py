@@ -44,13 +44,28 @@ def _local_fetch(url: str, *, timeout: float = _PIPELINE_REMOTE_FETCH_TIMEOUT) -
 def _page_fetch_fn(
     provider_id: str,
     override: Callable[[str], str] | None,
+    *,
+    web_search: Any = None,
 ) -> Callable[[str], str]:
+    """对照 pageFetcher：有 provider 则 Resolve；失败或未配置则本地 reader。"""
     if override is not None:
         return override
     pid = (provider_id or "").strip()
-    # 无 WebSearchService.Fetch 注册表；有 provider_id 时仍走本地 reader（与官方降级一致）
-    _ = pid
-    return _local_fetch
+    if not pid:
+        return _local_fetch
+    try:
+        from weknora.services.web_search import get_web_search_service
+
+        svc = web_search or get_web_search_service()
+        client = svc.Resolve(pid)
+
+        def _via_provider(url: str) -> str:
+            return client.Fetch(url)
+
+        return _via_provider
+    except Exception:
+        # 官方：provider 不可用时打 Warn，改用 LocalFetcher
+        return _local_fetch
 
 
 def _truncate_runes(text: str, max_runes: int = _WEB_FETCH_MAX_RUNES) -> str:
@@ -61,9 +76,14 @@ def _truncate_runes(text: str, max_runes: int = _WEB_FETCH_MAX_RUNES) -> str:
 
 
 class PluginWebFetch:
-    def __init__(self, fetch_fn: Callable[[str], str] | None = None) -> None:
-        # 测试可注入；默认本地拉页
+    def __init__(
+        self,
+        fetch_fn: Callable[[str], str] | None = None,
+        web_search: Any = None,
+    ) -> None:
+        # 测试可注入；默认走 WebSearchService 注册表，失败再本地拉页
         self._fetch_fn = fetch_fn
+        self._web_search = web_search
 
     def activation_events(self) -> list[str]:
         return [EventType.WEB_FETCH]
@@ -95,7 +115,11 @@ class PluginWebFetch:
         if not web_results:
             return next_fn()
 
-        fetch = _page_fetch_fn(chat.web_search_provider_id, self._fetch_fn)
+        fetch = _page_fetch_fn(
+            chat.web_search_provider_id,
+            self._fetch_fn,
+            web_search=self._web_search,
+        )
         fetched: dict[int, str] = {}
 
         def _one(idx: int, url: str) -> tuple[int, str]:

@@ -106,10 +106,23 @@ mount_observability_routes(app, WekSessionLocal)
 
 @app.get("/api/health")
 def health():
+    # 关键页面对话依赖这些路由；旧进程若缺 agent-chat 会 404。
+    # FastAPI 把 include_router 收成 _IncludedRouter，顶层 app.routes 扫不到 path，
+    # 用 openapi 展开后的 paths 判断是否挂上。
+    try:
+        route_paths = set((app.openapi() or {}).get("paths") or {})
+    except Exception:
+        route_paths = set()
+    critical = {
+        "agent_chat": "/api/v1/agent-chat/{session_id}" in route_paths,
+        "knowledge_chat": "/api/v1/knowledge-chat/{session_id}" in route_paths,
+        "continue_stream": "/api/v1/sessions/continue-stream/{session_id}" in route_paths,
+    }
     return {
         "ok": True,
         "status": "ok",
         "db": DB_URL,
         "version": "0.5.0",
         "rule_pack": str(RULE_PACK.name),
+        "routes": critical,
     }

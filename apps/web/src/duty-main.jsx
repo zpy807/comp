@@ -2,20 +2,33 @@ import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { makeApi } from "./api.js";
 import DutyAuditPanel from "./DutyAuditPanel.jsx";
+import { AuditLogPanel, EvalPanel, RulesPanel } from "./PlatformPanels.jsx";
 import "./styles.css";
 
 const PAGE_LABELS = {
   scenes: "组织名录",
-  batches: "批次与入库",
+  batches: "材料与联审",
   workbench: "审核工作台",
   reports: "报告中心",
   assign: "难落责查询",
+  improve: "规则与经验",
+  rules: "规则治理",
+  eval: "金标评测",
+  audit: "审核审计",
+};
+
+const DUTY_PAGES = new Set(["scenes", "batches", "workbench", "reports", "assign", "improve"]);
+
+// 兼容旧链接 / 壳菜单误写成 org 的情况
+const PAGE_ALIASES = {
+  org: "scenes",
 };
 
 function readPage() {
   try {
     const q = new URLSearchParams(window.location.search).get("page");
-    if (q && PAGE_LABELS[q]) return q;
+    const normalized = PAGE_ALIASES[q] || q;
+    if (normalized && PAGE_LABELS[normalized]) return normalized;
   } catch {
     /* ignore */
   }
@@ -68,7 +81,12 @@ function DutyApp() {
         </div>
         {error && <p className="error">{error}</p>}
         {msg && <p className="okmsg">{msg}</p>}
-        <DutyAuditPanel key={page} api={api} wrap={wrap} setMsg={setMsg} page={page} />
+        {DUTY_PAGES.has(page) && (
+          <DutyAuditPanel api={api} wrap={wrap} setMsg={setMsg} page={page} />
+        )}
+        {page === "rules" && <RulesPanel api={api} wrap={wrap} setMsg={setMsg} />}
+        {page === "eval" && <EvalPanel api={api} wrap={wrap} setMsg={setMsg} />}
+        {page === "audit" && <AuditLogPanel api={api} wrap={wrap} />}
       </main>
     </div>
   );

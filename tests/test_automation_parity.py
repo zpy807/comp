@@ -273,3 +273,35 @@ def test_three_failures_auto_pause(tmp_path: Path):
 
     notices = c.get("/api/v1/notifications").json()["data"]
     assert any(i["kind"] == "automation.paused" for i in notices["items"])
+
+
+def test_automation_create_rejects_bad_policies(tmp_path: Path):
+    """对照官方 validateAutomation：策略枚举与审批超时上下限。"""
+    c = _app(tmp_path)
+    bad_misfire = c.post(
+        "/api/v1/automations",
+        json=_create_payload(misfire_policy="always"),
+    )
+    assert bad_misfire.status_code == 400
+
+    bad_overlap = c.post(
+        "/api/v1/automations",
+        json=_create_payload(overlap_policy="parallel"),
+    )
+    assert bad_overlap.status_code == 400
+
+    bad_timeout = c.post(
+        "/api/v1/automations",
+        json=_create_payload(approval_timeout_minutes=0),
+    )
+    # 0 会回落到默认；显式非法用越界值
+    bad_timeout2 = c.post(
+        "/api/v1/automations",
+        json=_create_payload(approval_timeout_minutes=999999),
+    )
+    assert bad_timeout2.status_code == 400
+
+    ok = c.post("/api/v1/automations", json=_create_payload()).json()["data"]
+    assert ok["misfire_policy"] == "skip"
+    assert ok["overlap_policy"] == "skip"
+    _ = bad_timeout  # 0→默认，不强制失败

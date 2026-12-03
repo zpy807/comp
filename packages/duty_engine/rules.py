@@ -304,29 +304,40 @@ class StructuralRuleEngine:
         return out
 
     def _detect_framework_omission(self, items: list[DutyItem], matters: list[str]) -> list[RuleFinding]:
-        titles = {i.matter_title for i in items}
-        lead_titles = {i.matter_title for i in items if i.role in LEAD_ROLES}
+        """工作覆盖清单增强遗漏：事项无人认领主责。"""
         out: list[RuleFinding] = []
-        seen = set()
+        seen: set[str] = set()
         for matter in matters:
-            if matter not in titles and matter not in lead_titles:
-                if not any(matter in t for t in titles):
-                    key = f"omission:{matter}"
-                    if key in seen:
-                        continue
-                    seen.add(key)
-                    out.append(
-                        RuleFinding(
-                            finding_key=key,
-                            category="omission",
-                            matter=matter,
-                            summary="对照框架易交叉事项无人认领主责",
-                            departments=[],
-                            evidence=[],
-                            strategy="framework_coverage",
-                            confidence="medium",
-                        )
-                    )
+            matter = (matter or "").strip()
+            if not matter:
+                continue
+            has_lead = any(
+                i.role in LEAD_ROLES
+                and (
+                    i.matter_title == matter
+                    or matter in (i.matter_title or "")
+                    or matter in (i.duty_text or "")
+                )
+                for i in items
+            )
+            if has_lead:
+                continue
+            key = f"omission:coverage:{matter}"
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(
+                RuleFinding(
+                    finding_key=key,
+                    category="omission",
+                    matter=matter,
+                    summary="工作覆盖检查：常见应有人管的事项未见主责认领",
+                    departments=[],
+                    evidence=[],
+                    strategy="coverage_rule",
+                    confidence="medium",
+                )
+            )
         return out
 
     @staticmethod

@@ -35,7 +35,7 @@
 | 列表过滤全参数 | `KnowledgeListFilter` | 对齐 |
 | 文件夹树/重命名合并/归类 | `folder.py` | 对齐 |
 | 标签 CRUD + 多标签整体替换 + OR 过滤 | `tag.py` | 对齐 |
-| 分块编辑：仅 text、空内容拒绝、20万字节、乐观锁 409、禁增图片、删图停用子块 | `chunk.py` | 对齐 |
+| 分块编辑：text/image_ocr/image_caption、空内容拒绝、20万字节、乐观锁 409、禁增图片、删图停用子块、OCR 回写 image_info | `chunk.py` | 对齐 |
 | 预览/下载：MIME、nosniff、attachment、路径校验、体量限制 | `preview_security.py` | 对齐 |
 | 活动流（JWT；API Key 403） | `kb_activity.py` | 对齐 |
 | 复制预检 / duplicate / 移动门禁 SharesStoreWith | `knowledge_base.py` | 对齐 |
@@ -126,12 +126,12 @@
 | 快速问答流水线（无假工具时间线） | `agent/quick_answer.py` | 对齐 |
 | 工具：search_knowledge / read_document / list_documents / search_conversations / ask_user | `agent/tools/` | 对齐 |
 | HITL：read_only / confirm / auto_write + prompts / tool-approvals + 真续跑 | `agent/hitl.py` + `checkpoint.py` + `resume_scheduler.py` + routes | 对齐 |
-| 续跑流 `GET /sessions/continue-stream/{session_id}` | `page_flow_routes.py` | 对齐精简版 |
-| 联网 `web_search` / `web_fetch`（DDG 或 `WEB_SEARCH_PROVIDER_URL`） | `agent/tools/web.py` | 对齐精简版 |
+| 续跑流 `GET /sessions/continue-stream/{session_id}` | `page_flow_routes.py` + `continue_stream_coalesce.py` + `storageurl/` + `stream/` | 对照中（message_id + resume 409 + 首段增量帧聚合已对齐；`resource_urls` + 本地 FileServiceResolver 有同题金标；进程内 MemoryStreamManager 已挂 continue-stream（队列双写 + GetEvents offset 轮询）有同题金标；本地 HMAC `SignFileURL` 有同题金标；Redis 持久回放 / 多后端签名仍弱） |
+| 联网 `web_search` / `web_fetch`（DDG 或 `WEB_SEARCH_PROVIDER_URL`） | `agent/tools/web.py` | 对照中（web_fetch 已对齐 items 1~8 / offset·limit / 重复跳过 / 未知句柄拒绝；页面落盘 `full_output_path` + 缓存 8 条驱逐 + 批量 straggler 预算有同题金标；web_search 注册 `url://N`、web_fetch 解析有同题金标；provider 全文拉取仍弱） |
 | Wiki 全量（见下方「Wiki」专节） | `services/wiki.py` + `wiki/` + `api/wiki_routes.py` + `tools/wiki_tools.py` | 对齐 |
 | 图谱 Neo4j/Memory + graph-search + 抽取 + Agent 工具 | `packages/weknora/graph/` + `tools/graph_tools.py` + `api/graph_routes.py` | 对齐 |
-| 数据分析 `data_schema` / `data_analysis`（SELECT） | `tools/data_tools.py` | 对齐精简版 |
-| 协作 `spawn_agent` / `list_agents` / `wait_agent` 等 | `agent/collaboration/` | 对齐精简版 |
+| 数据分析 `data_schema` / `data_analysis`（SELECT） | `tools/data_tools.py` | 对照中（已对齐仅 SELECT / 禁 CTE / 禁危险读文件函数 / 仅 dataset 表；物理表 + 临时视图 `dataset` + Cast 白名单有同题金标；完整 PG AST 解析器仍弱） |
+| 协作 `spawn_agent` / `list_agents` / `wait_agent` 等 | `agent/collaboration/` | 对照中（任务名正则 / 消息 16KB / 16 实例 / 3 并发排队 / timeout_ms / followup 8 轮已对齐；父邮箱 Events + wait flags + Poll + 子→/root；父租约 AcquireParent/CheckParent/过期接管/End 有同题金标；持久 Store 恢复与子 Run 租约仍弱） |
 | `wek_agents` 增 description/avatar/created_by | `store/db.py` | 对齐 |
 | 删除模型仍扫描 agent `model_id` / `rerank_model_id` 等 | `services/model.py` | 对齐 |
 

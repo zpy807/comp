@@ -30,6 +30,18 @@ def schedule_resume(
         message_id=snap.assistant_message_id,
         pending_id=pending_id,
     )
+    # 对照官方：调度器先写入恢复标记，continue-stream 看到 resume_pending_id
+    # 才放行；否则会 409，避免把旧段 complete 当成续跑已结束。
+    q.push(
+        {
+            "id": snap.request_id or pending_id,
+            "response_type": "agent_query",
+            "content": "",
+            "done": False,
+            "data": {"resume_pending_id": pending_id},
+            "assistant_message_id": snap.assistant_message_id,
+        }
+    )
 
     def _run() -> None:
         try:
@@ -100,6 +112,19 @@ def iter_resume_sse(
     resume_pending_id: str = "",
     timeout: float = 90.0,
 ):
+    """优先走 StreamManager（对照官方 ContinueStream）；无事件时再退回队列。"""
+    from weknora.agent.stream_queue import iter_stream_manager_events
+
+    managed = iter_stream_manager_events(
+        session_id=session_id,
+        message_id=message_id,
+        timeout=timeout,
+    )
+    if managed is not None:
+        for ev in managed:
+            yield sse_line(ev)
+        return
+
     hub = get_resume_hub()
     q = hub.get(
         session_id=session_id,

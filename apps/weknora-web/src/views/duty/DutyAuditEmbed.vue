@@ -4,7 +4,18 @@ import { useRoute } from 'vue-router'
 
 const route = useRoute()
 
-const DUTY_PAGES = new Set(['scenes', 'batches', 'workbench', 'reports', 'assign'])
+const DUTY_PAGES = new Set([
+  'scenes',
+  'batches',
+  'workbench',
+  'reports',
+  'assign',
+  'improve',
+  'rules',
+  'eval',
+  'audit',
+  'plugins',
+])
 
 const page = computed(() => {
   const raw = String(route.params.page || 'workbench')
@@ -12,8 +23,9 @@ const page = computed(() => {
 })
 
 const dutyUrl = computed(() => {
+  // 同源挂载：与 WeKnora 同一端口的 /duty.html，不再依赖第二个 Vite。
   const raw = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_DUTY_WEB_URL
-  const base = (raw || 'http://127.0.0.1:5173/duty.html').trim()
+  const base = (raw || '/duty.html').trim()
   try {
     const url = new URL(base, window.location.origin)
     url.searchParams.set('page', page.value)

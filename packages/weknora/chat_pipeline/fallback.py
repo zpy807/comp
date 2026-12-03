@@ -134,6 +134,23 @@ def build_fallback_messages(chat: ChatManage, prompt_content: str) -> list[dict[
     return messages
 
 
+def prepare_fallback_messages(
+    chat: ChatManage, prompt_content: str
+) -> tuple[list[dict[str, Any]], Any]:
+    """对照 prepareFallbackMessages：挂协议提示 + EncodeMessages。"""
+    from weknora.modelcontext import Registry, new_registry
+
+    messages = build_fallback_messages(chat, prompt_content)
+    registry: Registry = new_registry(chat.CitationsEnabled())
+    prompt = registry.ProtocolPrompt()
+    if messages and messages[0].get("role") == "system":
+        base = str(messages[0].get("content") or "").rstrip(" \t\r\n")
+        messages[0]["content"] = base + prompt
+    else:
+        messages = [{"role": "system", "content": prompt.strip()}] + messages
+    return registry.EncodeMessages(messages), registry
+
+
 def emit_fallback_answer(chat: ChatManage, content: str) -> None:
     """对照 emitFallbackAnswer：answer + is_fallback。"""
     bus = chat.event_bus
@@ -181,11 +198,17 @@ def handle_model_fallback(session: Any, chat: ChatManage) -> str:
     if not prompt_content.strip():
         return handle_fixed_fallback(chat)
 
-    messages = build_fallback_messages(chat, prompt_content)
+    messages, model_context = prepare_fallback_messages(chat, prompt_content)
     try:
+        from weknora.modelcontext import SummarizeLeaks
         from weknora.models.runtime import get_chat
         from weknora.models.runtime.config import RuntimeConfig
         from weknora.services.model import ModelService
+
+        leaks = model_context.LeakedIdentifiers(messages)
+        if leaks:
+            # 官方打 Warn；本仓先吞掉，避免打断兜底
+            _ = SummarizeLeaks(leaks)
 
         mid = (chat.chat_model_id or "").strip() or "local-summary"
         if mid == "local-summary":
@@ -203,8 +226,9 @@ def handle_model_fallback(session: Any, chat: ChatManage) -> str:
             row = ModelService(session).GetModelByID(mid)
             chat_model = get_chat(row)
 
-        # 优先真流式；没有则同步 chat，再一次性发出 is_fallback
+        # 优先真流式；收尾统一 DecodeOutputText（对齐 consumeFallbackStream）
         answer = ""
+        decoder = model_context.StreamDecoder()
         if hasattr(chat_model, "chat_stream"):
             try:
                 for delta in chat_model.chat_stream(
@@ -215,12 +239,27 @@ def handle_model_fallback(session: Any, chat: ChatManage) -> str:
                     piece = str(delta or "")
                     if not piece:
                         continue
-                    answer += piece
+                    visible = decoder.Feed(piece)
+                    if not visible:
+                        continue
+                    answer += visible
                     bus = chat.event_bus
                     if bus is not None:
                         bus.emit(
                             "answer",
-                            content=piece,
+                            content=visible,
+                            done=False,
+                            data={"is_fallback": True},
+                            is_fallback=True,
+                        )
+                tail = decoder.Flush()
+                if tail:
+                    answer += tail
+                    bus = chat.event_bus
+                    if bus is not None:
+                        bus.emit(
+                            "answer",
+                            content=tail,
                             done=False,
                             data={"is_fallback": True},
                             is_fallback=True,
@@ -233,9 +272,10 @@ def handle_model_fallback(session: Any, chat: ChatManage) -> str:
                 temperature=chat.summary_config.temperature,
                 max_tokens=chat.summary_config.max_completion_tokens or None,
             )
-            answer = (
+            raw = (
                 ((resp.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
             ).strip()
+            answer = model_context.DecodeOutputText(raw)
         if not answer:
             return handle_fixed_fallback(chat)
         chat.chat_response = answer

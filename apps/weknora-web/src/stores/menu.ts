@@ -43,6 +43,11 @@ export const useMenuStore = defineStore('menuStore', () => {
         { title: '', titleKey: 'menu.dutyWorkbench', path: 'duty-audit/workbench' },
         { title: '', titleKey: 'menu.dutyReports', path: 'duty-audit/reports' },
         { title: '', titleKey: 'menu.dutyAssign', path: 'duty-audit/assign' },
+        { title: '', titleKey: 'menu.dutyImprove', path: 'duty-audit/improve' },
+        { title: '', titleKey: 'menu.dutyRules', path: 'duty-audit/rules' },
+        { title: '', titleKey: 'menu.dutyEval', path: 'duty-audit/eval' },
+        { title: '', titleKey: 'menu.dutyAuditLog', path: 'duty-audit/audit' },
+        { title: '', titleKey: 'menu.dutyPlugins', path: 'duty-audit/plugins' },
       ],
     },
     // Artifacts only exist where skills run in a sandbox.

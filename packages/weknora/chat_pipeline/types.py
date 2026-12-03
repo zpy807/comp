@@ -141,6 +141,8 @@ class ChatManage:
     language: str = ""
     image_description: str = ""
     images: list[Any] = field(default_factory=list)
+    context_images: list[Any] = field(default_factory=list)
+    context_image_chunk_ids: list[str] = field(default_factory=list)
     quoted_context: str = ""
     attachments: list[Any] = field(default_factory=list)
     chat_model_supports_vision: bool = False
@@ -235,6 +237,8 @@ class ChatManage:
             language=self.language,
             image_description=self.image_description,
             images=list(self.images),
+            context_images=list(self.context_images),
+            context_image_chunk_ids=list(self.context_image_chunk_ids),
             quoted_context=self.quoted_context,
             attachments=list(self.attachments),
             chat_model_supports_vision=self.chat_model_supports_vision,
@@ -249,6 +253,10 @@ class ChatManage:
             context_template_id=self.context_template_id,
             citation_enabled=self.citation_enabled,
         )
+
+    def CitationsEnabled(self) -> bool:
+        """对照 PipelineRequest.CitationsEnabled：未设置时默认开。"""
+        return self.citation_enabled is None or bool(self.citation_enabled)
 
     def needs_retrieval(self) -> bool:
         """对照 ChatManage.NeedsRetrieval：按意图决定是否跑检索阶段。"""

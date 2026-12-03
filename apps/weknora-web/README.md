@@ -1,6 +1,11 @@
-﻿# WeKnora Web（官方 Vue 前端）
+﻿# WeKnora Web（统一前台）
 
-从 WeKnora 官方 `frontend` 完整复用，对接本仓 Python 后台。职责审核相关页面在 `apps/web`，不混在这里。
+从 `D:\project\WeKnora\frontend` 照抄的知识层前台，并在同一端口挂上职责审核。
+
+- 知识库 / 对话 / 智能体 / 设置：官方 Vue 页面
+- 职责审核：侧栏一个菜单，子菜单进各子页（同源 `/duty.html`，源码在 `apps/web`）
+
+**只起这一个前台**，默认 `http://127.0.0.1:5173`，不要再单独起 `apps/web`。
 
 ## 联调
 
@@ -8,25 +13,20 @@
 
 ```bash
 $env:PYTHONPATH="packages;."
-.\.venv\Scripts\python.exe -m uvicorn apps.api.main:app --host 127.0.0.1 --port 8000
+.\.venv\Scripts\python.exe -m uvicorn apps.api.main:app --host 127.0.0.1 --port 8001
 ```
 
 2. 本目录：
 
 ```bash
 npm install
-npm run dev
+npm run dev -- --host 127.0.0.1 --port 5173
 ```
 
-默认代理到 `http://127.0.0.1:8000`。可用环境变量覆盖：
+默认代理到 `http://127.0.0.1:8001`。可用：
 
 ```bash
-$env:VITE_DEV_PROXY_TARGET="http://127.0.0.1:8000"
+$env:VITE_DEV_PROXY_TARGET="http://127.0.0.1:8001"
 ```
 
-3. 浏览器打开 Vite 地址（默认 `http://127.0.0.1:5173`）。无桌面壳时会走 `admin@local` / `admin` 软登录。
-
-## 说明
-
-- 侧栏含：新对话、知识库、产物、智能体、自动化、工具箱、组织、设置等（与官方一致）。
-- 职责审核 / 金标评测等平台能力请用 `apps/web`。
+浏览器打开 `http://127.0.0.1:5173`，侧栏点「职责审核」及其子菜单即可。

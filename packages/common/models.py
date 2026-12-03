@@ -32,15 +32,21 @@ class OrgScene(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     code: Mapped[str] = mapped_column(String(64), unique=True)
     name: Mapped[str] = mapped_column(String(128))
+    # 旧字段：P0 并行保留；新产品口径不再使用「挂载对照框架」
     framework_mounted: Mapped[bool] = mapped_column(Boolean, default=False)
     framework_version: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
     departments: Mapped[list["Department"]] = relationship(back_populates="scene")
     batches: Mapped[list["AuditBatch"]] = relationship(back_populates="scene")
+    org_nodes: Mapped[list["OrgNode"]] = relationship(back_populates="scene")
+    review_rules: Mapped[list["ReviewRule"]] = relationship(back_populates="scene")
+    audit_reviews: Mapped[list["AuditReview"]] = relationship(back_populates="scene")
 
 
 class Department(Base):
+    """旧扁平名录表。P0 保留供旧 ingest/pipeline 使用；新路径用 OrgNode。"""
+
     __tablename__ = "departments"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -54,16 +60,137 @@ class Department(Base):
     scene: Mapped[OrgScene] = relationship(back_populates="departments")
 
 
+class OrgNode(Base):
+    """组织树节点（设计 §2.2）。"""
+
+    __tablename__ = "org_nodes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    scene_id: Mapped[int] = mapped_column(ForeignKey("org_scenes.id"))
+    parent_id: Mapped[Optional[int]] = mapped_column(ForeignKey("org_nodes.id"), nullable=True)
+    code: Mapped[str] = mapped_column(String(64))
+    name: Mapped[str] = mapped_column(String(128))
+    level_type: Mapped[str] = mapped_column(String(64), default="department")
+    aliases: Mapped[Any] = mapped_column(JSON, default=list)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    path_cache: Mapped[str] = mapped_column(String(512), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+    scene: Mapped[OrgScene] = relationship(back_populates="org_nodes")
+    parent: Mapped[Optional["OrgNode"]] = relationship(
+        "OrgNode",
+        remote_side="OrgNode.id",
+        foreign_keys=[parent_id],
+        back_populates="children",
+    )
+    children: Mapped[list["OrgNode"]] = relationship(
+        "OrgNode",
+        foreign_keys=[parent_id],
+        back_populates="parent",
+    )
+
+
+class ReviewRule(Base):
+    """正式审核规则（设计 §2.3）。无归属不得 enabled=true。"""
+
+    __tablename__ = "review_rules"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    scene_id: Mapped[int] = mapped_column(ForeignKey("org_scenes.id"))
+    rule_key: Mapped[str] = mapped_column(String(128))
+    version: Mapped[str] = mapped_column(String(32), default="v1")
+    name: Mapped[str] = mapped_column(String(256), default="")
+    check_type: Mapped[str] = mapped_column(String(64))
+    scope_level: Mapped[str] = mapped_column(String(64), default="*")
+    scope_dept_ids: Mapped[Any] = mapped_column(JSON, default=list)
+    scope_all_in_level: Mapped[bool] = mapped_column(Boolean, default=False)
+    definition: Mapped[Any] = mapped_column(JSON, default=dict)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+    scene: Mapped[OrgScene] = relationship(back_populates="review_rules")
+
+
+class RuleSuggestion(Base):
+    """未生效的规则建议（F-16）。"""
+
+    __tablename__ = "rule_suggestions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    scene_id: Mapped[int] = mapped_column(ForeignKey("org_scenes.id"))
+    source: Mapped[str] = mapped_column(String(64), default="manual")
+    check_type: Mapped[str] = mapped_column(String(64), default="")
+    proposed_scope_level: Mapped[str] = mapped_column(String(64), default="")
+    proposed_scope_dept_ids: Mapped[Any] = mapped_column(JSON, default=list)
+    proposed_scope_all_in_level: Mapped[bool] = mapped_column(Boolean, default=False)
+    definition: Mapped[Any] = mapped_column(JSON, default=dict)
+    source_refs: Mapped[Any] = mapped_column(JSON, default=list)
+    support_stats: Mapped[Any] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(32), default="pending")
+    reject_reason: Mapped[str] = mapped_column(String(256), default="")
+    accepted_rule_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    created_from_feedback_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    decided_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    decided_by: Mapped[str] = mapped_column(String(64), default="")
+
+
+class FeedbackEvent(Base):
+    """人审经验（F-21 飞轮）。"""
+
+    __tablename__ = "feedback_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    scene_id: Mapped[int] = mapped_column(ForeignKey("org_scenes.id"))
+    audit_review_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("audit_reviews.id"), nullable=True
+    )
+    finding_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    rule_suggestion_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    actor: Mapped[str] = mapped_column(String(64), default="system")
+    action: Mapped[str] = mapped_column(String(64))
+    reason: Mapped[str] = mapped_column(Text, default="")
+    payload: Mapped[Any] = mapped_column(JSON, default=dict)
+    learnable: Mapped[bool] = mapped_column(Boolean, default=True)
+    promotion_status: Mapped[str] = mapped_column(String(32), default="recorded")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class WorkTopic(Base):
+    """常见工作主题与缺口（F-22）。"""
+
+    __tablename__ = "work_topics"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    scene_id: Mapped[int] = mapped_column(ForeignKey("org_scenes.id"))
+    title: Mapped[str] = mapped_column(String(256))
+    aliases: Mapped[Any] = mapped_column(JSON, default=list)
+    linked_rule_ids: Mapped[Any] = mapped_column(JSON, default=list)
+    status: Mapped[str] = mapped_column(String(32), default="gap")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
 class Material(Base):
     __tablename__ = "materials"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     scene_id: Mapped[int] = mapped_column(ForeignKey("org_scenes.id"))
+    # 旧字段：P0 保留
     batch_id: Mapped[Optional[int]] = mapped_column(ForeignKey("audit_batches.id"), nullable=True)
     department_name: Mapped[str] = mapped_column(String(128), default="")
+    # 新字段：组织树归属（可空，旧链路不填）
+    org_node_id: Mapped[Optional[int]] = mapped_column(ForeignKey("org_nodes.id"), nullable=True)
+    org_path: Mapped[str] = mapped_column(String(512), default="")
+    level_type: Mapped[str] = mapped_column(String(64), default="")
+    content_sha256: Mapped[str] = mapped_column(String(64), default="")
+    precheck_report: Mapped[Any] = mapped_column(JSON, default=dict)
+    uploaded_by: Mapped[str] = mapped_column(String(64), default="")
     filename: Mapped[str] = mapped_column(String(256))
     material_type: Mapped[str] = mapped_column(String(64), default="duty_list")
-    # duty_list | staffing_table（编制表预留，首期不做审核）
     storage_path: Mapped[str] = mapped_column(String(512), default="")
     version: Mapped[int] = mapped_column(Integer, default=1)
     status: Mapped[str] = mapped_column(String(32), default="uploaded")
@@ -90,10 +217,13 @@ class DutyItem(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     scene_id: Mapped[int] = mapped_column(ForeignKey("org_scenes.id"))
-    batch_id: Mapped[int] = mapped_column(ForeignKey("audit_batches.id"))
+    # 旧字段：P0 保留；新路径可只填 material_id + org_node_id
+    batch_id: Mapped[Optional[int]] = mapped_column(ForeignKey("audit_batches.id"), nullable=True)
     material_id: Mapped[Optional[int]] = mapped_column(ForeignKey("materials.id"), nullable=True)
+    org_node_id: Mapped[Optional[int]] = mapped_column(ForeignKey("org_nodes.id"), nullable=True)
+    org_path: Mapped[str] = mapped_column(String(512), default="")
     seq: Mapped[str] = mapped_column(String(32), default="")
-    department_name: Mapped[str] = mapped_column(String(128))
+    department_name: Mapped[str] = mapped_column(String(128), default="")
     office_name: Mapped[str] = mapped_column(String(128), default="")
     matter_title: Mapped[str] = mapped_column(String(256))
     duty_text: Mapped[str] = mapped_column(Text, default="")
@@ -101,16 +231,23 @@ class DutyItem(Base):
     basis: Mapped[str] = mapped_column(String(256), default="")
     remark: Mapped[str] = mapped_column(Text, default="")
     source_ref: Mapped[str] = mapped_column(String(256), default="")
+    source_page: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    source_table: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    source_row: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    source_col: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     needs_confirm: Mapped[bool] = mapped_column(Boolean, default=False)
+    content_hash: Mapped[str] = mapped_column(String(64), default="")
+    ext_fields: Mapped[Any] = mapped_column(JSON, default=dict)
 
 
 class AuditBatch(Base):
+    """旧联审批次表。P0 保留；新路径用 AuditReview。"""
+
     __tablename__ = "audit_batches"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     scene_id: Mapped[int] = mapped_column(ForeignKey("org_scenes.id"))
     name: Mapped[str] = mapped_column(String(128))
-    # draft → ingested → reviewed_machine → in_review → finalized
     status: Mapped[str] = mapped_column(String(32), default="draft")
     framework_mounted: Mapped[bool] = mapped_column(Boolean, default=False)
     framework_version: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
@@ -126,34 +263,70 @@ class AuditBatch(Base):
     findings: Mapped[list["Finding"]] = relationship(back_populates="batch")
 
 
+class AuditReview(Base):
+    """新联审对象：勾选材料，不设批次（设计 §2.10）。"""
+
+    __tablename__ = "audit_reviews"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    scene_id: Mapped[int] = mapped_column(ForeignKey("org_scenes.id"))
+    name: Mapped[str] = mapped_column(String(128), default="")
+    status: Mapped[str] = mapped_column(String(32), default="draft")
+    material_ids: Mapped[Any] = mapped_column(JSON, default=list)
+    rules_used: Mapped[Any] = mapped_column(JSON, default=list)
+    coverage_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    model_version: Mapped[str] = mapped_column(String(64), default="off")
+    precheck_summary: Mapped[Any] = mapped_column(JSON, default=dict)
+    pipeline_trace: Mapped[Any] = mapped_column(JSON, default=list)
+    skipped_stages: Mapped[Any] = mapped_column(JSON, default=list)
+    assignee: Mapped[str] = mapped_column(String(64), default="")
+    return_note: Mapped[str] = mapped_column(Text, default="")
+    report_manifest_sha256: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    finalized_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+    scene: Mapped[OrgScene] = relationship(back_populates="audit_reviews")
+    findings: Mapped[list["Finding"]] = relationship(back_populates="review")
+
+
 class Finding(Base):
     __tablename__ = "findings"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    batch_id: Mapped[int] = mapped_column(ForeignKey("audit_batches.id"))
+    # 旧字段：P0 保留
+    batch_id: Mapped[Optional[int]] = mapped_column(ForeignKey("audit_batches.id"), nullable=True)
+    # 新字段
+    audit_review_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("audit_reviews.id"), nullable=True
+    )
     finding_key: Mapped[str] = mapped_column(String(64))
     category: Mapped[str] = mapped_column(String(32))
     matter: Mapped[str] = mapped_column(String(256), default="")
     summary: Mapped[str] = mapped_column(Text, default="")
     departments: Mapped[Any] = mapped_column(JSON, default=list)
+    org_node_ids: Mapped[Any] = mapped_column(JSON, default=list)
     evidence: Mapped[Any] = mapped_column(JSON, default=list)
+    rule_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    rule_key: Mapped[str] = mapped_column(String(128), default="")
+    rule_version: Mapped[str] = mapped_column(String(32), default="")
+    rule_scope: Mapped[Any] = mapped_column(JSON, default=dict)
     strategy: Mapped[str] = mapped_column(String(64), default="structural_rules")
     confidence: Mapped[str] = mapped_column(String(16), default="high")
     conflict_type: Mapped[str] = mapped_column(String(64), default="")
     cluster_key: Mapped[str] = mapped_column(String(128), default="")
     llm_suggestion: Mapped[str] = mapped_column(Text, default="")
-    # 企业级审核字段
     severity: Mapped[str] = mapped_column(String(16), default="yellow")
-    # red | yellow | green
     review_hint: Mapped[str] = mapped_column(Text, default="")
     strategy_trace: Mapped[Any] = mapped_column(JSON, default=list)
     channels: Mapped[Any] = mapped_column(JSON, default=list)
-    # 命中通道：structural / graph / semantic / llm / framework / kb
+    source_kind: Mapped[str] = mapped_column(String(64), default="cross_check")
     needs_human: Mapped[bool] = mapped_column(Boolean, default=True)
     human_status: Mapped[str] = mapped_column(String(32), default="pending")
     human_note: Mapped[str] = mapped_column(Text, default="")
+    decision_version: Mapped[int] = mapped_column(Integer, default=0)
 
-    batch: Mapped[AuditBatch] = relationship(back_populates="findings")
+    batch: Mapped[Optional[AuditBatch]] = relationship(back_populates="findings")
+    review: Mapped[Optional[AuditReview]] = relationship(back_populates="findings")
 
 
 class AuditEvent(Base):
@@ -161,10 +334,29 @@ class AuditEvent(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     batch_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    audit_review_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     actor: Mapped[str] = mapped_column(String(64), default="system")
     action: Mapped[str] = mapped_column(String(128))
     detail: Mapped[Any] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+def validate_review_rule_scope(
+    *,
+    scope_level: str,
+    scope_dept_ids: list | None,
+    scope_all_in_level: bool,
+    enabled: bool,
+) -> None:
+    """启用规则前校验归属；无归属不得 enabled。"""
+    if not enabled:
+        return
+    level = (scope_level or "").strip()
+    if not level:
+        raise ValueError("启用规则必须指定适用层级 scope_level")
+    depts = list(scope_dept_ids or [])
+    if level != "*" and not scope_all_in_level and not depts:
+        raise ValueError("启用规则须指定部门列表，或声明该层全部部门")
 
 
 def make_session_factory(db_url: str = "sqlite:///./data/duty_platform.db"):
@@ -187,11 +379,37 @@ def make_session_factory(db_url: str = "sqlite:///./data/duty_platform.db"):
             _ensure_sqlite_column(conn, "findings", "strategy_trace", "JSON")
             _ensure_sqlite_column(conn, "findings", "channels", "JSON")
             _ensure_sqlite_column(conn, "findings", "needs_human", "BOOLEAN DEFAULT 1")
+            _ensure_sqlite_column(conn, "findings", "audit_review_id", "INTEGER")
+            _ensure_sqlite_column(conn, "findings", "org_node_ids", "JSON")
+            _ensure_sqlite_column(conn, "findings", "rule_id", "INTEGER")
+            _ensure_sqlite_column(conn, "findings", "rule_key", "VARCHAR(128) DEFAULT ''")
+            _ensure_sqlite_column(conn, "findings", "rule_version", "VARCHAR(32) DEFAULT ''")
+            _ensure_sqlite_column(conn, "findings", "rule_scope", "JSON")
+            _ensure_sqlite_column(conn, "findings", "source_kind", "VARCHAR(64) DEFAULT 'cross_check'")
+            _ensure_sqlite_column(conn, "findings", "decision_version", "INTEGER DEFAULT 0")
             _ensure_sqlite_column(conn, "audit_batches", "model_version", "VARCHAR(64) DEFAULT ''")
             _ensure_sqlite_column(conn, "audit_batches", "precheck_report", "JSON")
             _ensure_sqlite_column(conn, "audit_batches", "pipeline_trace", "JSON")
             _ensure_sqlite_column(conn, "audit_batches", "assignee", "VARCHAR(64) DEFAULT ''")
             _ensure_sqlite_column(conn, "audit_batches", "return_note", "TEXT DEFAULT ''")
+            _ensure_sqlite_column(conn, "materials", "org_node_id", "INTEGER")
+            _ensure_sqlite_column(conn, "materials", "org_path", "VARCHAR(512) DEFAULT ''")
+            _ensure_sqlite_column(conn, "materials", "level_type", "VARCHAR(64) DEFAULT ''")
+            _ensure_sqlite_column(conn, "materials", "content_sha256", "VARCHAR(64) DEFAULT ''")
+            _ensure_sqlite_column(conn, "materials", "precheck_report", "JSON")
+            _ensure_sqlite_column(conn, "materials", "uploaded_by", "VARCHAR(64) DEFAULT ''")
+            _ensure_sqlite_column(conn, "duty_items", "org_node_id", "INTEGER")
+            _ensure_sqlite_column(conn, "duty_items", "org_path", "VARCHAR(512) DEFAULT ''")
+            _ensure_sqlite_column(conn, "duty_items", "source_page", "INTEGER")
+            _ensure_sqlite_column(conn, "duty_items", "source_table", "INTEGER")
+            _ensure_sqlite_column(conn, "duty_items", "source_row", "INTEGER")
+            _ensure_sqlite_column(conn, "duty_items", "source_col", "INTEGER")
+            _ensure_sqlite_column(conn, "duty_items", "content_hash", "VARCHAR(64) DEFAULT ''")
+            _ensure_sqlite_column(conn, "duty_items", "ext_fields", "JSON")
+            _ensure_sqlite_column(conn, "audit_events", "audit_review_id", "INTEGER")
+            # 旧库 duty_items / findings 的 batch_id 可能是 NOT NULL；组织树入库不再填批次。
+            _ensure_sqlite_nullable(conn, "duty_items", "batch_id")
+            _ensure_sqlite_nullable(conn, "findings", "batch_id")
     return sessionmaker(bind=engine, autoflush=False, autocommit=False, future=True)
 
 
@@ -201,3 +419,41 @@ def _ensure_sqlite_column(conn, table: str, column: str, ddl_type: str) -> None:
     cols = {r[1] for r in conn.execute(text(f"PRAGMA table_info({table})")).fetchall()}
     if cols and column not in cols:
         conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl_type}"))
+
+
+def _ensure_sqlite_nullable(conn, table: str, column: str) -> None:
+    """SQLite 把某列从 NOT NULL 改成可空（重建表）。"""
+    from sqlalchemy import text
+
+    info = conn.execute(text(f"PRAGMA table_info({table})")).fetchall()
+    if not info:
+        return
+    target = next((r for r in info if r[1] == column), None)
+    # PRAGMA: cid, name, type, notnull, dflt_value, pk
+    if target is None or int(target[3] or 0) == 0:
+        return
+
+    cols = [str(r[1]) for r in info]
+    col_list = ", ".join(f'"{c}"' for c in cols)
+    tmp = f"{table}__nullable_{column}"
+    conn.execute(text("PRAGMA foreign_keys=OFF"))
+    conn.execute(text(f'DROP TABLE IF EXISTS "{tmp}"'))
+    # 用现有行结构建新表，再把目标列改成可空
+    type_parts = []
+    for r in info:
+        name, typ, notnull, dflt, pk = r[1], r[2] or "", int(r[3] or 0), r[4], int(r[5] or 0)
+        piece = f'"{name}" {typ or "TEXT"}'
+        if pk:
+            piece += " PRIMARY KEY"
+        elif name == column:
+            pass  # 故意不加 NOT NULL
+        elif notnull:
+            piece += " NOT NULL"
+        if dflt is not None:
+            piece += f" DEFAULT {dflt}"
+        type_parts.append(piece)
+    conn.execute(text(f'CREATE TABLE "{tmp}" ({", ".join(type_parts)})'))
+    conn.execute(text(f'INSERT INTO "{tmp}" ({col_list}) SELECT {col_list} FROM "{table}"'))
+    conn.execute(text(f'DROP TABLE "{table}"'))
+    conn.execute(text(f'ALTER TABLE "{tmp}" RENAME TO "{table}"'))
+    conn.execute(text("PRAGMA foreign_keys=ON"))

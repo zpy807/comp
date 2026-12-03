@@ -4,9 +4,28 @@ import { existsSync } from 'node:fs'
 import { execSync } from 'node:child_process'
 import { copyPdfJsAssets } from './scripts/copy-pdfjs-wasm.mjs'
 import { createRequire } from 'node:module'
-import { defineConfig, type Plugin } from 'vite'
+import { defineConfig, transformWithEsbuild, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import vueJsx from '@vitejs/plugin-vue-jsx'
+
+/** 职责审核 React 页（.jsx）单独用 esbuild 转 JSX，避开 Vue JSX 插件冲突。 */
+function dutyReactJsx(): Plugin {
+  const isDutyJsx = (id: string) =>
+    (id.includes('/apps/web/') || id.includes('\\apps\\web\\') || id.includes('/src/duty-entry.jsx') || id.includes('\\src\\duty-entry.jsx'))
+    && (id.endsWith('.jsx') || id.includes('.jsx?'))
+  return {
+    name: 'duty-react-jsx',
+    enforce: 'pre',
+    async transform(code, id) {
+      if (!isDutyJsx(id)) return null
+      return transformWithEsbuild(code, id, {
+        loader: 'jsx',
+        jsx: 'automatic',
+        jsxImportSource: 'react',
+      })
+    },
+  }
+}
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const require = createRequire(import.meta.url)
@@ -51,7 +70,8 @@ function embedHtmlDevFallback(): Plugin {
 const DEV_PROXY_TARGET =
   process.env.VITE_DEV_PROXY_TARGET ||
   process.env.FRONTEND_BACKEND_URL ||
-  'http://127.0.0.1:8000'
+  // 默认打到当前常起的 API；旧 8000 进程常缺 agent-chat
+  'http://127.0.0.1:8001'
 
 function resolveVueOfficePptxEntry(): string {
   try {
@@ -121,6 +141,7 @@ export default defineConfig({
       input: {
         main: resolve(__dirname, 'index.html'),
         embed: resolve(__dirname, 'embed.html'),
+        duty: resolve(__dirname, 'duty.html'),
       },
       output: {
         manualChunks(id) {
@@ -139,8 +160,12 @@ export default defineConfig({
     },
   },
   plugins: [
+    dutyReactJsx(),
     vue(),
-    vueJsx(),
+    // Vue 侧只用 .tsx；职责 React 的 .jsx 由 dutyReactJsx 处理。
+    vueJsx({
+      include: [/\.tsx$/],
+    }),
     embedHtmlDevFallback(),
     pdfJsAssets(),
   ],
@@ -154,6 +179,10 @@ export default defineConfig({
   server: {
     port: 5173,
     host: true,
+    // 允许 import apps/web 下的职责 React 源码
+    fs: {
+      allow: [resolve(__dirname, '..'), resolve(__dirname, '../..')],
+    },
     // 代理配置，用于开发环境
     proxy: {
       '/mcp/': {

@@ -26,18 +26,45 @@
 | QA-1 | 事件链与插件骨架 | 已一致（阶段顺序 + Rerank→Wiki→Affinity；取消优先兜底；有同题自测） |
 | QA-2 | HasKnowledgeRetrievalScope / SearchTargets / 纯聊天 | 已一致（权限图 + 标签 `ListKnowledgeIDsByTagIDs` 失败硬报错 + 共享智能体 tag 收紧；有同题自测） |
 | QA-3 | Search / Rerank / Merge / FILTER_TOP_K | 已一致（向量模型分组/整库一次搜/图查询硬路径/低召回后置 expansion；Rerank MMR+FAQ+图像 kept_by+诊断；Merge 历史注入+partial overlap+citation；父槽默认 false；有同题自测） |
-| QA-4 | Fallback fixed/model | 对照中（fixed/model + 取消不写兜底已有；model 兜底仍同步执行，缺 modelcontext 编码） |
-| QA-5 | IntoChat / SummaryConfig / NoMatchPrefix | 对照中（不再拼 no_match_prefix；仍缺 ValidateInput / attachContextImages / persistRenderedContent） |
-| QA-6 | references 在 answer 前发出 | 对照中（顺序对齐；进度仍偏批量吐出） |
+| QA-4 | Fallback fixed/model | 对照中（fixed/model + 取消不写兜底已有；model 兜底已走 prepareFallbackMessages + ProtocolPrompt/Encode/Decode；完整 StreamDecoder/资源/MCP 编解码仍弱） |
+| QA-5 | IntoChat / SummaryConfig / NoMatchPrefix | 对照中（不再拼 no_match_prefix；已补 ValidateInput / attachContextImages / persistRenderedContent；ReadChunkImage 已走 local/storage 本地仓解析，有同题金标；http 远程下载 / 多后端仍弱） |
+| QA-6 | references 在 answer 前发出 | 对照中（references→answer 顺序有同题自测；检索进度已按官方合并为一次 knowledge_search；SSE 分片节奏仍可再压） |
 | QA-7 | LOAD_HISTORY | 已一致（UploadOnlyQuestion / caption / 附件 BuildPrompt；有同题自测） |
-| QA-7b | MEMORY_RECALL | 对照中（插件主路径有；Recall 层 agent/scope/追踪仍弱） |
+| QA-7b | MEMORY_RECALL | 对照中（插件主路径有；Recall 已认智能体关闭 + memory.recall span；ResolveScope 已按官方跟 Caller 工作区/Principal.StorageID，有同题金标） |
 | QA-7c | QUERY_UNDERSTAND | 已一致（BEGIN 历史模板 / 本轮附件 / asker_background / 双层 intent / caption 回写；有同题自测） |
-| QA-7d | WEB_FETCH / DATA_ANALYSIS | 对照中（SSRF + url/link/id；FileStore 读表；无官方 provider fetch 注册表 / 完整 storageResolver） |
-| QA-8 | conversation 默认值 + `applyAgentOverrides` + 入口 | 对照中（入口组装 + tag 硬失败 + 共享 tag 收紧已有；Redis 沙箱租约仍仅 busy gate） |
+| QA-7d | WEB_FETCH / DATA_ANALYSIS | 对照中（SSRF + url/link/id；FileStore 读表；WebSearchService.Resolve；`storageurl` 本地仓 + HMAC `SignFileURL`；web_search→`url://N`→web_fetch 解析有同题金标；data 临时视图+Cast 白名单有同题金标；完整多后端对象存储 / 资源目录仍弱） |
+| QA-8 | conversation 默认值 + `applyAgentOverrides` + 入口 | 对照中（conversation 默认→智能体覆盖有同题自测；入口组装/tag 硬失败已有；Redis BeginSessionTurn 故意降级为 busy gate，与官方「沙箱不可用仍放行」一致） |
 
-## 其余模块（一律未对齐，直至官方对拍完成）
+## Step3 后端模块（按依赖序）
 
-知识库、分块、检索引擎、模型、Agent、Wiki、图谱、评测、认证、自动化、记忆、可观测、docreader、ASR、IM、MCP、沙箱 —— 状态均为 **未对齐**。
+| ID | 项 | 状态 |
+| --- | --- | --- |
+| M-KB | 知识库/知识管理主路径 | 对照中（配置/入库/FAQ/配额/移动门禁有同题；分块编辑已按官方放开 OCR/说明 + 禁增图/删图停用子块金标） |
+| M-CHUNK | 自适应分块 | 对照中（策略链自测绿；须再压官方同题） |
+| M-RETR | 检索引擎 | 对照中（postgres 默认 + 融合自测绿；外部引擎仍弱） |
+| M-MODEL | 模型管理 | 对照中（CRUD/删除护栏自测绿） |
+| M-AGENT | Agent 引擎 | 对照中（HITL / resume 409 / 回放聚合；web_fetch 批量+落盘+straggler+`url://`；data SQL 门禁+临时视图+Cast；协作 spawn/父邮箱/父租约；`storageurl` + 本地 FileServiceResolver + HMAC；MemoryStreamManager 挂 continue-stream；Redis streamManager / 协作持久恢复 / 多后端对象存储仍弱） |
+| M-WIKI | Wiki | 对照中（parity 自测绿；工具写读搜通） |
+| M-GRAPH | 图谱 | 对照中（parity 自测绿；Agent 图谱查询通） |
+| M-MEM | 记忆 | 对照中（ResolveScope 已按官方 Caller/StorageID，有同题金标） |
+| M-AUTO | 自动化 | 对照中（CRUD/触发器/审批流自测绿；策略枚举与审批超时上下限有同题金标；调度租约仍弱） |
+| M-OBS | 可观测/评测 | 对照中（自测绿） |
+| M-INFRA | Redis 租约 / 对象存储 / MCP / 沙箱 | 未对齐（**故意降级 / Scope A 非目标**：Redis 持久租约与 streamManager、多后端对象存储、MCP 编解码、沙箱执行；本地 HMAC 预签名已落在 QA-7d / storageurl，不阻塞 Scope A 收口） |
+
+## Step4 前端（weknora-web）
+
+| ID | 项 | 状态 |
+| --- | --- | --- |
+| FE-1 | 单元冒烟（continue-stream / streame / 会话加载） | 已一致（`node --test` streame / overlap / sessionLoad **39 passed**；补了 `historyPagination.ts` 后缀） |
+| FE-2 | 浏览器：登录 → 知识库列表 → 对话 | 已一致（代理打到含 `agent-chat` 的 API 后可出检索回答；`/api/health.routes` 可自检） |
+| FE-3 | 浏览器：Agent HITL 续跑挂接 | 已一致（智能推理挂起 ask_user → 提交后前端挂 `continue-stream?resume_pending_id=`；金标 `test_hitl_ask_user_resolve_continue_stream` 绿） |
+
+## Step5 收口
+
+- 后端核心 parity 回归：`test_agent_*` / `continue_stream` / KB / retrieval / models / memory / automation **84 passed**。
+- 前端 FE-1 `node --test` streame / overlap / sessionLoad 保持绿；浏览器 FE-2/FE-3 已在本轮打通。
+- 仍开：`M-INFRA` 故意降级项（Redis 持久租约/stream、多后端对象存储、MCP、沙箱），以及清单里标注「仍弱」的非阻塞项。
+- 本轮补丁：协作父邮箱+父租约、本地 FileServiceResolver、MemoryStreamManager 挂 continue-stream、web_fetch 落盘+straggler、`url://` 句柄、data 临时视图+Cast、本地 `SignFileURL` HMAC 均有同题金标。
 
 ## 职责自建
 

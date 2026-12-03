@@ -271,6 +271,9 @@ def test_confirm_write_approve_and_reject(tmp_path: Path):
 
 
 def test_web_search_and_fetch_mocked():
+    from weknora.agent.tools.web import reset_web_fetch_cache_for_tests
+
+    reset_web_fetch_cache_for_tests()
     reg = build_registry(["web_search", "web_fetch"])
     ctx = ToolContext()
 
@@ -283,12 +286,81 @@ def test_web_search_and_fetch_mocked():
     with patch("weknora.agent.tools.web.duckduckgo_search", side_effect=fake_search):
         r = reg.execute(ctx, "web_search", {"query": "weknora"})
     assert r.success
-    assert "example.com" in r.output
+    assert "url://1" in r.output
+    rows = (r.data or {}).get("results") or []
+    assert rows and rows[0].get("url") == "url://1"
+    assert rows[0].get("source_url") == "https://example.com/a"
 
-    with patch("weknora.agent.tools.web._http_get", side_effect=fake_get):
+    with patch("weknora.agent.tools.web._http_get", side_effect=fake_get) as mocked:
+        # 对照官方：搜到的 url://N 可被 web_fetch 还原成真实 URL
+        by_handle = reg.execute(ctx, "web_fetch", {"items": [{"url": "url://1"}]})
+        assert by_handle.success, by_handle.error
+        assert "Hello Page" in by_handle.output
+        assert mocked.call_args[0][0] == "https://example.com/a"
+
         f = reg.execute(ctx, "web_fetch", {"url": "https://example.com/a"})
     assert f.success
     assert "Hello Page" in f.output
+
+
+def test_web_fetch_items_batch_offset_and_gates():
+    """对照官方 WebFetch：items 批量、offset/limit、重复跳过、句柄拒绝。"""
+    from weknora.agent.tools.web import reset_web_fetch_cache_for_tests
+
+    reset_web_fetch_cache_for_tests()
+    reg = build_registry(["web_fetch"])
+    ctx = ToolContext()
+    long_body = "ABCDEFGHIJ" * 200  # 2000 chars
+
+    def fake_get(url, *, timeout=15.0):
+        return 200, url, f"<html><body>{long_body}</body></html>"
+
+    with patch("weknora.agent.tools.web._http_get", side_effect=fake_get):
+        empty = reg.execute(ctx, "web_fetch", {"items": []})
+        assert not empty.success
+        assert "1 to 8" in (empty.error or empty.output)
+
+        too_many = reg.execute(
+            ctx,
+            "web_fetch",
+            {"items": [{"url": f"https://example.com/{i}"} for i in range(9)]},
+        )
+        assert not too_many.success
+
+        handle = reg.execute(ctx, "web_fetch", {"items": [{"url": "url://3"}]})
+        assert not handle.success
+        assert handle.data["results"][0]["error_code"] == "unknown_page_reference"
+
+        batch = reg.execute(
+            ctx,
+            "web_fetch",
+            {
+                "items": [
+                    {"url": "https://example.com/a", "limit": 10},
+                    {"url": "https://example.com/a", "limit": 10},
+                    {"url": "https://example.com/a", "offset": 10, "limit": 5},
+                ]
+            },
+        )
+        assert batch.success
+        data = batch.data or {}
+        assert data.get("successful_count") == 2
+        assert data.get("skipped_count") == 1
+        rows = data.get("results") or []
+        assert rows[0]["raw_content"] == long_body[:10]
+        assert rows[0].get("next_offset") == 10
+        assert rows[1]["status"] == "skipped"
+        assert rows[2]["raw_content"] == long_body[10:15]
+        assert rows[2]["offset"] == 10
+
+        # 双编码 items 字符串
+        wrapped = reg.execute(
+            ctx,
+            "web_fetch",
+            {"items": json.dumps([{"url": "https://example.com/b", "limit": 4}])},
+        )
+        assert wrapped.success
+        assert (wrapped.data or {}).get("results")[0]["raw_content"] == long_body[:4]
 
 
 def test_wiki_write_search_read_roundtrip(tmp_path: Path):
@@ -381,6 +453,41 @@ def test_data_schema_and_select_csv(tmp_path: Path):
         rows = (analysis.data or {}).get("rows") or []
         assert any(str(r.get("name")) == "Bob" for r in rows)
 
+        # 对照官方 validateDataAnalysisSQL / DuckDBFileRead / Cast 白名单
+        rejects = [
+            "WITH x AS (SELECT 1) SELECT * FROM dataset",
+            "SELECT read_text('/etc/passwd') FROM dataset",
+            "SELECT * FROM (SELECT * FROM read_csv('/tmp/x')) AS f",
+            "SELECT * FROM other_table",
+            "DROP TABLE dataset",
+            "SELECT * FROM dataset; DELETE FROM dataset",
+            "SELECT amount::pg_lsn FROM dataset",
+            'SELECT amount::"pg_catalog.int4" FROM dataset',
+            "SELECT CAST(read_text('/etc/passwd') AS VARCHAR) FROM dataset",
+        ]
+        for bad in rejects:
+            denied = reg.execute(
+                ctx, "data_analysis", {"knowledge_id": kn.id, "sql": bad}
+            )
+            assert not denied.success, bad
+
+        cast_ok = reg.execute(
+            ctx,
+            "data_analysis",
+            {
+                "knowledge_id": kn.id,
+                "sql": "SELECT CAST(score AS INTEGER) AS s FROM dataset WHERE name = 'Bob'",
+            },
+        )
+        assert cast_ok.success, cast_ok.error
+        # 临时视图仍可查物理表名（内部兼容）
+        via_physical = reg.execute(
+            ctx,
+            "data_analysis",
+            {"knowledge_id": kn.id, "sql": 'SELECT name FROM "_physical" LIMIT 1'},
+        )
+        assert via_physical.success, via_physical.error
+
 
 def test_spawn_wait_collaboration_status():
     reset_collaboration_for_tests()
@@ -390,11 +497,21 @@ def test_spawn_wait_collaboration_status():
     bus.subscribe(events.append)
     ctx = ToolContext(session_id="parent-sess", event_bus=bus, access_level="auto_write")
     spawned = reg.execute(
-        ctx, "spawn_agent", {"name": "research", "query": "整理要点"}
+        ctx, "spawn_agent", {"task_name": "research", "message": "整理要点"}
     )
     assert spawned.success, spawned.error
-    waited = reg.execute(ctx, "wait_agent", {"name": "research", "timeout": 5})
+    assert (spawned.data or {}).get("agent_path") == "/root/research"
+    waited = reg.execute(ctx, "wait_agent", {"name": "research", "timeout_ms": 5000})
     assert waited.success, waited.error
+    assert '"updated":true' in (waited.output or "")
+    # wait 不投递正文；Poll 才推进 Seen
+    from weknora.agent.tools.collab_tools import _binding
+
+    b = _binding(ctx)
+    assert b.Seen == 0
+    polled = b.Poll()
+    assert polled
+    assert polled[0].kind in {"succeeded", "failed", "interrupted"}
     listed = reg.execute(ctx, "list_agents", {})
     assert listed.success
     rev1 = (listed.data or {}).get("revision") or 0
@@ -406,7 +523,186 @@ def test_spawn_wait_collaboration_status():
     assert revisions[-1] >= revisions[0]
 
 
+def test_child_send_message_reaches_parent_before_completion():
+    """对照官方 TestChildSendMessageReachesParentBeforeCompletion。"""
+    reset_collaboration_for_tests()
+    from weknora.agent.collaboration import Binding, get_collaboration_runtime
+    from weknora.agent.tools.collab_tools import _binding
+
+    reg = build_registry(["spawn_agent", "send_message", "wait_agent", "interrupt_agent"])
+    parent_ctx = ToolContext(session_id="mail-parent", access_level="auto_write")
+    spawned = reg.execute(
+        parent_ctx, "spawn_agent", {"task_name": "research", "message": "work"}
+    )
+    assert spawned.success, spawned.error
+    child_id = (spawned.data or {}).get("task_id") or (spawned.data or {}).get("member_id")
+    assert child_id
+
+    child_ctx = ToolContext(
+        session_id="mail-parent",
+        access_level="auto_write",
+    )
+    child_ctx.group_id = parent_ctx.group_id if getattr(parent_ctx, "group_id", "") else f"group-{parent_ctx.session_id}"
+    child_ctx.child_task_id = child_id
+    child_ctx.tool_call_id = "call-msg-1"
+
+    for _ in range(2):  # 同 key 重放不重复
+        r = reg.execute(
+            child_ctx,
+            "send_message",
+            {"target": "/root", "message": "Sources checked; one article is unavailable."},
+        )
+        assert r.success, r.error
+
+    parent_b = _binding(parent_ctx)
+    waited = reg.execute(parent_ctx, "wait_agent", {"timeout_ms": 2000})
+    assert waited.success
+    assert '"updated":true' in (waited.output or "")
+    assert parent_b.Seen == 0
+
+    recovered = Binding(get_collaboration_runtime(), parent_b.group_id)
+    events = recovered.Poll()
+    assert len(events) == 1
+    assert events[0].kind == "message"
+    assert events[0].from_name == "research"
+    assert events[0].content == "Sources checked; one article is unavailable."
+
+    # 终态后同 key 再发应失败
+    reg.execute(parent_ctx, "interrupt_agent", {"name": "research"})
+    late = reg.execute(
+        child_ctx,
+        "send_message",
+        {"target": "/root", "message": "late finding"},
+    )
+    assert not late.success
+
+
+def test_wait_only_returns_notification_and_poll_delivers_body():
+    """对照官方 TestWaitOnlyReturnsNotificationAndRuntimeStillDeliversBody。"""
+    reset_collaboration_for_tests()
+    from weknora.agent.tools.collab_tools import _binding
+
+    reg = build_registry(["spawn_agent", "wait_agent", "interrupt_agent"])
+    ctx = ToolContext(session_id="wait-flags", access_level="auto_write")
+    spawned = reg.execute(ctx, "spawn_agent", {"task_name": "one", "message": "q"})
+    assert spawned.success, spawned.error
+    interrupted = reg.execute(ctx, "interrupt_agent", {"name": "one"})
+    assert interrupted.success, interrupted.error
+    waited = reg.execute(ctx, "wait_agent", {"timeout_ms": 1000})
+    assert waited.success
+    assert '"updated":true' in (waited.output or "")
+    assert '"interrupted":false' in (waited.output or "")
+    b = _binding(ctx)
+    assert b.Seen == 0
+    events = b.Poll()
+    assert len(events) == 1
+    assert events[0].kind == "interrupted"
+
+
+def test_collaboration_spawn_gates_match_official():
+    """对照官方 Spawn：任务名正则、空消息、16 上限、timeout_ms 范围。"""
+    reset_collaboration_for_tests()
+    reg = build_registry(
+        ["spawn_agent", "wait_agent", "followup_task", "send_message", "interrupt_agent"]
+    )
+    ctx = ToolContext(session_id="gate-sess", access_level="auto_write")
+
+    bad_name = reg.execute(
+        ctx, "spawn_agent", {"task_name": "Bad-Name", "message": "x"}
+    )
+    assert not bad_name.success
+
+    empty = reg.execute(ctx, "spawn_agent", {"task_name": "ok_name", "message": "  "})
+    assert not empty.success
+
+    huge = reg.execute(
+        ctx,
+        "spawn_agent",
+        {"task_name": "ok_name", "message": "x" * 16001},
+    )
+    assert not huge.success
+
+    bad_timeout = reg.execute(ctx, "wait_agent", {"timeout_ms": 100})
+    assert not bad_timeout.success
+    assert "timeout_ms" in (bad_timeout.error or "")
+
+    for i in range(16):
+        r = reg.execute(
+            ctx,
+            "spawn_agent",
+            {"task_name": f"child_{i}", "message": f"job {i}"},
+        )
+        assert r.success, r.error
+    seventeenth = reg.execute(
+        ctx, "spawn_agent", {"task_name": "child_16", "message": "overflow"}
+    )
+    assert not seventeenth.success
+    assert "16" in (seventeenth.error or seventeenth.output)
+
+    # 等任一子任务结束（官方无 target）
+    any_wait = reg.execute(ctx, "wait_agent", {"timeout_ms": 5000})
+    assert any_wait.success or any_wait.data.get("timed_out") is False or any_wait.data.get(
+        "updated"
+    )
+
+    target = reg.execute(
+        ctx,
+        "send_message",
+        {"target": "/root/child_0", "message": "ping"},
+    )
+    assert target.success, target.error
+
+
 def test_system_capabilities_websearch_on(tmp_path: Path):
     c = _app(tmp_path)
     caps = c.get("/api/v1/system/capabilities").json()["data"]["capabilities"]
     assert caps["settings.websearch"]["supported"] is True
+
+
+def test_continue_stream_resume_pending_gates(tmp_path: Path):
+    """对照官方 ContinueStreamWaitsForApprovedSegment：未就绪 409 / 有标记放行。"""
+    from weknora.agent.stream_queue import get_resume_hub, reset_resume_hub_for_tests
+
+    c = _app(tmp_path)
+    reset_resume_hub_for_tests()
+
+    missing = c.get(
+        "/api/v1/sessions/continue-stream/sess-cs",
+        params={"message_id": "asst-cs", "resume_pending_id": "p-new"},
+    )
+    assert missing.status_code == 409, missing.text
+
+    no_msg = c.get("/api/v1/sessions/continue-stream/sess-cs")
+    assert no_msg.status_code == 400
+
+    hub = get_resume_hub()
+    q = hub.create(session_id="sess-cs", message_id="asst-cs", pending_id="p-ready")
+    q.push(
+        {
+            "id": "r1",
+            "response_type": "agent_query",
+            "data": {"resume_pending_id": "p-ready"},
+        }
+    )
+    q.push(
+        {
+            "id": "r1",
+            "response_type": "complete",
+            "done": True,
+            "data": {"final_content": "done"},
+        }
+    )
+    q.close()
+
+    wrong = c.get(
+        "/api/v1/sessions/continue-stream/sess-cs",
+        params={"message_id": "asst-cs", "resume_pending_id": "p-other"},
+    )
+    assert wrong.status_code == 409, wrong.text
+
+    ok = c.get(
+        "/api/v1/sessions/continue-stream/sess-cs",
+        params={"message_id": "asst-cs", "resume_pending_id": "p-ready"},
+    )
+    assert ok.status_code == 200, ok.text
+    assert "complete" in ok.text

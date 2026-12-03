@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { computed, ref } from 'vue'
-import { historyHasMoreAfterAttempt } from '../../utils/historyPagination'
+import { historyHasMoreAfterAttempt } from '../../utils/historyPagination.ts'
 
 // Exercise the page's actual load and route handlers with deferred transports.
 const source = readFileSync(new URL('./index.vue', import.meta.url), 'utf8')

@@ -139,7 +139,7 @@
                     >
                         <div class="session-list-row session-list-row--flat">
                             <div class="session-list-row__body">
-                                <span class="submenu_title">{{ child.title || child.titleKey }}</span>
+                                <span class="submenu_title">{{ child.titleKey ? t(child.titleKey) : child.title }}</span>
                             </div>
                         </div>
                     </div>

@@ -374,6 +374,7 @@ class WekMessage(WekBase):
     agent_steps: Mapped[Any] = mapped_column(JSON, default=list)
     attachment_ids: Mapped[Any] = mapped_column(JSON, default=list)
     meta: Mapped[Any] = mapped_column(JSON, default=dict)
+    rendered_content: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
@@ -1008,3 +1009,9 @@ def _sqlite_add_missing_columns(engine, db_url: str) -> None:
         _ensure("wek_wiki_pages", _WIKI_PAGE_EXTRA_COLS)
         _ensure("wek_wiki_issues", _WIKI_ISSUE_EXTRA_COLS)
         _ensure("wek_memory_items", _MEMORY_ITEM_EXTRA_COLS)
+        _ensure(
+            "wek_messages",
+            {
+                "rendered_content": "TEXT DEFAULT ''",
+            },
+        )

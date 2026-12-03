@@ -219,6 +219,111 @@ def mount_soft_compat(app) -> None:
             }
         )
 
+    @router.get("/sandbox-configs")
+    def list_sandbox_configs():
+        # 本地联调未接沙箱；空列表表示「不启用沙箱」
+        return _ok([])
+
+    @router.get("/tenants/kv/prompt-templates")
+    def prompt_templates():
+        default_system = {
+            "id": "default",
+            "name": "默认",
+            "description": "本地联调默认系统提示词",
+            "content": "你是一个有帮助的助手。",
+            "default": True,
+        }
+        return _ok(
+            {
+                "system_prompt": [default_system],
+                "context_template": [],
+                "rewrite": [],
+                "fallback": [],
+                "agent_system_prompt": [
+                    {
+                        "id": "agent-default",
+                        "name": "默认智能推理",
+                        "description": "本地联调默认",
+                        "content": "你是一个能多步推理并调用工具的助手。",
+                        "default": True,
+                    }
+                ],
+            }
+        )
+
+    @router.get("/skills/catalog")
+    def skills_catalog():
+        return _ok([])
+
+    @router.get("/skills")
+    def list_skills():
+        return {"success": True, "data": [], "skills_available": False}
+
+    @router.get("/image-attrs/schema")
+    def image_attrs_schema():
+        # 与前端 FALLBACK_IMAGE_ATTR_SCHEMA 对齐，供知识库图像处理面板读取
+        return _ok(
+            {
+                "version": "attrs/2",
+                "prompt": "observe/1",
+                "attributes": [
+                    {
+                        "name": "contain.text",
+                        "type": "extent",
+                        "values": [
+                            {
+                                "value": "none",
+                                "label": "None",
+                                "description": "no text at all",
+                            },
+                            {
+                                "value": "sparse",
+                                "label": "Sparse",
+                                "description": "a few words — a logo, a road sign, a single label",
+                            },
+                            {
+                                "value": "block",
+                                "label": "Block",
+                                "description": "a block of body text — a screenshot, a table, a document page",
+                            },
+                        ],
+                        "question": "",
+                        "label": "Text in the image",
+                        "description": "How much body text the picture itself carries.",
+                        "consumers": ["ocr"],
+                    },
+                    {
+                        "name": "contain.data_visual",
+                        "type": "presence",
+                        "values": [
+                            {
+                                "value": "true",
+                                "label": "Yes",
+                                "description": "a chart, graph or diagram with plotted values",
+                            },
+                            {
+                                "value": "false",
+                                "label": "No",
+                                "description": "a photo, drawing, icon or decoration",
+                            },
+                        ],
+                        "question": "",
+                        "label": "Data visual",
+                        "description": "Whether the picture conveys data as a chart, graph, diagram or infographic.",
+                        "consumers": ["ocr"],
+                    },
+                ],
+                "default_actions": {
+                    "ocr": {
+                        "on": [
+                            {"prop": "contain.text", "is": "block"},
+                            {"prop": "contain.data_visual", "is": "true"},
+                        ]
+                    }
+                },
+            }
+        )
+
     @router.get("/tenants/kv/storage-engine-config")
     def storage_engine_config():
         return _ok(

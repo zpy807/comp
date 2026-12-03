@@ -188,7 +188,11 @@ def structural_hits_from_rule_findings(rule_findings) -> list[StrategyHit]:
     """把现有 RuleFinding 转成 StrategyHit。"""
     out: list[StrategyHit] = []
     for rf in rule_findings:
-        channel = "framework" if getattr(rf, "strategy", "") == "framework_coverage" else "structural"
+        strat = getattr(rf, "strategy", "") or ""
+        if strat in {"framework_coverage", "coverage_rule"}:
+            channel = "coverage"
+        else:
+            channel = "structural"
         out.append(
             StrategyHit(
                 finding_key=rf.finding_key,

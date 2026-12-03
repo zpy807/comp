@@ -41,14 +41,14 @@ pytest -q tests/test_knowledge_platform.py
 
 成功时打印 `pass_knowledge_base_phase1: true`。能力说明见 [knowledge-platform-python.md](./knowledge-platform-python.md)。
 
-### 3.2 无框架互核竖切（阶段 2 挂接前仍可用）
+### 3.2 职责清单互核竖切（现状仍可用；口径以功能 PRD / 设计为准）
 
 ```powershell
 python scripts/run_army_sample_slice.py
 pytest -q
 ```
 
-成功时打印 `pass_no_framework_slice: true`。无对照框架时金标 **F02** 允许未命中。
+成功时打印 `pass_no_framework_slice: true`（脚本名沿用历史；产品上已不设「挂载对照框架」，规则按组织树归属配置，见 [duty-function-prd.md](./duty-function-prd.md)）。
 
 ## 4. 启动 API / 前端
 
@@ -56,21 +56,21 @@ pytest -q
 # 终端 1
 .\.venv\Scripts\Activate.ps1
 $env:PYTHONPATH="packages;."
+# 先看 http://127.0.0.1:8000/api/health 里 routes.agent_chat 是否 true。
+# 旧进程缺 agent-chat 时前端对话会 404，需结束旧进程或换端口重启。
 uvicorn apps.api.main:app --host 127.0.0.1 --port 8000
+# 换端口示例：
+# uvicorn apps.api.main:app --host 127.0.0.1 --port 8001
+# 前端：$env:VITE_DEV_PROXY_TARGET="http://127.0.0.1:8001"; npm run dev -- --host 127.0.0.1 --port 5174
 
-# 终端 2：WeKnora 官方 Vue 前台（知识库/对话/智能体/自动化等）
+# 终端 2：统一前台（WeKnora + 职责审核菜单，只起这一个）
 cd apps\weknora-web
-npm install
-npm run dev -- --host 127.0.0.1 --port 5174
-
-# 终端 3（可选）：职责审核 / 金标评测等平台页
-cd apps\web
 npm install
 npm run dev -- --host 127.0.0.1 --port 5173
 ```
 
-- WeKnora 前台：http://127.0.0.1:5174 （代理默认打到 `8000`；浏览器联调会软登录 `admin@local` / `admin`）
-- 职责审核前台：http://127.0.0.1:5173 ；身份可用 `Bearer admin|approver|reviewer|submitter`
+- 统一前台：http://127.0.0.1:5173 （知识库/对话/智能体/设置 + 侧栏「职责审核」子菜单；代理默认打到 API；浏览器联调会软登录 `admin@local` / `admin`）
+- 职责页源码仍在 `apps/web`，由 weknora-web 同源托管 `/duty.html`，**不必再单独起 5173/5174 两个前台**
 
 ## 5. Git 与 Project Context
 

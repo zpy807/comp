@@ -1,16 +1,29 @@
-"""按助手消息订阅续跑 SSE：resolve 后立刻开跑，continue-stream 再挂接。"""
+"""按助手消息订阅续跑 SSE：双写 MemoryStreamManager，continue-stream 用 offset 轮询。"""
 
 from __future__ import annotations
 
 import queue
 import threading
+import time
 from typing import Any, Iterator
 
+from weknora.stream import (
+    event_dict_to_stream_event,
+    get_stream_manager,
+    reset_stream_manager_for_tests,
+    stream_event_to_dict,
+)
+
 _END = object()
+_TERMINAL = frozenset({"complete", "error", "session_interrupted"})
 
 
 class StreamQueue:
-    def __init__(self) -> None:
+    """兼容旧调用：push 同时写入 StreamManager；队列仅作可选唤醒。"""
+
+    def __init__(self, *, session_id: str = "", message_id: str = "") -> None:
+        self.session_id = session_id
+        self.message_id = message_id
         self._q: queue.Queue[Any] = queue.Queue()
         self._closed = False
         self._lock = threading.Lock()
@@ -22,6 +35,12 @@ class StreamQueue:
                 return
             self.events.append(event)
             self._q.put(event)
+        if self.session_id and self.message_id:
+            get_stream_manager().AppendEvent(
+                self.session_id,
+                self.message_id,
+                event_dict_to_stream_event(event),
+            )
 
     def close(self) -> None:
         with self._lock:
@@ -31,27 +50,49 @@ class StreamQueue:
             self._q.put(_END)
 
     def iter_events(self, *, timeout: float = 60.0) -> Iterator[dict[str, Any]]:
-        # 先吐已缓冲的，再阻塞等新事件
-        seen = 0
+        # 保留旧路径：无 StreamManager 时仍可直接读队列
+        from weknora.agent.continue_stream_coalesce import coalesce_replay_events
+
+        with self._lock:
+            initial = list(self.events)
+            seen = len(initial)
+            closed_at_start = self._closed
+        for ev in coalesce_replay_events(initial):
+            yield ev
+        if closed_at_start:
+            return
+
+        heartbeat_every = 10.0
+        waited = 0.0
         while True:
-            with self._lock:
-                buffered = list(self.events[seen:])
-                closed = self._closed and seen >= len(self.events)
-            for ev in buffered:
-                seen += 1
-                yield ev
-            if closed:
-                return
+            slice_t = min(heartbeat_every, max(0.1, timeout - waited)) if timeout > 0 else heartbeat_every
             try:
-                item = self._q.get(timeout=timeout)
+                item = self._q.get(timeout=slice_t)
+                waited = 0.0
             except queue.Empty:
-                return
+                waited += slice_t
+                if timeout > 0 and waited >= timeout:
+                    return
+                yield {
+                    "id": "",
+                    "response_type": "heartbeat",
+                    "content": "",
+                    "done": False,
+                    "data": {},
+                }
+                continue
             if item is _END:
                 with self._lock:
                     rest = list(self.events[seen:])
                 for ev in rest:
                     yield ev
                 return
+            with self._lock:
+                if seen >= len(self.events):
+                    continue
+                nxt = self.events[seen]
+                seen += 1
+            yield nxt
 
 
 class ResumeStreamHub:
@@ -75,7 +116,7 @@ class ResumeStreamHub:
     ) -> StreamQueue:
         key = self._key(session_id, message_id)
         with self._lock:
-            q = StreamQueue()
+            q = StreamQueue(session_id=session_id, message_id=message_id)
             self._by_message[key] = q
             if pending_id:
                 self._by_pending[pending_id] = key
@@ -130,3 +171,56 @@ def get_resume_hub() -> ResumeStreamHub:
 
 def reset_resume_hub_for_tests() -> None:
     _HUB.clear()
+    reset_stream_manager_for_tests()
+
+
+def iter_stream_manager_events(
+    *,
+    session_id: str,
+    message_id: str,
+    timeout: float = 90.0,
+) -> Iterator[dict[str, Any]] | None:
+    """对照官方 ContinueStream：先回放 GetEvents(0)，再按 offset 轮询。"""
+    from weknora.agent.continue_stream_coalesce import coalesce_replay_events
+
+    mgr = get_stream_manager()
+    events, current_offset = mgr.GetEvents(session_id, message_id, 0)
+    if not events:
+        return None
+
+    def _gen() -> Iterator[dict[str, Any]]:
+        nonlocal current_offset
+        initial = [stream_event_to_dict(e) for e in events]
+        completed = any(ev.get("response_type") in _TERMINAL for ev in initial)
+        for ev in coalesce_replay_events(initial):
+            yield ev
+        if completed:
+            return
+
+        heartbeat_every = 10.0
+        poll = 0.1
+        since_hb = 0.0
+        waited = 0.0
+        while True:
+            time.sleep(poll)
+            waited += poll
+            since_hb += poll
+            new_events, current_offset = mgr.GetEvents(session_id, message_id, current_offset)
+            for se in new_events:
+                d = stream_event_to_dict(se)
+                yield d
+                if d.get("response_type") in _TERMINAL:
+                    return
+            if since_hb >= heartbeat_every:
+                since_hb = 0.0
+                yield {
+                    "id": "",
+                    "response_type": "heartbeat",
+                    "content": "",
+                    "done": False,
+                    "data": {},
+                }
+            if timeout > 0 and waited >= timeout:
+                return
+
+    return _gen()

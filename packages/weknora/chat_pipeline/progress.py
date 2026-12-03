@@ -11,6 +11,7 @@ from weknora.chat_pipeline.errors import ErrSearchNothing, PluginError
 from weknora.chat_pipeline.types import ChatManage, EventType
 from weknora.types.search_scope import has_knowledge_retrieval_scope
 
+# 官方 progress.go：retrievalProgressTool = "knowledge_search"（前端可映射 search_knowledge）
 RETRIEVAL_PROGRESS_TOOL = "knowledge_search"
 QUERY_UNDERSTAND_PROGRESS_TOOL = "query_understand"
 

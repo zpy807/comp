@@ -171,8 +171,8 @@ def test_quick_answer_sse_answer_complete(tmp_path: Path):
     assert "response_type" in text
     assert '"answer"' in text or "answer" in text
     assert "complete" in text
-    # 快速问答会露出真实检索步骤（search_knowledge），不再假装没查库
-    assert "search_knowledge" in text
+    # 快速问答走 KnowledgeQA 进度条：官方工具名 knowledge_search（可映射 search_knowledge）
+    assert "knowledge_search" in text or "search_knowledge" in text
     assert "tool_call" in text
 
 

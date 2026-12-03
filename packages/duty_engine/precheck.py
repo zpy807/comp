@@ -112,3 +112,93 @@ def _recommendations(issues: list[dict], ready: bool) -> list[str]:
     if not tips:
         tips.append("预检通过，可进入多策略联审。")
     return tips
+
+
+def run_material_precheck(session: Session, material_id: int) -> dict[str, Any]:
+    """单份材料预检（PRD F-05 新口径）：可读、内容、归属、拆分。"""
+    material = session.get(Material, material_id)
+    if material is None:
+        return {
+            "status": "failed",
+            "ready": False,
+            "issues": [{"level": "red", "code": "material_missing", "message": "材料不存在"}],
+        }
+
+    issues: list[dict[str, Any]] = []
+    if not material.org_node_id:
+        issues.append(
+            {
+                "level": "red",
+                "code": "org_node_required",
+                "message": "未选择组织树归属，不能进入联审",
+            }
+        )
+    else:
+        from common.models import OrgNode
+
+        node = session.get(OrgNode, material.org_node_id)
+        if node is None:
+            issues.append(
+                {
+                    "level": "red",
+                    "code": "org_node_missing",
+                    "message": "归属节点不存在",
+                }
+            )
+        elif not node.enabled:
+            issues.append(
+                {
+                    "level": "red",
+                    "code": "org_node_disabled",
+                    "message": "归属节点已停用，请改选",
+                }
+            )
+
+    if not (material.storage_path or "").strip():
+        issues.append(
+            {
+                "level": "red",
+                "code": "unreadable",
+                "message": "文件未落盘或无法读取",
+            }
+        )
+
+    items = list(session.query(DutyItem).filter_by(material_id=material_id).all())
+    if not items:
+        issues.append(
+            {
+                "level": "red",
+                "code": "no_duty_content",
+                "message": "几乎没有可用的职责描述",
+            }
+        )
+
+    pending = [i for i in items if i.needs_confirm]
+    if pending:
+        issues.append(
+            {
+                "level": "yellow",
+                "code": "needs_confirm",
+                "message": f"拆条待确认 {len(pending)} 条",
+                "count": len(pending),
+            }
+        )
+
+    has_red = any(i["level"] == "red" for i in issues)
+    if has_red:
+        status = "failed"
+    elif pending:
+        status = "needs_confirm"
+    else:
+        status = "passed"
+
+    return {
+        "status": status,
+        "ready": status == "passed",
+        "material_id": material_id,
+        "org_node_id": material.org_node_id,
+        "org_path": material.org_path,
+        "item_count": len(items),
+        "pending_confirm": len(pending),
+        "issues": issues,
+    }

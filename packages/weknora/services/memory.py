@@ -75,14 +75,43 @@ _CONSOLIDATE_MIN_ITEMS = 6
 _STALE_TASK_AGE = timedelta(days=45)
 
 
+def _normalize_subject_id(raw: str) -> str:
+    """裸用户 id → web_user:<id>；已是 type:id 则原样。"""
+    s = str(raw or "").strip()
+    if not s:
+        return ""
+    if ":" in s:
+        return s
+    return f"web_user:{s}"
+
+
 class MemoryService:
     def __init__(self, session: Session, *, tenant_id: int = 1, user_id: str = "user-local-admin"):
         self.session = session
         self.tenant_id = tenant_id
-        self.user_id = user_id or "user-local-admin"
+        self._raw_user_id = user_id or "user-local-admin"
+        self.user_id = _normalize_subject_id(self._raw_user_id)
+
+    def _bind_scope(self):
+        """对照 ResolveScope：有请求上下文时跟聊天者工作区，否则用构造参数。"""
+        from weknora.services.memory_scope import (
+            ErrNoMemoryScope,
+            MemoryScope,
+            resolve_scope,
+        )
+
+        try:
+            scope = resolve_scope()
+        except ErrNoMemoryScope:
+            self.user_id = _normalize_subject_id(self._raw_user_id)
+            return MemoryScope(tenant_id=int(self.tenant_id or 1), subject_id=self.user_id)
+        self.tenant_id = int(scope.tenant_id)
+        self.user_id = str(scope.subject_id)
+        return scope
 
     # ------------------------------------------------------------------ config
     def WorkspaceConfig(self) -> dict[str, Any]:
+        self._bind_scope()
         row = self.session.get(WekTenantKV, {"tenant_id": self.tenant_id, "key": "memory-config"})
         return normalize_memory_config(dict(row.value or {}) if row else None)
 
@@ -99,6 +128,7 @@ class MemoryService:
 
     # ------------------------------------------------------------------ subject
     def EnsureSubject(self) -> WekMemorySubject:
+        self._bind_scope()
         row = (
             self.session.query(WekMemorySubject)
             .filter_by(tenant_id=self.tenant_id, subject_id=self.user_id)
@@ -106,11 +136,23 @@ class MemoryService:
         )
         if row:
             return row
+        # 兼容旧数据：裸 user_id 当 subject_id
+        legacy = (
+            self.session.query(WekMemorySubject)
+            .filter_by(tenant_id=self.tenant_id, subject_id=self._raw_user_id)
+            .first()
+        )
+        if legacy:
+            legacy.subject_id = self.user_id
+            legacy.principal_type = (self.user_id.split(":", 1)[0] if ":" in self.user_id else "web_user")
+            self.session.flush()
+            return legacy
         now = _utcnow()
         row = WekMemorySubject(
             id=new_id(),
             tenant_id=self.tenant_id,
             subject_id=self.user_id,
+            principal_type=(self.user_id.split(":", 1)[0] if ":" in self.user_id else "web_user"),
             enabled=True,
             created_at=now,
             updated_at=now,
@@ -120,9 +162,17 @@ class MemoryService:
         return row
 
     def _subject(self) -> WekMemorySubject | None:
-        return (
+        self._bind_scope()
+        row = (
             self.session.query(WekMemorySubject)
             .filter_by(tenant_id=self.tenant_id, subject_id=self.user_id)
+            .first()
+        )
+        if row:
+            return row
+        return (
+            self.session.query(WekMemorySubject)
+            .filter_by(tenant_id=self.tenant_id, subject_id=self._raw_user_id)
             .first()
         )
 
@@ -319,59 +369,113 @@ class MemoryService:
     # ------------------------------------------------------------------ recall / search
     def Recall(self, query: str, *, limit: int | None = None) -> dict[str, Any]:
         """返回 prompt 注入块 + used 列表（对齐 Go MemoryRecall）。"""
+        from weknora.types.memory import memory_allowed_for_agent
+        from weknora.tracing.langfuse.memory_obs import StartMemorySpan
+
         empty = {"prompt": "", "block": "", "recall": "", "used": [], "items": []}
-        if not self.Effective():
-            return empty
-        subject = self._subject()
-        if subject is None:
-            return empty
-
-        resident_rows = (
-            self.session.query(WekMemoryItem)
-            .filter_by(tenant_id=self.tenant_id, user_id=self.user_id, status=MEMORY_STATUS_ACTIVE)
-            .filter(WekMemoryItem.kind.in_(list(RESIDENT_KINDS)))
-            .order_by(WekMemoryItem.importance.desc(), WekMemoryItem.updated_at.desc())
-            .limit(60)
-            .all()
+        scope = self._bind_scope()
+        span = StartMemorySpan(
+            "memory.recall",
+            metadata={
+                "query_len": len(query or ""),
+                "tenant_id": int(scope.tenant_id),
+                "subject_id": scope.subject_id,
+            },
         )
-        standing = [r for r in resident_rows if r.kind != MEMORY_KIND_INTEREST]
-        interests = [r for r in resident_rows if r.kind == MEMORY_KIND_INTEREST]
-        selected_interests, relevant = self._select_interests(query, interests)
-        block_items = [self._to_dict(r) for r in standing] + [
-            self._to_dict(r) for r in selected_interests
-        ]
-        block = render_memory_block(block_items) or (subject.block_text or "")
+        try:
+            if not memory_allowed_for_agent():
+                if span is not None:
+                    span.Finish({"outcome": "disabled", "reason": "agent_opt_out"})
+                return empty
+            if not self.Effective():
+                if span is not None:
+                    span.Finish({"outcome": "disabled", "reason": "workspace_or_user"})
+                return empty
+            subject = self._subject()
+            if subject is None:
+                if span is not None:
+                    span.Finish({"outcome": "empty", "reason": "no_subject"})
+                return empty
 
-        situ = (
-            self.session.query(WekMemoryItem)
-            .filter_by(tenant_id=self.tenant_id, user_id=self.user_id, status=MEMORY_STATUS_ACTIVE)
-            .filter(WekMemoryItem.kind.in_(list(SITUATIONAL_KINDS)))
-            .order_by(WekMemoryItem.importance.desc(), WekMemoryItem.updated_at.desc())
-            .limit(80)
-            .all()
-        )
-        resident_ids = {r.id for r in resident_rows}
-        candidates = [r for r in situ if r.id not in resident_ids]
-        max_items = limit or MEMORY_RECALL_MAX_ITEMS
-        matched = self._lexical_select(query, candidates, max_items=max_items)
-        recall_text = render_memory_recall([self._to_dict(r) for r in matched])
-        prompt = wrap_memory_for_prompt(block, recall_text)
-        if not prompt:
-            return empty
+            owner_keys = list({self.user_id, self._raw_user_id})
+            resident_rows = (
+                self.session.query(WekMemoryItem)
+                .filter(
+                    WekMemoryItem.tenant_id == self.tenant_id,
+                    WekMemoryItem.user_id.in_(owner_keys),
+                    WekMemoryItem.status == MEMORY_STATUS_ACTIVE,
+                )
+                .filter(WekMemoryItem.kind.in_(list(RESIDENT_KINDS)))
+                .order_by(
+                    WekMemoryItem.importance.desc(), WekMemoryItem.updated_at.desc()
+                )
+                .limit(60)
+                .all()
+            )
+            standing = [r for r in resident_rows if r.kind != MEMORY_KIND_INTEREST]
+            interests = [r for r in resident_rows if r.kind == MEMORY_KIND_INTEREST]
+            selected_interests, relevant = self._select_interests(query, interests)
+            block_items = [self._to_dict(r) for r in standing] + [
+                self._to_dict(r) for r in selected_interests
+            ]
+            block = render_memory_block(block_items) or (subject.block_text or "")
 
-        used_rows = list(standing) + list(relevant) + list(matched)
-        for r in used_rows:
-            r.use_count = int(r.use_count or 0) + 1
-            r.last_used_at = _utcnow()
-        self.session.flush()
-        used = used_memories_from_items([self._to_dict(r) for r in used_rows])
-        return {
-            "prompt": prompt,
-            "block": block,
-            "recall": recall_text,
-            "used": used,
-            "items": [self._to_dict(r) for r in used_rows],
-        }
+            situ = (
+                self.session.query(WekMemoryItem)
+                .filter(
+                    WekMemoryItem.tenant_id == self.tenant_id,
+                    WekMemoryItem.user_id.in_(owner_keys),
+                    WekMemoryItem.status == MEMORY_STATUS_ACTIVE,
+                )
+                .filter(WekMemoryItem.kind.in_(list(SITUATIONAL_KINDS)))
+                .order_by(
+                    WekMemoryItem.importance.desc(), WekMemoryItem.updated_at.desc()
+                )
+                .limit(80)
+                .all()
+            )
+            resident_ids = {r.id for r in resident_rows}
+            candidates = [r for r in situ if r.id not in resident_ids]
+            max_items = limit or MEMORY_RECALL_MAX_ITEMS
+            matched = self._lexical_select(query, candidates, max_items=max_items)
+            recall_text = render_memory_recall([self._to_dict(r) for r in matched])
+            prompt = wrap_memory_for_prompt(block, recall_text)
+            if not prompt:
+                if span is not None:
+                    span.Finish({"outcome": "empty", "reason": "no_prompt"})
+                return empty
+
+            used_rows = list(standing) + list(relevant) + list(matched)
+            for r in used_rows:
+                r.use_count = int(r.use_count or 0) + 1
+                r.last_used_at = _utcnow()
+            self.session.flush()
+            used = used_memories_from_items([self._to_dict(r) for r in used_rows])
+            if span is not None:
+                span.Finish(
+                    {
+                        "outcome": "ok",
+                        "items": len(used),
+                        "memory_ids": [
+                            str(getattr(r, "id", "") or "") for r in used_rows if r
+                        ],
+                    }
+                )
+            result = {
+                "prompt": prompt,
+                "block": block,
+                "recall": recall_text,
+                "used": used,
+                "items": [self._to_dict(r) for r in used_rows],
+            }
+        finally:
+            # span 已在各早退路径 Finish；成功路径也已 Finish。这里兜底防漏。
+            if span is not None and not getattr(span, "_ended", True):
+                try:
+                    span.Finish({"outcome": "incomplete"})
+                except Exception:
+                    pass
+        return result
 
     def Search(self, query: str, *, limit: int | None = None) -> list[dict[str, Any]]:
         if not self.Effective():

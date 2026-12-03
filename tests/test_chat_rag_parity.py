@@ -253,7 +253,8 @@ def test_no_kb_ids_skips_search_tool_events(tmp_path: Path):
     assert "answer" in text or "complete" in text
 
 
-def test_resolve_kb_ids_does_not_bind_first(tmp_path: Path):
+def test_resolve_kb_ids_mode_all_binds_all_not_first_only(tmp_path: Path):
+    """官方：请求空库 + 智能体 kb_selection_mode=all → 解析为租户下全部库，不是默默绑第一个。"""
     c = _app(tmp_path)
     c.post("/api/v1/knowledge-bases", json={"name": "kb-a", "type": "document"})
     c.post("/api/v1/knowledge-bases", json={"name": "kb-b", "type": "document"})
@@ -265,9 +266,40 @@ def test_resolve_kb_ids_does_not_bind_first(tmp_path: Path):
     ) as resp:
         assert resp.status_code == 200
         text = "".join(resp.iter_text())
-    # 未选库不应出现检索工具步骤
+    # mode=all 会检索，进度工具名对齐官方 knowledge_search
+    assert "knowledge_search" in text or "search_knowledge" in text
+
+
+def test_resolve_kb_ids_mode_none_is_pure_chat(tmp_path: Path):
+    """官方：kb_selection_mode=none 且请求未点名库 → 纯聊天，不发检索进度。"""
+    c = _app(tmp_path)
+    c.post("/api/v1/knowledge-bases", json={"name": "kb-a", "type": "document"})
+    created = c.post(
+        "/api/v1/agents",
+        json={
+            "name": "no-kb",
+            "config": {
+                "agent_mode": "quick-answer",
+                "model_id": "local-summary",
+                "kb_selection_mode": "none",
+                "multi_turn_enabled": True,
+                "history_turns": 5,
+            },
+        },
+    )
+    assert created.status_code == 200, created.text
+    agent_id = created.json()["data"]["id"]
+    sess = c.post("/api/v1/sessions", json={"title": "t"}).json()["data"]
+    with c.stream(
+        "POST",
+        f"/api/v1/agent-chat/{sess['id']}",
+        json={"query": "你好", "agent_id": agent_id, "knowledge_base_ids": []},
+    ) as resp:
+        assert resp.status_code == 200
+        text = "".join(resp.iter_text())
     assert "search_knowledge" not in text
     assert "knowledge_search" not in text
+    assert "answer" in text or "complete" in text
 
 
 def test_bag_embedding_gate_skips_vector_pass(tmp_path: Path):

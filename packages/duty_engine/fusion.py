@@ -13,7 +13,8 @@ CHANNEL_WEIGHT = {
     "structural": 1.0,
     "graph": 0.95,
     "semantic": 0.8,
-    "framework": 0.75,
+    "framework": 0.75,  # 旧通道名，兼容
+    "coverage": 0.75,  # 工作覆盖检查
     "llm": 0.55,
     "kb": 0.0,  # 只补证据，不参与裁判权重
 }

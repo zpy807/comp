@@ -1,9 +1,24 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from sqlalchemy.orm import Session
 
-from common.models import AuditBatch, AuditEvent, DutyItem, Finding, Material, MaterialVersion
+from common.models import (
+    AuditBatch,
+    AuditEvent,
+    AuditReview,
+    DutyItem,
+    FeedbackEvent,
+    Finding,
+    Material,
+    MaterialVersion,
+)
 from ingest.diff import diff_item_snapshots
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 class ReviewService:
@@ -77,15 +92,33 @@ class ReviewService:
         self.session.flush()
         return item
 
-    def decide(self, finding_id: int, status: str, note: str = "", actor: str = "reviewer") -> Finding:
+    def decide(
+        self,
+        finding_id: int,
+        status: str,
+        note: str = "",
+        actor: str = "reviewer",
+        expected_version: int | None = None,
+    ) -> Finding:
         finding = self.session.get(Finding, finding_id)
         if finding is None:
             raise ValueError(f"finding not found: {finding_id}")
+        if expected_version is not None and int(finding.decision_version or 0) != int(expected_version):
+            raise ValueError("人审版本冲突，请刷新后重试")
         allowed = {"accepted", "rejected", "revised", "pending", "exception"}
         if status not in allowed:
             raise ValueError(f"invalid status: {status}")
+        if status == "revised" and not (note or "").strip():
+            raise ValueError("改判必须填写理由")
+
+        before = {
+            "human_status": finding.human_status,
+            "human_note": finding.human_note,
+            "severity": finding.severity,
+        }
         finding.human_status = status
         finding.human_note = note
+        finding.decision_version = int(finding.decision_version or 0) + 1
         # 绿档：采纳 / 确认例外
         if status in {"accepted", "exception"}:
             finding.severity = "green"
@@ -96,12 +129,56 @@ class ReviewService:
         elif status == "revised":
             finding.severity = "yellow"
             finding.needs_human = True
-        batch = self.session.get(AuditBatch, finding.batch_id)
-        if batch and batch.status in {"reviewed_machine", "returned"}:
-            batch.status = "in_review"
+
+        if finding.batch_id:
+            batch = self.session.get(AuditBatch, finding.batch_id)
+            if batch and batch.status in {"reviewed_machine", "returned"}:
+                batch.status = "in_review"
+        if finding.audit_review_id:
+            review = self.session.get(AuditReview, finding.audit_review_id)
+            if review and review.status in {"reviewed_machine", "returned"}:
+                review.status = "in_review"
+
+        action_map = {
+            "accepted": "accept_finding",
+            "rejected": "reject_finding",
+            "revised": "relabel",
+            "exception": "mark_exception",
+            "pending": "accept_finding",
+        }
+        learnable = True
+        if status == "revised" and not (note or "").strip():
+            learnable = False
+        if status == "pending":
+            learnable = False
+
+        scene_id = None
+        if finding.audit_review_id:
+            rev = self.session.get(AuditReview, finding.audit_review_id)
+            scene_id = rev.scene_id if rev else None
+        elif finding.batch_id:
+            batch = self.session.get(AuditBatch, finding.batch_id)
+            scene_id = batch.scene_id if batch else None
+
+        if scene_id is not None:
+            self.session.add(
+                FeedbackEvent(
+                    scene_id=scene_id,
+                    audit_review_id=finding.audit_review_id,
+                    finding_id=finding.id,
+                    actor=actor,
+                    action=action_map.get(status, "accept_finding"),
+                    reason=note or "",
+                    payload={"before": before, "status": status},
+                    learnable=learnable,
+                    promotion_status="recorded",
+                )
+            )
+
         self.session.add(
             AuditEvent(
                 batch_id=finding.batch_id,
+                audit_review_id=finding.audit_review_id,
                 actor=actor,
                 action="human_decision",
                 detail={
@@ -109,6 +186,7 @@ class ReviewService:
                     "status": status,
                     "note": note,
                     "severity": finding.severity,
+                    "decision_version": finding.decision_version,
                 },
             )
         )
@@ -177,6 +255,72 @@ class ReviewService:
         )
         self.session.flush()
         return batch
+
+    def return_review(self, review_id: int, note: str, actor: str = "reviewer") -> AuditReview:
+        review = self.session.get(AuditReview, review_id)
+        if review is None:
+            raise ValueError("review not found")
+        review.status = "returned"
+        review.return_note = note
+        self.session.add(
+            FeedbackEvent(
+                scene_id=review.scene_id,
+                audit_review_id=review.id,
+                actor=actor,
+                action="return_material",
+                reason=note,
+                learnable=bool((note or "").strip()),
+                promotion_status="recorded",
+            )
+        )
+        self.session.add(
+            AuditEvent(
+                audit_review_id=review_id,
+                actor=actor,
+                action="review_return",
+                detail={"note": note},
+            )
+        )
+        self.session.flush()
+        return review
+
+    def finalize_review(self, review_id: int, actor: str = "approver") -> AuditReview:
+        """定稿门禁：所有 needs_human 的 Finding 不得仍为 pending。"""
+        review = self.session.get(AuditReview, review_id)
+        if review is None:
+            raise ValueError("review not found")
+        if review.status == "finalized":
+            raise ValueError("联审已定稿")
+        pending = (
+            self.session.query(Finding)
+            .filter_by(audit_review_id=review_id, needs_human=True, human_status="pending")
+            .count()
+        )
+        if pending > 0:
+            raise ValueError(f"仍有 {pending} 条须人审意见未处理，不能定稿")
+        review.status = "finalizing"
+        self.session.flush()
+        return review
+
+    def mark_review_finalized(
+        self, review_id: int, *, manifest_sha256: str, actor: str = "approver"
+    ) -> AuditReview:
+        review = self.session.get(AuditReview, review_id)
+        if review is None:
+            raise ValueError("review not found")
+        review.status = "finalized"
+        review.report_manifest_sha256 = manifest_sha256
+        review.finalized_at = _utcnow()
+        self.session.add(
+            AuditEvent(
+                audit_review_id=review_id,
+                actor=actor,
+                action="review_finalize",
+                detail={"manifest_sha256": manifest_sha256, "rules_used": review.rules_used},
+            )
+        )
+        self.session.flush()
+        return review
 
     def material_diff(self, material_id: int, from_version: int, to_version: int) -> dict:
         older = (

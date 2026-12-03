@@ -24,6 +24,7 @@
 管理员配置组织结构树（可树状展示）
         ↓
 管理员配置审核规则（每条写明适用层级、适用部门）
+  （可选：从知识库 / 飞轮出建议 → 人确认后写入正式规则）
         ↓
 报送人从树上选择归属层级/部门 → 上传文件
         ↓
@@ -38,16 +39,21 @@
 融合 → Finding → 人审 → 定稿
         ↓
 冻数据出报告（可回放）
+        ↓
+人审意见写入 feedback_events → 可再生成 rule_suggestions（飞轮）
 ```
 
 | 阶段 | 输入 | 中间产出 | 交给谁 |
 | --- | --- | --- | --- |
 | 配组织树 | 节点增删改 / 导入 | `org_nodes` 树 | 上传选归属、规则选范围 |
 | 配规则 | 规则内容 + 适用层级 + 适用部门 | `review_rules` | 联审加载 |
+| 挖/学规则 | 知识库材料、人审经验 | `rule_suggestions` | 管理员确认后进正式规则 |
+| 主题缺口 | 主题清单 + 已启用规则 | `work_topics` 缺口 | 优先挖规则 |
 | 上传 | 树上选中的节点 + 文件 | `materials` | 预检 / 解析 |
 | 预检 | 文件 + 归属节点 | `precheck_report` | 能否进联审 |
 | 解析 | 文件字节 | `duty_items` | 联审 |
 | 联审 | 勾选材料的条目 + 匹配到的规则 | `findings` | 工作台 |
+| 飞轮 | 人审动作 | `feedback_events` → 新建议 | 持续改进 |
 | 人审 | Finding + 操作 | `human_status` 等 | 定稿门禁 |
 | 报告 | 定稿时冻结的数据 | 报告文件 + 哈希 | 定稿人 |
 
@@ -146,7 +152,70 @@
 
 规则文件也可以先从 `rules/*.yaml` 导入再写入表，但**运行时以表（或导入后的生效副本）为准**，并且每条必须带 scope。
 
-### 2.4 材料 `materials`
+规则分三层（与 PRD §2.3 一致），落表时不要混成一张「什么都能自动启用」的表：
+
+| 层 | 落哪 | 说明 |
+| --- | --- | --- |
+| 硬检查 | `review_rules` 且 `enabled` 可 true | overlap / omission / vague / broken_handoff / conflict / hard_to_assign |
+| 工作覆盖 | 同上，`check_type=coverage` | 只增强遗漏；建议先写 `rule_suggestions` 再人工晋升 |
+| 辅助 | 近义词表 / 别名 / 模型提示配置；飞轮经验 | 不单独改 Finding.category |
+
+### 2.4 规则建议 `rule_suggestions`（F-16，未生效）
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| id | int PK | |
+| scene_id | FK | 不得跨 scene 使用 |
+| source | str | `knowledge_base` / `feedback_flywheel` / `manual` |
+| check_type | str | 同 review_rules |
+| proposed_scope_level | str | 建议适用层级 |
+| proposed_scope_dept_ids | JSON | |
+| proposed_scope_all_in_level | bool | |
+| definition | JSON | 可执行判定内容；禁止只存散文 |
+| source_refs | JSON | 知识片段 / 材料出处列表；空则不可 accept |
+| support_stats | JSON | 试跑摘要：命中数、疑似误报数等 |
+| status | str | `pending` / `failed_gate` / `redundant` / `accepted` / `rejected` |
+| reject_reason | str | 拒绝时必填原因码 |
+| created_from_feedback_id | int 可空 | 来自飞轮时指向 feedback_events |
+| created_at / decided_at / decided_by | | |
+
+**禁止**：任何路径把 `pending` 直接写成 `review_rules.enabled=true`。  
+`accept` 时：写入 `review_rules` 新 version，建议行 `status=accepted`，并记下生成的 `rule_id`。
+
+### 2.5 人审经验 `feedback_events`（F-21 飞轮）
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| id | int PK | |
+| scene_id | FK | |
+| audit_review_id | FK 可空 | |
+| finding_id | FK 可空 | |
+| rule_suggestion_id | FK 可空 | 对建议的接受/拒绝 |
+| actor | str | |
+| action | str | `accept_finding` / `reject_finding` / `relabel` / `return_material` / `accept_suggestion` / `reject_suggestion` / `mark_exception` |
+| reason | str | 改判/驳回建议必填；空理由的 relabel 只记日志，`learnable=false` |
+| payload | JSON | 改前改后、例外范围等 |
+| learnable | bool | 是否允许进入学习池 |
+| promotion_status | str | `recorded` / `suggested` / `promoted` / `disabled` |
+| created_at | datetime | |
+
+学习产出：可由定时任务或手动「根据经验生成建议」写入 `rule_suggestions`（`source=feedback_flywheel`），再走人工确认。
+
+### 2.6 工作主题 `work_topics`（F-22）
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| id | int PK | |
+| scene_id | FK | |
+| title | str | 人读主题，如「营区消防演练」 |
+| aliases | JSON | 近义说法 |
+| linked_rule_ids | JSON | 已能管到该主题的正式规则 |
+| status | str | `covered` / `gap` / `partial` |
+| enabled | bool | |
+
+缺口查询：`status in (gap, partial)` 优先喂给挖规则任务。无主题表时联审不依赖本表。
+
+### 2.7 材料 `materials`
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
@@ -167,7 +236,7 @@
 
 不要 `batch_id`。
 
-### 2.5 材料版本 `material_versions`
+### 2.8 材料版本 `material_versions`
 
 | 字段 | 说明 |
 | --- | --- |
@@ -175,7 +244,7 @@
 | item_snapshot | JSON，条目摘要，供 diff |
 | created_at | |
 
-### 2.6 职责条目 `duty_items`
+### 2.9 职责条目 `duty_items`
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
@@ -198,7 +267,7 @@
 
 不要 `batch_id`。联审通过材料反查条目。
 
-### 2.7 联审 `audit_reviews`
+### 2.10 联审 `audit_reviews`
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
@@ -220,7 +289,7 @@
 
 也可用表 `audit_review_materials(review_id, material_id)`，与 JSON 二选一。
 
-### 2.8 问题 `findings`
+### 2.11 问题 `findings`
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
@@ -241,7 +310,7 @@
 | needs_human / human_status / human_note | | |
 | decision_version | int | 乐观锁 |
 
-### 2.9 联审状态
+### 2.12 联审状态
 
 ```
 draft → ready → blocked
@@ -263,7 +332,7 @@ in_review → finalizing → finalized
 
 非法跳转返回 409。定稿条件：所有 `needs_human=true` 的 Finding 的 `human_status != pending`。
 
-### 2.10 其它表
+### 2.13 其它表
 
 - `audit_events`：`audit_review_id` 可空；`detail` JSON。  
 - `report_artifacts`：`audit_review_id`、`format`、`storage_path`、`artifact_sha256`、`template_version`、`generator_version`；只追加。
@@ -301,6 +370,57 @@ in_review → finalizing → finalized
 
 ---
 
+## 3.1 从知识库挖规则建议（F-16）
+
+```text
+propose_rules_from_knowledge(scene_id, kb_scope, actor) -> list[RuleSuggestion]
+
+1. 只读本 scene 下知识库材料（制度 / 历史定稿 / 已确认案例）
+2. 程序先抽锚点（不靠模型发明部门）：部门名、事项短语、主责/配合词、申报/审批类词
+3. 生成候选 definition（优先 coverage_matters、vague_patterns、上下游词对）
+4. 自动闸门 gate_suggestion(s):
+   - definition 符合 schema
+   - 有 proposed_scope
+   - source_refs 都能解析到真实片段
+   - 与已启用 review_rules 高度重复 → status=redundant
+   - 否则不过闸 → status=failed_gate
+5. 可选 dry_run_on_corpus：在样例包 + 近期已定稿材料副本上试跑，写入 support_stats
+   - 误报过高 → 不得标成可一键启用（UI 禁用 accept 或强提示）
+6. 通过闸门的写入 rule_suggestions status=pending
+7. 人 accept / edit_accept / reject → 仅 accept 路径调用 upsert_rule 写新 version
+```
+
+对抗复核（可后置）：另一次只看「建议文案 + source_refs」的检查，投 supported / partial / unsupported；unsupported 默认不进 pending，或进 pending 但标争议。
+
+---
+
+## 3.2 飞轮：从人审意见吸收（F-21）
+
+```text
+record_feedback(action, ...) -> FeedbackEvent
+  relabel/reject 无 reason → learnable=false
+
+promote_feedback_to_suggestions(scene_id, since):
+  聚合高频 reject / relabel / return / reject_suggestion
+  生成 rule_suggestions 或词表/预检提示候选
+  source=feedback_flywheel
+  仍须人走 accept，禁止直接 enabled
+
+disable_feedback_learning(event_id):
+  promotion_status=disabled；已据此生成且未接受的建议可一并作废
+```
+
+约束：
+
+1. 查询与聚合必须带 `scene_id`。  
+2. 飞轮不修改 Finding.category，不修改已定稿 report。  
+3. `mark_exception` 只在 payload 声明的范围内降噪；取消例外即恢复。  
+4. 新经验上线后若误报上升，将相关 suggestion/rule 降权或打回 pending。
+
+与知识库挖规则的关系：知识库解决「冷启动写过什么」；飞轮解决「你们实际认什么」；两者产出都进 `rule_suggestions`，正式生效只有一条路——人工确认写入 `review_rules`。
+
+---
+
 ## 4. 输入 → 处理 → 输出（按步骤）
 
 ### 4.1 维护组织树
@@ -329,6 +449,13 @@ upsert_rule(...):
 ```
 
 覆盖类规则 `check_type=coverage` 的 `definition.coverage_matters` 为人读事项列表；未配置任何 coverage 规则时，遗漏只靠材料互核。
+
+```text
+list_rule_suggestions(scene_id, status=pending)
+decide_rule_suggestion(id, accept|reject|edit_accept, patch?, reason?)
+  accept / edit_accept → upsert_rule(...); suggestion.status=accepted
+  reject → status=rejected; reject_reason 必填
+```
 
 ### 4.3 上传
 
@@ -446,7 +573,10 @@ run_review(review_id, idempotency_key):
 
 ```text
 decide(finding_id, status, note, expected_version)
+  → 写 Finding 人审状态
+  → 同步 record_feedback(...); 无 note 的改判 learnable=false
 return_review(review_id, note)
+  → record_feedback(action=return_material, reason=note)
 finalize(review_id):
   门禁通过 → finalizing → build_and_store_report → finalized
   Finding 只读
@@ -486,6 +616,12 @@ query_accountability(scene_code, keyword, review_id=None):
 | PATCH | `/api/org-nodes/{id}` | 改 / 停用 / 移动 |
 | GET/POST | `/api/scenes/{code}/rules` | 规则列表 / 新建 |
 | PATCH | `/api/rules/{id}` | 改规则；启用时校验归属 |
+| POST | `/api/scenes/{code}/rule-suggestions:propose` | 从知识库生成建议 |
+| GET | `/api/scenes/{code}/rule-suggestions` | 建议列表 |
+| POST | `/api/rule-suggestions/{id}/decide` | accept / reject / edit_accept |
+| GET | `/api/scenes/{code}/feedback-events` | 飞轮经验列表 |
+| POST | `/api/scenes/{code}/feedback:promote` | 由经验生成建议 |
+| GET/POST | `/api/scenes/{code}/work-topics` | 主题清单 / 缺口 |
 | POST | `/api/materials` | multipart：`org_node_id` + file |
 | GET | `/api/materials/{id}/precheck` | 预检结果 |
 | PATCH | `/api/duty-items/{id}` | 改拆条 |
@@ -508,10 +644,12 @@ query_accountability(scene_code, keyword, review_id=None):
 ### 6.1 正确性
 
 1. 正式归属 = 上传所选 `org_node_id`，不用模型发明部门。  
-2. 主结论来自匹配规则的结构检查；知识库 / 模型不改 category。  
+2. 主结论来自匹配到的硬检查规则（及已启用的 coverage）；知识库 / 模型 / 飞轮建议不改 category。  
 3. 同一 items + 同一 `rules_used`，关闭近义/模型后，两次 `finding_key` 集合一致。  
-4. 金标样例：争主、悬空、空话、上下游断裂。  
-5. `llm_suggestion` 渲染前过滤「应由某某主责」类表述。
+4. 样例包应覆盖：争主、悬空、空话、上下游断裂；有 coverage 规则时应能解释「多出来的遗漏」来自哪条规则。  
+5. `llm_suggestion` 渲染前过滤「应由某某主责」类表述。  
+6. `rule_suggestions` 无 `source_refs` 或无 scope → 不能 accept。  
+7. `feedback_events` 默认不改 `review_rules`；只有 decide accept 后新联审才用新规则。
 
 ### 6.2 可用性
 
@@ -540,14 +678,16 @@ query_accountability(scene_code, keyword, review_id=None):
 
 | 位置 | 改什么 |
 | --- | --- |
-| `common/models.py` | `Department` → `OrgNode`（parent_id 等）；`Material` 加 `org_node_id`/`org_path`，删 `batch_id`；新增 `ReviewRule`；`AuditBatch` → `AuditReview`；`Finding` 改 FK 与规则字段；去掉 `framework_mounted` |
+| `common/models.py` | `Department` → `OrgNode`；`Material` 加 `org_node_id`/`org_path`，删 `batch_id`；新增 `ReviewRule` / `RuleSuggestion` / `FeedbackEvent` / `WorkTopic`；`AuditBatch` → `AuditReview`；去掉 `framework_mounted` |
 | `org/service.py` | 树 CRUD、`get_org_tree`、`build_path` |
 | `duty_engine/precheck.py` | 按 §4.4 重写检查项；入参 material_id |
 | `duty_engine/rules.py` | 从匹配规则的 definition 读模式；coverage 独立 check_type |
+| `duty_engine/rule_propose.py`（新） | 知识库挖建议 + 自动闸门 + 可选试跑 |
+| `duty_engine/feedback.py`（新） | 记录人审经验；聚合生成建议；例外降噪 |
 | `orchestrator/pipeline.py` | `run_review`；加载 `load_rules_for_material`；channels 用 coverage |
 | `report/builder.py` | 总览打归属与 rules_used；manifest + verify |
-| `apps/api/duty_routes.py` | 上传必收 `org_node_id`；`/reviews` 替代 batch API；组织树与规则 API |
-| 前端 | 组织树组件；上传页强制选节点；规则编辑选层级/部门 |
+| `apps/api/duty_routes.py` | 上传必收 `org_node_id`；`/reviews`；规则建议与飞轮 API |
+| 前端 | 组织树；上传强制选节点；规则编辑；建议确认台；飞轮/缺口简单页 |
 
 迁移建议：先加新表/新字段并行，读路径切到新模型，再删 `batch_id` 与 `framework_*`。
 
@@ -555,12 +695,13 @@ query_accountability(scene_code, keyword, review_id=None):
 
 ## 8. 建议实现顺序
 
-1. `org_nodes` 树 + API + 前端树。  
-2. 上传强制 `org_node_id`；材料/条目带归属快照。  
-3. `review_rules` + 匹配函数单测。  
-4. 预检按新口径；结构规则联审 + 金标。  
-5. 人审、定稿、报告 manifest。  
-6. 再接近义、知识库、模型（可跳过）。  
+详细阶段、测试分层、联调剧本与出口标准见 [duty-development-plan.md](./duty-development-plan.md)。摘要：
+
+1. P0 表结构并行 + 迁移；P1 组织树；P2 规则匹配。  
+2. P3 上传/预检/解析；P4 硬检查联审；P5 人审定稿报告（**最小可联调闭环**）。  
+3. P6 覆盖规则与知识补证；P7 挖规则建议；P8 飞轮；P9 主题缺口与打磨。  
+
+每步未达该计划中的出口标准（单测 + 接口 + 回归 + 本步 E2E）不得进入下一步。  
 
 ---
 

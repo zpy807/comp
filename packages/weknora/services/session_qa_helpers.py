@@ -522,6 +522,10 @@ def resolve_chat_model_id(
         mtype = str(getattr(row, "type", "") or "").lower()
         return mtype in ("knowledgeqa", "chat", "")
 
+    if session is not None:
+        # 对话入口可能未先打 /models；按 id 补齐 local-*，避免内置智能体找不到模型
+        ModelService(session).EnsureSeedBuiltins(int(tenant_id))
+
     if shared_agent_read_only:
         summary_model_id = ""
 

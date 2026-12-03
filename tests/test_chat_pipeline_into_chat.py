@@ -78,11 +78,12 @@ def test_rendered_contexts_standard_and_faq():
         faq_priority_enabled=True,
         faq_direct_answer_threshold=0.9,
     )
-    text = build_rendered_contexts(chat)
+    text, order = build_rendered_contexts(chat)
     assert 'type="faq"' in text
     assert 'match="exact"' in text
     assert "FAQ-1" in text
     assert "DOC-1" in text or "正文A" in text
+    assert len(order) == 2
 
 
 def test_into_chat_applies_default_template():
@@ -136,3 +137,79 @@ def test_system_prompt_appends_memory_after_boundary():
     )
     sys = prepare_system_prompt(chat)
     assert sys.index(SOURCE_DATA_BOUNDARY_PROMPT) < sys.index("记忆：偏好简答")
+
+
+def test_into_chat_rejects_xss_query():
+    from weknora.chat_pipeline.errors import ErrTemplateExecute
+
+    chat = ChatManage(
+        query='<script>alert(1)</script>',
+        summary_config=SummaryConfig(context_template=DEFAULT_CONTEXT_TEMPLATE),
+        merge_result=[{"id": "1", "knowledge_id": "k1", "content": "x"}],
+    )
+    err = PluginIntoChatMessage().on_event("into_chat_message", chat, lambda: None)
+    assert err is ErrTemplateExecute
+
+
+def test_attach_context_images_for_vision_model():
+    from weknora.chat_pipeline.into_chat import attach_context_images, prepare_chat_messages
+
+    png = (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+        b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\x0f\x00"
+        b"\x00\x01\x01\x00\x05\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+    chat = ChatManage(chat_model_supports_vision=True, images=["data:image/png;base64,user"])
+    contexts = [
+        {
+            "id": "chunk-img",
+            "chunk_type": "image_vector",
+            "knowledge_base_id": "kb1",
+            "matched_images": [
+                {"chunk_id": "chunk-img", "knowledge_base_id": "kb1", "url": "local://a.png"}
+            ],
+        }
+    ]
+    attach_context_images(chat, contexts, read_chunk_image=lambda _r: png)
+    assert len(chat.context_images) == 1
+    assert chat.context_images[0].startswith("data:image/png;base64,")
+    assert chat.context_image_chunk_ids == ["chunk-img"]
+    chat.user_content = "看图"
+    msgs = prepare_chat_messages(chat)
+    assert msgs[-1]["images"][0] == "data:image/png;base64,user"
+    assert msgs[-1]["images"][1].startswith("data:image/png;base64,")
+
+
+def test_persist_rendered_content(tmp_path):
+    from weknora.chat_pipeline.into_chat import persist_rendered_content
+    from weknora.services.session import SessionService
+    from weknora.services.util import new_id
+    from weknora.store.db import make_weknora_session_factory
+
+    factory = make_weknora_session_factory(f"sqlite:///{tmp_path / 'm.db'}")
+    session = factory()
+    svc = SessionService(session)
+    sid = new_id()
+    mid = new_id()
+    svc.Ensure(sid)
+    svc.AppendMessage(
+        sid,
+        {
+            "id": mid,
+            "role": "user",
+            "content": "原问题",
+            "is_completed": True,
+        },
+    )
+    session.commit()
+    chat = ChatManage(
+        query="原问题",
+        session_id=sid,
+        user_message_id=mid,
+        user_content="RAG增强后的内容\n<context>资料</context>",
+    )
+    persist_rendered_content(session, chat)
+    session.commit()
+    got = svc.GetMessage(sid, mid)
+    assert got["rendered_content"].startswith("RAG增强后的内容")
+    session.close()

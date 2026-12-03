@@ -1,3 +1,5 @@
+const SAMPLE_DUTIES_PATH = "docs/samples/army-military-region/ground-truth/all-duties.csv";
+
 export function makeApi(authHeader) {
   const headers = () => ({ Authorization: authHeader });
 
@@ -8,7 +10,17 @@ export function makeApi(authHeader) {
     });
     if (!r.ok) {
       const t = await r.text();
-      throw new Error(t || r.statusText);
+      let msg = t || r.statusText;
+      try {
+        const j = JSON.parse(t);
+        if (typeof j?.detail === "string") msg = j.detail;
+        else if (Array.isArray(j?.detail))
+          msg = j.detail.map((d) => d.msg || JSON.stringify(d)).join("；");
+        else if (j?.message) msg = j.message;
+      } catch {
+        /* keep raw text */
+      }
+      throw new Error(msg);
     }
     const ct = r.headers.get("content-type") || "";
     if (ct.includes("application/json")) return r.json();
@@ -139,6 +151,37 @@ export function makeApi(authHeader) {
       req(`/api/scenes/${encodeURIComponent(sceneCode)}/import-org?path=${encodeURIComponent(path)}`, {
         method: "POST",
       }),
+    importOrgFile: async (sceneCode, file) => {
+      const fd = new FormData();
+      fd.append("file", file);
+      const r = await fetch(`/api/scenes/${encodeURIComponent(sceneCode)}/import-org-file`, {
+        method: "POST",
+        headers: headers(),
+        body: fd,
+      });
+      if (!r.ok) throw new Error(await r.text());
+      return r.json();
+    },
+    importOrgOutline: (sceneCode, text, replace = false) =>
+      req(`/api/scenes/${encodeURIComponent(sceneCode)}/org-outline`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text, replace }),
+      }),
+    createOrgNode: (sceneCode, body) =>
+      req(`/api/scenes/${encodeURIComponent(sceneCode)}/org-nodes`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    updateOrgNode: (nodeId, body) =>
+      req(`/api/org-nodes/${nodeId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    disableOrgNode: (nodeId) => req(`/api/org-nodes/${nodeId}/disable`, { method: "POST" }),
+    enableOrgNode: (nodeId) => req(`/api/org-nodes/${nodeId}/enable`, { method: "POST" }),
     departments: (sceneCode) => req(`/api/scenes/${encodeURIComponent(sceneCode)}/departments`),
     listBatches: (sceneCode) => req(`/api/scenes/${encodeURIComponent(sceneCode)}/batches`),
     createBatch: (sceneCode, name = "联审批次") =>
@@ -265,5 +308,111 @@ export function makeApi(authHeader) {
       a.click();
       URL.revokeObjectURL(url);
     },
+
+    // 规则建议 / 飞轮 / 工作主题（新联审链路）
+    listRuleSuggestions: (sceneCode, status = "pending") =>
+      req(
+        `/api/scenes/${encodeURIComponent(sceneCode)}/rule-suggestions?status=${encodeURIComponent(status || "")}`
+      ),
+    proposeRuleSuggestions: (sceneCode, body) =>
+      req(`/api/scenes/${encodeURIComponent(sceneCode)}/rule-suggestions:propose`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    decideRuleSuggestion: (id, action, note = "") =>
+      req(`/api/rule-suggestions/${id}/decide`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, note }),
+      }),
+    listFeedbackEvents: (sceneCode, learnableOnly = false) =>
+      req(
+        `/api/scenes/${encodeURIComponent(sceneCode)}/feedback-events?learnable_only=${learnableOnly}`
+      ),
+    promoteFeedback: (sceneCode, minCount = 1) =>
+      req(`/api/scenes/${encodeURIComponent(sceneCode)}/feedback:promote`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ min_count: minCount }),
+      }),
+    disableFeedback: (eventId) =>
+      req(`/api/feedback-events/${eventId}/disable`, { method: "POST" }),
+    listWorkTopics: (sceneCode, gapsOnly = false) =>
+      req(
+        `/api/scenes/${encodeURIComponent(sceneCode)}/work-topics?gaps_only=${gapsOnly}`
+      ),
+    createWorkTopic: (sceneCode, title, aliases = []) =>
+      req(`/api/scenes/${encodeURIComponent(sceneCode)}/work-topics`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, aliases }),
+      }),
+
+    // 材料 + 交叉联审（无批次）
+    orgTree: (sceneCode) => req(`/api/scenes/${encodeURIComponent(sceneCode)}/org-tree`),
+    listMaterials: (sceneCode) =>
+      req(`/api/scenes/${encodeURIComponent(sceneCode)}/materials`),
+    uploadMaterial: async (sceneCode, orgNodeId, file, replace = false) => {
+      const fd = new FormData();
+      fd.append("scene_code", sceneCode);
+      fd.append("org_node_id", String(orgNodeId));
+      fd.append("replace", String(replace));
+      fd.append("file", file);
+      const r = await fetch("/api/materials", {
+        method: "POST",
+        headers: headers(),
+        body: fd,
+      });
+      if (!r.ok) throw new Error(await r.text());
+      return r.json();
+    },
+    ingestMaterialPath: (sceneCode, orgNodeId, path, replace = false) =>
+      req(`/api/scenes/${encodeURIComponent(sceneCode)}/materials:ingest-path`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ org_node_id: orgNodeId, path, replace }),
+      }),
+    ingestSampleMaterials: (sceneCode, path = SAMPLE_DUTIES_PATH, replace = true) =>
+      req(`/api/scenes/${encodeURIComponent(sceneCode)}/materials:ingest-sample`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path, replace }),
+      }),
+    materialPrecheck: (materialId) => req(`/api/materials/${materialId}/precheck`),
+    listReviews: (sceneCode) =>
+      req(`/api/scenes/${encodeURIComponent(sceneCode)}/reviews`),
+    getReview: (id) => req(`/api/reviews/${id}`),
+    createReview: (sceneCode, materialIds, name = "交叉联审") =>
+      req("/api/reviews", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scene_code: sceneCode, material_ids: materialIds, name }),
+      }),
+    runReview: (reviewId) => req(`/api/reviews/${reviewId}/run`, { method: "POST" }),
+    reviewFindings: (reviewId) => req(`/api/reviews/${reviewId}/findings`),
+    assignReview: (reviewId, assignee) =>
+      req(`/api/reviews/${reviewId}/assign`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ assignee }),
+      }),
+    returnReview: (reviewId, note) =>
+      req(`/api/reviews/${reviewId}/return`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ note }),
+      }),
+    finalizeReview: (reviewId) =>
+      req(`/api/reviews/${reviewId}/finalize`, { method: "POST" }),
+    reviewReport: (reviewId) => req(`/api/reviews/${reviewId}/report`),
+    verifyReviewReport: (reviewId) =>
+      req(`/api/reviews/${reviewId}/report:verify`, { method: "POST" }),
+    reviewAssignQuery: (reviewId, keyword) =>
+      req(`/api/reviews/${reviewId}/assign-query`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ keyword }),
+      }),
   };
 }

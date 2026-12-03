@@ -318,3 +318,99 @@ def test_chunk_edit_gates_faq_quota_search_preview(tmp_path: Path):
         targets = KnowledgeBaseService(session).ListMoveTargets(kb.id, mode="reuse_vectors")
         assert all(t.id != other.id for t in targets)
         session.commit()
+
+
+def test_chunk_edit_gates_match_official(tmp_path: Path):
+    """对照 UpdateDocumentChunk：可编辑类型 / 空内容 / 禁增图 / OCR 回写 / 删图停用子块。"""
+    import json
+
+    from weknora.services.chunk import ChunkService
+    from weknora.services.util import new_id
+    from weknora.store.db import WekChunk
+
+    SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'chunk-edit.db').as_posix()}")
+    with SessionLocal() as session:
+        kb = KnowledgeBaseService(session).CreateKnowledgeBase("edit-kb")
+        parent_id = new_id()
+        ocr_id = new_id()
+        faq_id = new_id()
+        session.add(
+            WekChunk(
+                id=parent_id,
+                tenant_id=1,
+                knowledge_id="kn-1",
+                knowledge_base_id=kb.id,
+                content="see ![a](http://img/a.png) here",
+                source_content="see ![a](http://img/a.png) here",
+                chunk_type="text",
+                content_revision=0,
+            )
+        )
+        session.add(
+            WekChunk(
+                id=ocr_id,
+                tenant_id=1,
+                knowledge_id="kn-1",
+                knowledge_base_id=kb.id,
+                content="old ocr",
+                chunk_type="image_ocr",
+                parent_chunk_id=parent_id,
+                content_revision=0,
+                metadata_json={
+                    "image_url": "http://img/a.png",
+                    "image_info": json.dumps(
+                        [{"url": "http://img/a.png", "ocr_text": "old ocr"}],
+                        ensure_ascii=False,
+                    ),
+                },
+            )
+        )
+        session.add(
+            WekChunk(
+                id=faq_id,
+                tenant_id=1,
+                knowledge_id="kn-1",
+                knowledge_base_id=kb.id,
+                content="q?",
+                chunk_type="faq",
+                content_revision=0,
+            )
+        )
+        session.flush()
+        svc = ChunkService(session)
+
+        try:
+            svc.UpdateChunk(faq_id, "nope")
+            assert False, "faq must be rejected"
+        except ValueError as exc:
+            assert "image OCR" in str(exc)
+
+        try:
+            svc.UpdateChunk(parent_id, "   ")
+            assert False, "empty must be rejected"
+        except ValueError as exc:
+            assert "cannot be empty" in str(exc)
+
+        try:
+            svc.UpdateChunk(
+                parent_id,
+                "see ![a](http://img/a.png) ![b](http://img/b.png)",
+            )
+            assert False, "new image must be rejected"
+        except ValueError as exc:
+            assert "adding images" in str(exc)
+
+        edited_ocr = svc.UpdateChunk(ocr_id, "  new ocr text  ")
+        assert edited_ocr.content == "new ocr text"
+        assert edited_ocr.content_revision == 1
+        ocr_row = session.get(WekChunk, ocr_id)
+        info = json.loads((ocr_row.metadata_json or {}).get("image_info") or "[]")
+        assert info[0]["ocr_text"] == "new ocr text"
+
+        stripped = svc.UpdateChunk(parent_id, "plain text without image")
+        assert stripped.content_revision == 1
+        child = session.get(WekChunk, ocr_id)
+        assert child.is_enabled is False
+        session.commit()
+
+

@@ -283,7 +283,7 @@ def write_org_docx(path: Path):
     doc.add_paragraph()
     add_para(
         doc,
-        "三、本批次拟报送职责清单的部门：参谋部、政治工作部、后勤保障部、装备保障部、训练局、纪检监察组、机关事务局（共7个）。",
+        "三、拟报送职责清单的部门：参谋部、政治工作部、后勤保障部、装备保障部、训练局、纪检监察组、机关事务局（共7个）。",
         size=10,
     )
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -606,9 +606,9 @@ def write_readme(path: Path):
 
 ## 怎么用
 
-1. **准备组织上下文**：先读 `org/organization-directory.docx`（或 `.csv`），把部门名录导入系统。
-2. **批量上传职责清单**：上传 `duties/` 下 7 个 `.docx`（主路径）；另可用合订 `.pdf`、摘要 `.pptx` 测多格式解析。
-3. **跑交叉联审**：对本批次全部部门一起查重叠与覆盖，不要只审单文件。
+1. **准备组织结构树**：先读 `org/organization-directory.docx`（或 `.csv`），导入为当前场景的组织树节点。
+2. **按归属上传职责清单**：上传 `duties/` 下 7 个 `.docx`（每个文件选对应部门节点）；另可用合订 `.pdf`、摘要 `.pptx` 测多格式解析。
+3. **跑交叉联审**：勾选七个机关部门材料一起查重叠与遗漏，不要只审单文件。
 4. **对照标准答案**：打开 `ground-truth/expected-findings.md` 与 `expected-findings.csv`，核对系统报告是否命中埋点；`all-duties.csv` 可做人眼全表核对。
 5. **需要重生成**：在本目录执行 `python3 _generate_samples.py`。
 
@@ -616,7 +616,7 @@ def write_readme(path: Path):
 
 - 顶层：`{ORG_NAME}`（虚构军区）。
 - 机关部门 7 个：参谋部、政治工作部、后勤保障部、装备保障部、训练局、纪检监察组、机关事务局。
-- 下属化名单位 3 个：示例·云岭合成旅、示例·清河保障旅、示例·苍山训练基地（名录里有，本批次**未**单独报职责表，留给后续扩展）。
+- 下属化名单位 3 个：示例·云岭合成旅、示例·清河保障旅、示例·苍山训练基地（组织树里有，本套样例**未**单独报职责表，留给后续扩展）。
 
 ## 文件清单
 
@@ -667,8 +667,9 @@ Word / PDF / CSV 统一为：
 
 配套阅读仓库同级文档：
 
-- [职责清单智能审核 PRD](../../duty-list-review-prd.md)
-- [机关职责清单对照标准框架](../../duty-standard-framework.md)
+- [职责功能 PRD](../../duty-function-prd.md)
+- [职责设计说明](../../duty-function-design.md)
+- [职责文档索引](../../duty-list-review-prd.md)
 """
     path.write_text(text, encoding="utf-8")
 

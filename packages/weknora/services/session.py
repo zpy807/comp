@@ -356,6 +356,20 @@ class SessionService:
         row.updated_at = _utcnow()
         self.session.flush()
 
+    def UpdateMessageRenderedContent(
+        self,
+        session_id: str,
+        message_id: str,
+        rendered_content: str,
+    ) -> None:
+        """对照 messageService.UpdateMessageRenderedContent。"""
+        row = self.session.get(WekMessage, message_id)
+        if row is None or row.session_id != session_id:
+            return
+        row.rendered_content = rendered_content or ""
+        row.updated_at = _utcnow()
+        self.session.flush()
+
     def GetMessage(self, session_id: str, message_id: str) -> dict[str, Any] | None:
         row = self.session.get(WekMessage, message_id)
         if row is None or row.session_id != session_id:
@@ -410,6 +424,7 @@ class SessionService:
             "agent_steps": row.agent_steps or [],
             "attachment_ids": row.attachment_ids or [],
             "meta": row.meta or {},
+            "rendered_content": getattr(row, "rendered_content", None) or "",
             "created_at": row.created_at.isoformat() if row.created_at else None,
             "updated_at": row.updated_at.isoformat() if row.updated_at else None,
         }

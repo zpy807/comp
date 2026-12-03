@@ -369,6 +369,62 @@ def mount_weknora_v1(app, session_factory, data_dir: Path) -> None:
             _, kn, *_ = services(session)
             return _ok(kn.ListKnowledgeFolders(kb_id))
 
+    @router.get("/knowledge/search")
+    def search_knowledge_files(
+        keyword: str = "",
+        offset: int = 0,
+        limit: int = 20,
+        file_types: str = "",
+        recent: bool = False,
+        agent_id: str = "",
+        agent_source_tenant_id: str = "",
+    ):
+        """跨知识库搜文件，供对话 @ 提及文件列表使用。
+
+        必须注册在 /knowledge/{knowledge_id} 之前，否则 search 会被当成 id。
+        """
+        del agent_id, agent_source_tenant_id  # 共享智能体过滤留给前端按 kb 集合裁剪
+        from weknora.types.models import KnowledgeListFilter
+
+        types = [t.strip().lstrip(".").lower() for t in file_types.split(",") if t.strip()]
+        page_size = max(1, min(int(limit or 20), 100))
+        start = max(0, int(offset or 0))
+        # 多库合并后再切页：多取一些，避免单库 page 截断导致漏结果
+        fetch_size = min(200, start + page_size)
+
+        with session_factory() as session:
+            kb, kn, *_ = services(session)
+            bases = kb.ListKnowledgeBases()
+            name_by_id = {b.id: b.name for b in bases}
+            merged: list[dict] = []
+            for base in bases:
+                flt = KnowledgeListFilter(
+                    page=1,
+                    page_size=fetch_size,
+                    sort_by="updated_at" if recent or not keyword else "created_at",
+                    sort_order="desc",
+                    keyword=keyword or "",
+                )
+                rows, _total = kn.ListKnowledge(base.id, flt=flt)
+                for row in rows:
+                    if types and (row.file_type or "").lower().lstrip(".") not in types:
+                        continue
+                    item = row.to_dict()
+                    item["knowledge_base_name"] = name_by_id.get(base.id, "")
+                    merged.append(item)
+            merged.sort(
+                key=lambda x: x.get("updated_at") or x.get("created_at") or "",
+                reverse=True,
+            )
+            total = len(merged)
+            page = merged[start : start + page_size]
+            return {
+                "success": True,
+                "data": page,
+                "total": total,
+                "has_more": start + len(page) < total,
+            }
+
     @router.get("/knowledge/{knowledge_id}")
     def get_knowledge(knowledge_id: str):
         with session_factory() as session:

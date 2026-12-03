@@ -64,6 +64,7 @@ class AgentGrant:
 
 
 _caller_var: ContextVar[Caller] = ContextVar("wek_caller", default=Caller())
+_tenant_id_var: ContextVar[int] = ContextVar("wek_tenant_id", default=0)
 _execution_tenant_var: ContextVar[int | None] = ContextVar("wek_execution_tenant", default=None)
 _kb_grants_var: ContextVar[tuple[KBGrant, ...]] = ContextVar("wek_kb_grants", default=())
 _agent_grant_var: ContextVar[AgentGrant | None] = ContextVar("wek_agent_grant", default=None)
@@ -82,6 +83,22 @@ def with_caller(caller: Caller) -> Token:
 
 def reset_caller(token: Token) -> None:
     _caller_var.reset(token)
+
+
+def with_tenant_id(tenant_id: int) -> Token:
+    """对照 TenantIDContextKey：请求工作区租户。"""
+    return _tenant_id_var.set(int(tenant_id or 0))
+
+
+def reset_tenant_id(token: Token) -> None:
+    _tenant_id_var.reset(token)
+
+
+def tenant_id_from_context() -> tuple[int, bool]:
+    tid = int(_tenant_id_var.get() or 0)
+    if tid:
+        return tid, True
+    return 0, False
 
 
 def with_execution_tenant(tenant_id: int) -> Token:
@@ -188,7 +205,14 @@ def use_caller(caller: Caller) -> Iterator[Caller]:
 def clear_access_context() -> None:
     """测试/请求结束时清空授权相关 contextvars。"""
     _caller_var.set(Caller())
+    _tenant_id_var.set(0)
     _execution_tenant_var.set(None)
     _kb_grants_var.set(())
     _agent_grant_var.set(None)
     _api_key_scope_var.set(None)
+    try:
+        from weknora.types.principal import clear_principal_context
+
+        clear_principal_context()
+    except Exception:
+        pass

@@ -67,9 +67,18 @@ def _validate_kb_model_ids(
 
 
 class KnowledgeBaseService:
-    def __init__(self, session: Session):
+    def __init__(
+        self,
+        session: Session,
+        *,
+        file_svc: Any = None,
+        storage_resolver: Any = None,
+    ):
         self.session = session
         self.activity = KBActivityService(session)
+        # 对照官方 knowledgeBaseService.fileSvc / storageResolver
+        self.file_svc = file_svc
+        self.storage_resolver = storage_resolver
 
     def CreateKnowledgeBase(
         self,
@@ -787,3 +796,98 @@ class KnowledgeBaseService:
                 .count()
             )
         return dto
+
+    def ReadChunkImage(self, result: dict[str, Any] | None) -> bytes:
+        """对照 KnowledgeBaseService.ReadChunkImage：读检索结果首图字节。"""
+        import base64
+        import json
+        import os
+
+        from weknora.storageurl.local_file import LocalFileService, LocalStorageBaseDir
+        from weknora.storageurl.paths import is_stored_image_url
+
+        if not result:
+            raise ValueError("no search result")
+        try:
+            infos = json.loads(result.get("image_info") or "[]")
+        except Exception as exc:
+            raise ValueError(f"chunk {result.get('id')} carries no image") from exc
+        if not isinstance(infos, list) or not infos:
+            raise ValueError(f"chunk {result.get('id')} carries no image")
+        first = infos[0] if isinstance(infos[0], dict) else {}
+        image_url = str(first.get("url") or first.get("original_url") or "").strip()
+        if not image_url:
+            raise ValueError(f"chunk {result.get('id')} carries no image URL")
+
+        max_bytes = 32 << 20
+        if image_url.startswith("data:"):
+            try:
+                header, b64 = image_url.split(",", 1)
+            except ValueError as exc:
+                raise ValueError(f"invalid data uri for chunk {result.get('id')}") from exc
+            if ";base64" not in header:
+                raise ValueError(f"unsupported data uri for chunk {result.get('id')}")
+            data = base64.b64decode(b64)
+            if len(data) > max_bytes:
+                raise ValueError(f"image larger than {max_bytes} bytes")
+            return data
+
+        # 对照 isStoredImageURL：resource:// / provider:// 走 FileService，不走 HTTP 下载
+        if is_stored_image_url(image_url):
+            file_svc = self._resolve_image_file_service(image_url)
+            if file_svc is None:
+                raise ValueError(f"no file service available for {image_url}")
+            get_file = getattr(file_svc, "GetFile", None)
+            if get_file is None:
+                raise ValueError(f"no file service available for {image_url}")
+            data = get_file(image_url)
+            if len(data) > max_bytes:
+                raise ValueError(f"image {image_url} is larger than {max_bytes} bytes")
+            return data
+
+        # 非存储引用的 http(s)：本仓暂不拉（避免绕开 SSRF）；官方走 DownloadBytes
+        if "://" in image_url:
+            raise ValueError(f"stored/remote image URL not resolved: {image_url}")
+
+        # 裸相对/绝对路径：默认本地仓
+        base = (os.getenv("LOCAL_STORAGE_BASE_DIR") or "").strip() or LocalStorageBaseDir()
+        external = (os.getenv("APP_EXTERNAL_URL") or "").strip()
+        data = LocalFileService(base, external).GetFile(image_url)
+        if len(data) > max_bytes:
+            raise ValueError(f"image {image_url} is larger than {max_bytes} bytes")
+        return data
+
+    def _resolve_image_file_service(self, image_url: str) -> Any:
+        """对照 knowledgeImageReader.fileService（简化：无租户/资源目录时走默认仓）。"""
+        import os
+
+        from weknora.storageurl.local_file import LocalFileService, LocalStorageBaseDir
+        from weknora.storageurl.paths import ParseProviderScheme, ParseStorageBackendPath
+
+        if self.file_svc is not None and self.storage_resolver is None:
+            return self.file_svc
+
+        backend_id, _, _ = ParseStorageBackendPath(image_url)
+        provider = ParseProviderScheme(image_url)
+        if self.storage_resolver is not None and provider:
+            base_dir = (os.getenv("LOCAL_STORAGE_BASE_DIR") or "").strip() or LocalStorageBaseDir()
+            tenant = type("T", (), {"ID": 0})()
+            try:
+                svc, _ = self.storage_resolver.ResolveFileService(
+                    tenant, backend_id, provider, base_dir
+                )
+                if svc is not None:
+                    return svc
+            except Exception:
+                pass
+            if self.file_svc is not None:
+                return self.file_svc
+
+        if self.file_svc is not None:
+            return self.file_svc
+
+        if provider == "local" or not provider:
+            base = (os.getenv("LOCAL_STORAGE_BASE_DIR") or "").strip() or LocalStorageBaseDir()
+            external = (os.getenv("APP_EXTERNAL_URL") or "").strip()
+            return LocalFileService(base, external)
+        return None

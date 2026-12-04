@@ -1,0 +1,158 @@
+{
+  "meta": {
+    "name": "合成职责联审 · 通用算法对照",
+    "note": "不绑定真实区划；用于验证智能体+硬规则辅助的普适判定",
+    "engine_categories": [
+      "overlap",
+      "vague",
+      "broken_handoff",
+      "hard_to_assign",
+      "conflict",
+      "omission",
+      "coverage"
+    ]
+  },
+  "fixtures": [
+    {
+      "id": "F01",
+      "file": "01_县甲局_职责清单报送稿.docx",
+      "department": "县甲局",
+      "planted_issues": ["vague", "overlap"]
+    },
+    {
+      "id": "F02",
+      "file": "02_县乙局_职责清单报送稿.docx",
+      "department": "县乙局",
+      "planted_issues": ["overlap", "vague", "broken_handoff"]
+    },
+    {
+      "id": "F03",
+      "file": "03_县丙局_职责清单报送稿.docx",
+      "department": "县丙局",
+      "planted_issues": [],
+      "role": "规范配合对照"
+    },
+    {
+      "id": "F04",
+      "file": "04_县丁局_职责清单报送稿.docx",
+      "department": "县丁局",
+      "planted_issues": ["conflict", "vague", "hard_to_assign"]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "S1",
+      "name": "甲+乙：重叠与模糊与衔接",
+      "materials": [
+        "01_县甲局_职责清单报送稿.docx",
+        "02_县乙局_职责清单报送稿.docx"
+      ],
+      "must_hit": [
+        {
+          "category": "overlap",
+          "matter": "对双主责争管事项的处罚",
+          "departments": ["县甲局", "县乙局"],
+          "evidence_contains_any": ["主责", "多家均写主责", "双主责"]
+        },
+        {
+          "category": "vague",
+          "department": "县甲局",
+          "evidence_contains_any": ["有关市场秩序", "相关事项", "配合做好有关专项整治"]
+        },
+        {
+          "category": "vague",
+          "department": "县乙局",
+          "evidence_contains_any": ["有关科室配合做好", "配合做好有关建筑市场"]
+        },
+        {
+          "category": "broken_handoff",
+          "department": "县乙局",
+          "evidence_contains_any": ["呈报", "有关科室配合做好后续工作"]
+        }
+      ],
+      "must_not_hit": []
+    },
+    {
+      "id": "S2",
+      "name": "甲+丙：规范配合对照",
+      "materials": [
+        "01_县甲局_职责清单报送稿.docx",
+        "03_县丙局_职责清单报送稿.docx"
+      ],
+      "must_hit": [
+        {
+          "category": "vague",
+          "department": "县甲局",
+          "evidence_contains_any": ["有关市场秩序", "配合做好有关专项整治"]
+        }
+      ],
+      "must_not_hit": [
+        {
+          "category": "overlap",
+          "matter": "对共享事项甲的处罚",
+          "why": "丙局写甲局主责、本局配合，不应双主责"
+        },
+        {
+          "category": "vague",
+          "department": "县丙局",
+          "why": "规范配合句不应因「配合」误报模糊"
+        },
+        {
+          "category": "hard_to_assign",
+          "matter": "承担县委、县政府交办的其他任务",
+          "why": "交办其他任务类套话，即使两家都写也不报真空难落责"
+        }
+      ]
+    },
+    {
+      "id": "S3",
+      "name": "丁局：冲突与难落责",
+      "materials": ["04_县丁局_职责清单报送稿.docx"],
+      "must_hit": [
+        {
+          "category": "vague",
+          "department": "县丁局",
+          "evidence_contains_any": ["相关部门共同负责", "配合做好相关农业执法"]
+        },
+        {
+          "category": "hard_to_assign",
+          "department": "县丁局",
+          "evidence_contains_any": ["相关部门共同负责"]
+        },
+        {
+          "category": "conflict",
+          "matter": "对口径冲突事项的处罚",
+          "department": "县丁局",
+          "evidence_contains_any": ["本局主责", "不得作为主责"]
+        }
+      ],
+      "must_not_hit": []
+    },
+    {
+      "id": "S4",
+      "name": "丙局单独：干净对照",
+      "materials": ["03_县丙局_职责清单报送稿.docx"],
+      "must_hit": [],
+      "must_not_hit": [
+        {
+          "category": "overlap",
+          "why": "单部门不应跨部门重叠"
+        },
+        {
+          "category": "vague",
+          "department": "县丙局",
+          "why": "规范配合不应模糊"
+        },
+        {
+          "category": "conflict",
+          "department": "县丙局"
+        },
+        {
+          "category": "hard_to_assign",
+          "department": "县丙局",
+          "why": "交办其他任务等不应单独报难落责"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+- main [ref=f12e4]:
+  - generic [ref=f12e5]:
+    - generic [ref=f12e6]: 职责审核 · 报告中心
+    - generic [ref=f12e7]:
+      - text: 身份
+      - combobox "身份" [ref=f12e8]:
+        - option "admin" [selected]
+        - option "approver"
+        - option "reviewer"
+  - generic [ref=f12e9]:
+    - generic [ref=f12e11]:
+      - strong [ref=f12e12]: 报告中心
+      - generic [ref=f12e13]:
+        - generic [ref=f12e14]: 当前组织
+        - combobox "当前组织" [ref=f12e15]:
+          - option "army-military-region" [selected]
+      - generic [ref=f12e16]:
+        - generic [ref=f12e17]: 当前联审
+        - combobox "当前联审" [ref=f12e18]:
+          - option "未选择" [selected]
+    - generic [ref=f12e19]:
+      - heading "报告中心" [level=2] [ref=f12e20]
+      - paragraph [ref=f12e21]: 内部审核报告可导出；须标明仅内部使用，不进正式发文。
+      - generic [ref=f12e22]:
+        - button "查看报告" [ref=f12e23] [cursor=pointer]
+        - button "校验哈希" [ref=f12e24] [cursor=pointer]
+        - button "定稿" [ref=f12e25] [cursor=pointer]

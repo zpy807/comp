@@ -1,0 +1,11 @@
+[    2086ms] [INFO] Autofocus processing was blocked because a document already has a focused element. @ http://127.0.0.1:5174/platform/knowledge-bases:1
+[   27276ms] [ERROR] Failed to load resource: the server responded with a status of 500 (Internal Server Error) @ http://127.0.0.1:5174/api/v1/models:1
+[   27277ms] [ERROR] Failed to list models: {status: 500, message: , $httpStatus: 500} @ http://127.0.0.1:5174/src/api/model/index.ts?t=1796278966154:47
+[   27280ms] [ERROR] Failed to load model list: {status: 500, message: , $httpStatus: 500} @ http://127.0.0.1:5174/src/views/knowledge/KnowledgeBaseEditorModal.vue?t=1796278966154:388
+[   27284ms] [ERROR] Failed to load resource: the server responded with a status of 500 (Internal Server Error) @ http://127.0.0.1:5174/api/v1/tenants/kv/storage-engine-config:1
+[   27383ms] [ERROR] Failed to load resource: the server responded with a status of 500 (Internal Server Error) @ http://127.0.0.1:5174/api/v1/system/storage-engine-status:1
+[   27384ms] [ERROR] Failed to load resource: the server responded with a status of 500 (Internal Server Error) @ http://127.0.0.1:5174/api/v1/vector-stores:1
+[   27384ms] [WARNING] [KBVectorStoreSettings] failed to load vector stores {status: 500, message: , $httpStatus: 500} @ http://127.0.0.1:5174/src/views/knowledge/settings/KBVectorStoreSettings.vue?t=1796278966154:51
+[   62057ms] [ERROR] Failed to load resource: the server responded with a status of 500 (Internal Server Error) @ http://127.0.0.1:5174/api/v1/notifications?limit=20:1
+[  121879ms] [ERROR] Failed to load resource: the server responded with a status of 500 (Internal Server Error) @ http://127.0.0.1:5174/api/v1/me/invitations/pending-count:1
+[  122059ms] [ERROR] Failed to load resource: the server responded with a status of 500 (Internal Server Error) @ http://127.0.0.1:5174/api/v1/notifications?limit=20:1

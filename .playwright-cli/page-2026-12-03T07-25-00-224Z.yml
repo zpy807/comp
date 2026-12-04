@@ -1,0 +1,131 @@
+- generic [ref=e1]:
+  - generic [ref=e4]:
+    - generic [ref=e5]:
+      - generic [ref=e6]:
+        - superscript [ref=e8] [cursor=pointer]: Lite
+        - generic [ref=e9]:
+          - button "WeKnora 助手" [ref=e10] [cursor=pointer]
+          - generic "搜索" [ref=e12] [cursor=pointer]
+          - generic "收起侧边栏" [ref=e13] [cursor=pointer]
+      - separator "拖拽调整面板宽度" [ref=e16]
+      - generic [ref=e17]:
+        - generic "新对话" [ref=e22] [cursor=pointer]
+        - generic "知识库" [ref=e27] [cursor=pointer]
+        - generic "职责审核" [ref=e32] [cursor=pointer]
+        - generic "智能体" [ref=e37] [cursor=pointer]
+        - generic "自动化" [ref=e42] [cursor=pointer]
+        - generic [ref=e45] [cursor=pointer]:
+          - generic "工具箱" [ref=e47]
+          - generic "浏览器连接" [ref=e48]
+        - generic [ref=e54]:
+          - generic [ref=e55]: 今天
+          - generic [ref=e60] [cursor=pointer]:
+            - generic "浏览器测试库里有哪些文档？" [ref=e61]
+            - generic:
+              - button "更多对话操作"
+          - generic [ref=e66] [cursor=pointer]:
+            - generic "浏览器测试库里有哪些文档？" [ref=e67]
+            - generic:
+              - button "更多对话操作"
+          - generic [ref=e72] [cursor=pointer]:
+            - generic "fe3-hitl2" [ref=e73]
+            - generic:
+              - button "更多对话操作"
+          - generic [ref=e78] [cursor=pointer]:
+            - generic "fe3-hitl" [ref=e79]
+            - generic:
+              - button "更多对话操作"
+          - generic [ref=e84] [cursor=pointer]:
+            - generic "hitl-e2e" [ref=e85]
+            - generic:
+              - button "更多对话操作"
+          - generic [ref=e90] [cursor=pointer]:
+            - generic "hi" [ref=e91]
+            - generic:
+              - button "更多对话操作"
+      - generic [ref=e95]:
+        - generic [ref=e96] [cursor=pointer]:
+          - generic [ref=e97]: A
+          - generic [ref=e99]:
+            - generic [ref=e100]: admin
+            - generic [ref=e101]: admin@local
+        - button "通知" [ref=e102] [cursor=pointer]
+    - generic [ref=e108]:
+      - generic [ref=e110]:
+        - generic [ref=e111]:
+          - heading "智能体" [level=2] [ref=e112]
+          - generic [ref=e114]:
+            - generic "搜索" [ref=e116]:
+              - textbox "搜索" [ref=e121]
+            - 'button "排序: 最近更新" [ref=e122] [cursor=pointer]':
+              - generic [ref=e125]: 排序 · 最近更新
+            - button "创建智能体" [ref=e128] [cursor=pointer]
+            - button "用助手创建" [ref=e132] [cursor=pointer]
+        - paragraph [ref=e135]: 配置和管理您的智能体，自定义对话行为和能力
+      - generic [ref=e137]:
+        - button "内置 2" [expanded] [ref=e138] [cursor=pointer]:
+          - generic [ref=e141]: 内置
+          - generic [ref=e142]: "2"
+        - link "收藏 快速问答 展开 基于知识库的 RAG 问答，快速准确地回答问题" [ref=e145] [cursor=pointer]:
+          - button "收藏"
+          - generic [ref=e146]:
+            - generic "快速问答" [ref=e150]
+            - button "展开"
+          - generic "基于知识库的 RAG 问答，快速准确地回答问题" [ref=e152]
+        - link "收藏 智能推理 展开 ReAct 推理框架，支持多步思考与工具调用" [ref=e169] [cursor=pointer]:
+          - button "收藏"
+          - generic [ref=e170]:
+            - generic "智能推理" [ref=e174]
+            - button "展开"
+          - generic "ReAct 推理框架，支持多步思考与工具调用" [ref=e176]
+  - generic "通知"
+  - dialog "创建智能体" [ref=e194]:
+    - button "关闭" [ref=e195] [cursor=pointer]
+    - generic [ref=e198]:
+      - complementary [ref=e199]:
+        - heading "创建智能体" [level=2] [ref=e201]
+        - navigation [ref=e202]:
+          - generic [ref=e203]: 基础
+          - generic [ref=e204] [cursor=pointer]: 基本信息
+          - generic [ref=e208] [cursor=pointer]: 提示词
+          - generic [ref=e212] [cursor=pointer]: 模型配置
+          - generic [ref=e216] [cursor=pointer]: 多轮对话
+          - generic [ref=e220] [cursor=pointer]: 问题推荐
+          - generic [ref=e224]: 知识检索
+          - generic [ref=e225] [cursor=pointer]: 知识库
+          - generic [ref=e229] [cursor=pointer]: 网络搜索
+          - generic [ref=e233]: 能力扩展
+          - generic [ref=e234] [cursor=pointer]: 附件上传
+          - generic [ref=e238] [cursor=pointer]: 工具配置
+          - generic [ref=e242] [cursor=pointer]: MCP 服务
+          - generic [ref=e246] [cursor=pointer]: 技能
+      - generic [ref=e250]:
+        - generic [ref=e344]:
+          - generic [ref=e346]:
+            - heading "提示词" [level=2] [ref=e347]
+            - paragraph [ref=e348]: 配置系统提示词、上下文模板、意图/改写/兜底提示词
+          - generic [ref=e351]:
+            - generic [ref=e352]:
+              - generic [ref=e353]: 系统提示词 *
+              - paragraph [ref=e354]: 自定义系统提示词，定义智能体的行为和角色
+              - paragraph [ref=e355]: 保持模板原文时将跟随模板更新；修改后按自定义内容保存。智能推理模式下，这里定义角色和工作要求，工具权限与本轮来源选择由系统单独控制。
+              - generic [ref=e356]:
+                - generic [ref=e357]: 可用变量：
+                - generic [ref=e358] [cursor=pointer]: "{{knowledge_base}}"
+                - generic [ref=e359] [cursor=pointer]: "{{web_search_status}}"
+                - generic [ref=e360] [cursor=pointer]: "{{current_time}}"
+                - generic [ref=e361] [cursor=pointer]: "{{user_query}}"
+                - generic [ref=e362] [cursor=pointer]: "{{context}}"
+                - generic [ref=e363] [cursor=pointer]: "{{history}}"
+                - generic [ref=e364]: "（点击插入，或输入 {{ 唤起列表）"
+            - generic [ref=e366]:
+              - 'textbox "自定义系统提示词，定义智能体的行为和角色（使用 {{web_search_status}} 占位符动态控制网络搜索行为）" [ref=e368]'
+              - generic [ref=e369]:
+                - button "帮我写" [ref=e370] [cursor=pointer]
+                - generic [ref=e374]:
+                  - button "恢复默认" [ref=e375] [cursor=pointer]
+                  - button "使用模板" [ref=e380] [cursor=pointer]
+        - generic [ref=e309]:
+          - button "取消" [ref=e310] [cursor=pointer]
+          - button "创建智能体" [active] [ref=e312] [cursor=pointer]
+  - generic: 请输入系统提示词

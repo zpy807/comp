@@ -1,0 +1,112 @@
+- generic [active] [ref=e1]:
+  - generic [ref=e4]:
+    - generic [ref=e5]:
+      - generic [ref=e6]:
+        - superscript [ref=e8] [cursor=pointer]: Lite
+        - generic [ref=e9]:
+          - button "WeKnora 助手" [ref=e10] [cursor=pointer]
+          - generic "搜索" [ref=e12] [cursor=pointer]
+          - generic "收起侧边栏" [ref=e13] [cursor=pointer]
+      - separator "拖拽调整面板宽度" [ref=e16]
+      - generic [ref=e17]:
+        - generic "新对话" [ref=e22] [cursor=pointer]
+        - generic "知识库" [ref=e27] [cursor=pointer]
+        - generic "职责审核" [ref=e32] [cursor=pointer]
+        - generic "智能体" [ref=e37] [cursor=pointer]
+        - generic "自动化" [ref=e42] [cursor=pointer]
+        - generic [ref=e45] [cursor=pointer]:
+          - generic "工具箱" [ref=e47]
+          - generic "浏览器连接" [ref=e48]
+        - generic [ref=e54]:
+          - generic [ref=e55]: 今天
+          - generic [ref=e60] [cursor=pointer]:
+            - generic "浏览器测试库里有哪些文档？" [ref=e61]
+            - generic:
+              - button "更多对话操作"
+          - generic [ref=e66] [cursor=pointer]:
+            - generic "浏览器测试库里有哪些文档？" [ref=e67]
+            - generic:
+              - button "更多对话操作"
+          - generic [ref=e72] [cursor=pointer]:
+            - generic "fe3-hitl2" [ref=e73]
+            - generic:
+              - button "更多对话操作"
+          - generic [ref=e78] [cursor=pointer]:
+            - generic "fe3-hitl" [ref=e79]
+            - generic:
+              - button "更多对话操作"
+          - generic [ref=e84] [cursor=pointer]:
+            - generic "hitl-e2e" [ref=e85]
+            - generic:
+              - button "更多对话操作"
+          - generic [ref=e90] [cursor=pointer]:
+            - generic "hi" [ref=e91]
+            - generic:
+              - button "更多对话操作"
+      - generic [ref=e95]:
+        - generic [ref=e96] [cursor=pointer]:
+          - generic [ref=e97]: A
+          - generic [ref=e99]:
+            - generic [ref=e100]: admin
+            - generic [ref=e101]: admin@local
+        - button "通知" [ref=e102] [cursor=pointer]
+    - main [ref=e107]:
+      - generic [ref=e108]:
+        - generic [ref=e109]:
+          - heading "自动化" [level=2] [ref=e110]
+          - button "新建自动化" [ref=e113] [cursor=pointer]
+        - paragraph [ref=e117]: 让 WeKnora 助手按计划以你的身份执行任务，结果和待审批事项会通知你。
+      - button "新建自动化 也可以直接让 WeKnora 助手帮你创建" [ref=e120] [cursor=pointer]:
+        - generic [ref=e124]: 新建自动化
+        - generic [ref=e125]: 也可以直接让 WeKnora 助手帮你创建
+  - generic "通知"
+  - dialog "新建自动化" [ref=e156]:
+    - button "关闭" [ref=e157] [cursor=pointer]
+    - generic [ref=e160]:
+      - complementary [ref=e161]:
+        - heading "新建自动化" [level=2] [ref=e163]
+        - navigation [ref=e164]:
+          - generic [ref=e165]: 任务
+          - generic [ref=e166] [cursor=pointer]: 基本信息
+          - generic [ref=e170] [cursor=pointer]: 运行时间
+          - generic [ref=e174]: 运行
+          - generic [ref=e175] [cursor=pointer]: 执行方式
+          - generic [ref=e179] [cursor=pointer]: 审批与通知
+      - generic [ref=e183]:
+        - generic [ref=e186]:
+          - generic [ref=e187]:
+            - heading "基本信息" [level=2] [ref=e188]
+            - paragraph [ref=e189]: 任务由 WeKnora 助手执行。需要其他智能体时，请在任务中写明委派对象和工作。
+          - generic [ref=e190]:
+            - generic [ref=e191]:
+              - generic [ref=e192]:
+                - generic [ref=e193]: 名称*
+                - paragraph [ref=e194]: 在列表和通知里显示，方便你认出这项任务
+              - textbox "例如：每日知识库周报" [ref=e198]
+            - generic [ref=e199]:
+              - generic [ref=e200]:
+                - generic [ref=e201]: 运行模型
+                - paragraph [ref=e202]: 默认沿用助手的模型设置，也可以单独指定。委派的智能体使用各自的模型。修改后用于后续运行。
+              - textbox "跟随助手默认模型" [ref=e209]
+            - generic [ref=e213]:
+              - generic [ref=e214]:
+                - generic [ref=e215]: 任务*
+                - paragraph [ref=e216]: 运行时无人在场，助手不能向你提问；需要审批的操作会暂停并通知你。
+              - generic [ref=e217]:
+                - generic [ref=e218]:
+                  - textbox "写清楚要做什么、用哪些资料、结果如何输出" [ref=e219]
+                  - generic [ref=e220]: 0/20000
+                - paragraph [ref=e222]:
+                  - text: 可用变量：
+                  - code [ref=e223]: "{{now}}"
+                  - code [ref=e224]: "{{last_run_at}}"
+                  - code [ref=e225]: "{{last_success_at}}"
+                  - code [ref=e226]: "{{run_id}}"
+                  - code [ref=e227]: "{{automation_name}}"
+        - generic [ref=e228]:
+          - paragraph [ref=e229]:
+            - generic [ref=e232]: 下次运行
+            - time [ref=e233]: 2026年12月4日 09:00
+          - generic [ref=e234]:
+            - button "取消" [ref=e235] [cursor=pointer]
+            - button "创建" [ref=e237] [cursor=pointer]

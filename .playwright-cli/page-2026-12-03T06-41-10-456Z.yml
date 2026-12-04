@@ -1,0 +1,31 @@
+- main [ref=f15e4]:
+  - generic [ref=f15e5]:
+    - generic [ref=f15e6]: 职责审核 · 组织名录
+    - generic [ref=f15e7]:
+      - text: 身份
+      - combobox "身份" [ref=f15e8]:
+        - option "admin" [selected]
+        - option "approver"
+        - option "reviewer"
+  - generic [ref=f15e9]:
+    - generic [ref=f15e11]:
+      - strong [ref=f15e12]: 组织名录
+      - generic [ref=f15e13]:
+        - generic [ref=f15e14]: 当前组织
+        - combobox "当前组织" [ref=f15e15]:
+          - option "示例·某陆军军区" [selected]
+    - generic [ref=f15e16]:
+      - heading "组织名录" [level=2] [ref=f15e17]
+      - paragraph [ref=f15e18]: 先有组织结构，再按树上节点上传职责清单。两套结构互不串数据。
+      - generic [ref=f15e19]:
+        - button "导入样例组织名录" [ref=f15e20] [cursor=pointer]
+        - button "刷新组织树" [ref=f15e21] [cursor=pointer]
+      - table [ref=f15e22]:
+        - rowgroup [ref=f15e23]:
+          - row [ref=f15e24]:
+            - columnheader "名称" [ref=f15e25]
+            - columnheader "层级" [ref=f15e26]
+            - columnheader "路径" [ref=f15e27]
+            - columnheader "状态" [ref=f15e28]
+        - rowgroup
+      - paragraph [ref=f15e29]: 还没有组织节点，请先导入名录。

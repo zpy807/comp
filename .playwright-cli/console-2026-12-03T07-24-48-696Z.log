@@ -1,0 +1,2 @@
+[    1816ms] [INFO] Autofocus processing was blocked because a document already has a focused element. @ http://127.0.0.1:5174/platform/agents:1
+[    5509ms] [WARNING] [AgentType] system_prompt_id "progressive_rag_agent" not found in agent_system_prompt templates @ http://127.0.0.1:5174/src/views/agent/AgentEditorModal.vue:1335

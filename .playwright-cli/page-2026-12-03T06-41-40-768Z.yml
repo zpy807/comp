@@ -1,0 +1,32 @@
+- main [ref=f16e4]:
+  - generic [ref=f16e5]:
+    - generic [ref=f16e6]: 职责审核 · 报告中心
+    - generic [ref=f16e7]:
+      - text: 身份
+      - combobox "身份" [ref=f16e8]:
+        - option "admin" [selected]
+        - option "approver"
+        - option "reviewer"
+  - paragraph [ref=f16e26]: 报告已校验
+  - generic [ref=f16e9]:
+    - generic [ref=f16e10]:
+      - generic [ref=f16e11]:
+        - strong [ref=f16e12]: 报告中心
+        - generic [ref=f16e13]:
+          - generic [ref=f16e14]: 当前组织
+          - combobox "当前组织" [ref=f16e15]:
+            - option "示例·某陆军军区" [selected]
+        - generic [ref=f16e16]:
+          - generic [ref=f16e17]: 当前联审
+          - combobox "当前联审" [ref=f16e18]:
+            - option "未选择"
+            - option "#1 联审-2026/12/3 14:40:14 · finalized" [selected]
+      - paragraph [ref=f16e27]: 状态 finalized · 材料 2 份 · 问题 2 · 待人审 0
+    - generic [ref=f16e19]:
+      - heading "报告中心" [level=2] [ref=f16e20]
+      - paragraph [ref=f16e21]: 内部审核报告可导出；须标明仅内部使用，不进正式发文。
+      - generic [ref=f16e22]:
+        - button "查看报告" [active] [ref=f16e23] [cursor=pointer]
+        - button "校验哈希" [ref=f16e24] [cursor=pointer]
+        - button "定稿" [ref=f16e25] [cursor=pointer]
+      - generic [ref=f16e28]: "# 内部审核报告：联审-2026/12/3 14:40:14 > 仅内部审核使用，不进正式发文附件，不当对外材料。 > 机器只提问、不定权；人确认后才进内部审核意见。 ## 总览 - 组织场景：示例·某陆军军区 - 材料数：2 - 职责条目：8 - 发现问题：2（红 0 / 黄 0） - 是否启用覆盖检查：否 - 模型位：off - 跳过阶段：graph_check, semantic_cluster, llm_guidance, coverage_check, kb_evidence ### 材料归属 - `示例·某陆军军区/纪检监察组` · all-duties.csv · v1 - `示例·某陆军军区/机关事务局` · all-duties.csv · v1 ### 本次规则范围 - （未钉死规则表记录；硬检查使用默认结构规则包） ## 问题清单（按风险分档） ### 绿·可关闭 #### [vague] 有关机关事务 - 摘要：表述含糊：做好有关机关事务工作。〔单通道：structural；融合把握：medium〕 - 部门：机关事务局 - 策略通道：structural；把握：medium；人审：accepted - 复核建议：建议改写为：谁 + 管什么对象 + 做什么动作 + 主办/配合。 - 证据： - [structural] 机关事务局 | 主办 | 做好有关机关事务工作。 | all-duties.csv · 第35行 #### [vague] 配合做好有关监督工作 - 摘要：表述含糊：配合做好有关监督工作。〔单通道：structural；融合把握：medium〕 - 部门：纪检监察组 - 策略通道：structural；把握：medium；人审：accepted - 复核建议：建议改写为：谁 + 管什么对象 + 做什么动作 + 主办/配合。 - 证据： - [structural] 纪检监察组 | 配合 | 配合做好有关监督工作。 | all-duties.csv · 第31行"

@@ -1,0 +1,42 @@
+- main [ref=f9e4]:
+  - generic [ref=f9e5]:
+    - generic [ref=f9e6]: 职责审核 · 材料与联审
+    - generic [ref=f9e7]:
+      - text: 身份
+      - combobox "身份" [ref=f9e8]:
+        - option "admin" [selected]
+        - option "approver"
+        - option "reviewer"
+  - generic [ref=f9e9]:
+    - generic [ref=f9e11]:
+      - strong [ref=f9e12]: 材料与联审
+      - generic [ref=f9e13]:
+        - generic [ref=f9e14]: 当前组织
+        - combobox "当前组织" [ref=f9e15]:
+          - option "示例·某陆军军区" [selected]
+    - generic [ref=f9e16]:
+      - heading "材料与联审" [level=2] [ref=f9e17]
+      - paragraph [ref=f9e18]: 从组织树选归属上传职责清单；勾选至少两份不同部门材料，发起交叉联审。不设「批次」。
+      - heading "1. 上传材料" [level=3] [ref=f9e19]
+      - generic [ref=f9e20]:
+        - generic [ref=f9e21]:
+          - generic [ref=f9e22]: 归属部门
+          - combobox "归属部门" [ref=f9e23]:
+            - option "请先导入组织树" [selected]
+        - generic [ref=f9e24]: 上传职责清单
+        - button "一键导入样例职责清单" [ref=f9e25] [cursor=pointer]
+        - button "刷新材料" [ref=f9e26] [cursor=pointer]
+      - table [ref=f9e27]:
+        - rowgroup [ref=f9e28]:
+          - row [ref=f9e29]:
+            - columnheader "勾选" [ref=f9e30]
+            - columnheader "部门" [ref=f9e31]
+            - columnheader "文件" [ref=f9e32]
+            - columnheader "版本" [ref=f9e33]
+            - columnheader "条目" [ref=f9e34]
+            - columnheader "状态" [ref=f9e35]
+        - rowgroup
+      - paragraph [ref=f9e36]: 还没有材料。请选部门上传，或导入样例。
+      - heading "2. 发起交叉联审" [level=3] [ref=f9e37]
+      - paragraph [ref=f9e38]: 已勾选 0 份（至少 2 份、且应覆盖不同部门）。
+      - button "用勾选材料开联审" [disabled] [ref=f9e40] [cursor=pointer]

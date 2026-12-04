@@ -1,0 +1,150 @@
+- generic [ref=e1]:
+  - generic [ref=e4]:
+    - generic [ref=e5]:
+      - generic [ref=e6]:
+        - superscript [ref=e8] [cursor=pointer]: Lite
+        - generic [ref=e9]:
+          - button "WeKnora 助手" [ref=e10] [cursor=pointer]
+          - generic "搜索" [ref=e12] [cursor=pointer]
+          - generic "收起侧边栏" [ref=e13] [cursor=pointer]
+      - separator "拖拽调整面板宽度" [ref=e16]
+      - generic [ref=e17]:
+        - generic "新对话" [ref=e22] [cursor=pointer]
+        - generic "知识库" [ref=e27] [cursor=pointer]
+        - generic "职责审核" [ref=e32] [cursor=pointer]
+        - generic "智能体" [ref=e37] [cursor=pointer]
+        - generic "自动化" [ref=e42] [cursor=pointer]
+        - generic [ref=e45] [cursor=pointer]:
+          - generic "工具箱" [ref=e47]
+          - generic "浏览器连接" [ref=e48]
+        - generic [ref=e54]:
+          - generic [ref=e55]: 今天
+          - generic [ref=e60] [cursor=pointer]:
+            - generic "浏览器测试库里有哪些文档？" [ref=e61]
+            - generic:
+              - button "更多对话操作"
+          - generic [ref=e66] [cursor=pointer]:
+            - generic "fe3-hitl2" [ref=e67]
+            - generic:
+              - button "更多对话操作"
+          - generic [ref=e72] [cursor=pointer]:
+            - generic "fe3-hitl" [ref=e73]
+            - generic:
+              - button "更多对话操作"
+          - generic [ref=e78] [cursor=pointer]:
+            - generic "hitl-e2e" [ref=e79]
+            - generic:
+              - button "更多对话操作"
+          - generic [ref=e84] [cursor=pointer]:
+            - generic "hi" [ref=e85]
+            - generic:
+              - button "更多对话操作"
+      - generic [ref=e89]:
+        - generic [ref=e90] [cursor=pointer]:
+          - generic [ref=e91]: A
+          - generic [ref=e93]:
+            - generic [ref=e94]: admin
+            - generic [ref=e95]: admin@local
+        - button "通知" [ref=e96] [cursor=pointer]
+    - generic [ref=e102]:
+      - generic [ref=e104]:
+        - generic [ref=e105]:
+          - heading "知识库" [level=2] [ref=e106]
+          - generic [ref=e108]:
+            - generic "搜索" [ref=e110]:
+              - textbox "搜索" [ref=e115]
+            - 'button "排序: 最近更新" [ref=e116] [cursor=pointer]':
+              - generic [ref=e119]: 排序 · 最近更新
+            - button "新建知识库" [ref=e122] [cursor=pointer]
+        - paragraph [ref=e126]: 管理和组织您的知识库，支持文档型和问答型知识库
+      - generic [ref=e128]:
+        - button "本空间 · 其他成员 2" [expanded] [ref=e129] [cursor=pointer]:
+          - generic [ref=e132]: 本空间 · 其他成员
+          - generic [ref=e133]: "2"
+        - link "收藏 浏览器测试库 展开 暂无描述 2 个文档" [ref=e136] [cursor=pointer]:
+          - button "收藏"
+          - generic [ref=e137]:
+            - generic "浏览器测试库" [ref=e145]
+            - button "展开"
+          - generic "暂无描述" [ref=e148]
+          - generic [ref=e149]: 2 个文档
+        - link "收藏 Duty Sample KB 展开 sample 1 个文档" [ref=e156] [cursor=pointer]:
+          - button "收藏"
+          - generic [ref=e157]:
+            - generic "Duty Sample KB" [ref=e165]
+            - button "展开"
+          - generic "sample" [ref=e168]
+          - generic [ref=e169]: 1 个文档
+  - generic "通知"
+  - dialog "新建知识库" [ref=e177]:
+    - button "关闭" [ref=e178] [cursor=pointer]
+    - generic [ref=e181]:
+      - complementary [ref=e182]:
+        - heading "新建知识库" [level=2] [ref=e184]
+        - navigation [ref=e185]:
+          - generic [ref=e186]: 基础
+          - generic [ref=e187] [cursor=pointer]: 基本信息
+          - generic [ref=e191] [cursor=pointer]: 模型配置
+          - generic [ref=e195] [cursor=pointer]: 向量存储
+          - generic [ref=e199]: 索引与解析
+          - generic [ref=e200] [cursor=pointer]: 解析引擎
+          - generic [ref=e204] [cursor=pointer]: 分块设置
+          - generic [ref=e208] [cursor=pointer]: 图像处理
+          - generic [ref=e212] [cursor=pointer]: 音频处理
+          - generic [ref=e216] [cursor=pointer]: 知识图谱
+          - generic [ref=e220] [cursor=pointer]: 高级设置
+          - generic [ref=e224]: 存储与数据
+          - generic [ref=e225] [cursor=pointer]: 存储引擎
+      - generic [ref=e229]:
+        - generic [ref=e233]:
+          - generic [ref=e234]:
+            - heading "基本信息" [level=3] [ref=e235]
+            - paragraph [ref=e236]: 设置知识库的名称和描述信息
+          - generic [ref=e237]:
+            - generic [ref=e238]:
+              - generic [ref=e239]: 知识库类型*
+              - generic [ref=e240]:
+                - generic [ref=e241] [cursor=pointer]:
+                  - radio "文档" [checked]
+                  - generic [ref=e242]: 文档
+                - generic [ref=e243] [cursor=pointer]:
+                  - radio "问答"
+                  - generic [ref=e244]: 问答
+              - paragraph [ref=e245]: FAQ 类型适合结构化问答数据；文档型支持文件解析与分块；Wiki 类型由 LLM 自动构建互链知识页面。
+            - generic [ref=e246]:
+              - generic [ref=e247]: 索引策略*
+              - paragraph [ref=e248]: 配置文档上传后的处理管道，可以独立开启或关闭每种索引方式
+              - generic [ref=e249]:
+                - generic [ref=e250] [cursor=pointer]:
+                  - generic:
+                    - checkbox "RAG 检索" [checked]
+                    - generic: RAG 检索
+                  - paragraph [ref=e251]: 对文档进行分块、向量化和关键词索引，支持混合检索
+                - generic [ref=e252] [cursor=pointer]:
+                  - generic:
+                    - checkbox "Wiki 知识库 NEW"
+                    - generic:
+                      - generic:
+                        - text: Wiki 知识库
+                        - generic: NEW
+                  - paragraph [ref=e253]: 自动生成互相关联的 Wiki 知识页面，构建结构化知识体系
+            - generic [ref=e254]:
+              - generic [ref=e255]: 知识库名称*
+              - textbox "请输入知识库名称" [ref=e258]
+            - generic [ref=e259]:
+              - generic [ref=e260]: 知识库描述
+              - generic [ref=e261]:
+                - textbox "请输入知识库描述（可选）" [ref=e262]
+                - generic [ref=e263]: 0/200
+        - generic [ref=e266]:
+          - button "取消" [ref=e267] [cursor=pointer]
+          - button "创建知识库" [ref=e269] [cursor=pointer]
+  - dialog "选择知识库类型" [active]:
+    - generic [ref=e275]:
+      - button "跳过" [ref=e276] [cursor=pointer]
+      - paragraph [ref=e293]: 1 / 13
+      - heading "选择知识库类型" [level=3] [ref=e294]
+      - paragraph [ref=e295]: 文档库适合上传 PDF、Word 等文件；FAQ 库适合问答对。创建后类型不可更改，请按需选择。
+      - generic [ref=e296]:
+        - button "跳过" [ref=e297] [cursor=pointer]
+        - button "下一步" [ref=e299] [cursor=pointer]

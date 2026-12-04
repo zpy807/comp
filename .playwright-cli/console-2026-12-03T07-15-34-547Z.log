@@ -1,0 +1,54 @@
+[    1746ms] [INFO] Autofocus processing was blocked because a document already has a focused element. @ http://127.0.0.1:5174/platform/creatChat:1
+[   34572ms] [LOG] [Mention] loadMentionItems called with query:  append: false @ http://127.0.0.1:5174/src/components/Input-field.vue?t=1796279006823:1224
+[   34599ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:5174/api/v1/knowledge/search?offset=0&limit=20&recent=true:1
+[   34600ms] [ERROR] [Mention] searchKnowledge error: {status: 404, message: undefined, detail: knowledge not found, $httpStatus: 404} @ http://127.0.0.1:5174/src/components/Input-field.vue?t=1796279006823:1453
+[   34600ms] [LOG] [Mention] Total items: 3 {kbItems: 3, fileItems: 0, tagItems: 0, mcpItems: 0, skillItems: 0} @ http://127.0.0.1:5174/src/components/Input-field.vue?t=1796279006823:1469
+[   48150ms] [LOG] [Mention] loadMentionItems called with query: 浏览器测试库 append: false @ http://127.0.0.1:5174/src/components/Input-field.vue?t=1796279006823:1224
+[   48173ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:5174/api/v1/knowledge/search?keyword=%E6%B5%8F%E8%A7%88%E5%99%A8%E6%B5%8B%E8%AF%95%E5%BA%93&offset=0&limit=20:1
+[   48173ms] [ERROR] [Mention] searchKnowledge error: {status: 404, message: undefined, detail: knowledge not found, $httpStatus: 404} @ http://127.0.0.1:5174/src/components/Input-field.vue?t=1796279006823:1453
+[   48173ms] [LOG] [Mention] Total items: 1 {kbItems: 1, fileItems: 0, tagItems: 0, mcpItems: 0, skillItems: 0} @ http://127.0.0.1:5174/src/components/Input-field.vue?t=1796279006823:1469
+[   87963ms] [LOG] [Mention] onInput called {inputVal: 浏览器测试库里有哪些文档？, cursor: 13, textBeforeCursor: 浏览器测试库里有哪些文档？, showMention: false} @ http://127.0.0.1:5174/src/components/Input-field.vue?t=1796279006823:1519
+[   90112ms] [LOG] [TTFB] request:start request_id=Dv5XaLEOqaAQ url=/api/v1/knowledge-chat/564e503e-a953-4e6a-87d7-344c29974952 sent_at=1796282224658 @ http://127.0.0.1:5174/src/api/chat/streame.ts?t=1796278966154:55
+[   90312ms] [LOG] [TTFB] response:headers request_id=Dv5XaLEOqaAQ elapsed_ms=200.3 @ http://127.0.0.1:5174/src/api/chat/streame.ts?t=1796278966154:165
+[   90314ms] [LOG] [Agent Event Received] {response_type: agent_query, id: 5fa0e96e-f35e-4231-832b-c789564f6040, done: false, content_length: 0, content_preview: } @ http://127.0.0.1:5174/src/composables/useChatStreamHandler.ts:165
+[   90315ms] [LOG] [Agent Query] Saved assistant message ID: 5dd3d194-79f9-42a5-867b-77ecfd3943a2 @ http://127.0.0.1:5174/src/composables/useChatStreamHandler.ts:165
+[   90315ms] [LOG] [Agent Query Event] {session_id: undefined, assistant_message_id: 5dd3d194-79f9-42a5-867b-77ecfd3943a2, query: undefined, request_id: undefined} @ http://127.0.0.1:5174/src/composables/useChatStreamHandler.ts:165
+[   90315ms] [LOG] [Agent Query] Created agent placeholder message @ http://127.0.0.1:5174/src/composables/useChatStreamHandler.ts:165
+[   90359ms] [LOG] [Agent Event Received] {response_type: tool_call, id: 5fa0e96e-f35e-4231-832b-c789564f6040, done: false, content_length: 0, content_preview: } @ http://127.0.0.1:5174/src/composables/useChatStreamHandler.ts:165
+[   90360ms] [LOG] [Tool Call] {tool_call_id: f5eead9f-88f1-4cd2-9a1d-fdf5f83fb070, tool_name: knowledge_search, has_arguments: true} @ http://127.0.0.1:5174/src/composables/useChatStreamHandler.ts:165
+[   90363ms] [LOG] [Agent Event Received] {response_type: tool_result, id: 5fa0e96e-f35e-4231-832b-c789564f6040, done: false, content_length: 0, content_preview: } @ http://127.0.0.1:5174/src/composables/useChatStreamHandler.ts:165
+[   90363ms] [LOG] [Tool Result] {tool_call_id: f5eead9f-88f1-4cd2-9a1d-fdf5f83fb070, tool_name: knowledge_search, success: true} @ http://127.0.0.1:5174/src/composables/useChatStreamHandler.ts:165
+[   90364ms] [LOG] [Tool Result] Updated event in stream @ http://127.0.0.1:5174/src/composables/useChatStreamHandler.ts:165
+[   90364ms] [LOG] [Agent Event Received] {response_type: references, id: 5fa0e96e-f35e-4231-832b-c789564f6040, done: false, content_length: 0, content_preview: } @ http://127.0.0.1:5174/src/composables/useChatStreamHandler.ts:165
+[   90364ms] [LOG] [References] Saved to message, count: 3 @ http://127.0.0.1:5174/src/composables/useChatStreamHandler.ts:165
+[   90364ms] [LOG] [TTFB] response:first_answer request_id=Dv5XaLEOqaAQ elapsed_ms=252.2 @ http://127.0.0.1:5174/src/api/chat/streame.ts?t=1796278966154:180
+[   90364ms] [LOG] [Agent Event Received] {response_type: answer, id: 5fa0e96e-f35e-4231-832b-c789564f6040, done: false, content_length: 129, content_preview: [local-summary] ## Reference materials (source dat} @ http://127.0.0.1:5174/src/composables/useChatStreamHandler.ts:165
+[   90365ms] [LOG] [Agent Event Received] {response_type: answer, id: 5fa0e96e-f35e-4231-832b-c789564f6040, done: false, content_length: 129, content_preview: ent>
+<title>济南工作计划</title>
+</document>
+</documents} @ http://127.0.0.1:5174/src/composables/useChatStreamHandler.ts:165
+[   90365ms] [LOG] [Agent Event Received] {response_type: answer, id: 5fa0e96e-f35e-4231-832b-c789564f6040, done: false, content_length: 129, content_preview: "2">  | 
+5 | 完成测量机上全量点云数据收集存储功能 | 已完成 | 郑宏 |  |  |} @ http://127.0.0.1:5174/src/composables/useChatStreamHandler.ts:165
+[   90365ms] [LOG] [Agent Event Received] {response_type: answer, id: 5fa0e96e-f35e-4231-832b-c789564f6040, done: false, content_length: 129, content_preview:  待开发 | 郑宏 | 以下时间为算法需要的时间：需要1天 |  |  |  |  | 
+ | 系统} @ http://127.0.0.1:5174/src/composables/useChatStreamHandler.ts:165
+[   90365ms] [LOG] [Agent Event Received] {response_type: answer, id: 5fa0e96e-f35e-4231-832b-c789564f6040, done: true, content_length: 0, content_preview: } @ http://127.0.0.1:5174/src/composables/useChatStreamHandler.ts:165
+[   90365ms] [LOG] [Agent Event Received] {response_type: complete, id: 5fa0e96e-f35e-4231-832b-c789564f6040, done: true, content_length: 0, content_preview: } @ http://127.0.0.1:5174/src/composables/useChatStreamHandler.ts:165
+[   90366ms] [LOG] [Agent] Complete event received @ http://127.0.0.1:5174/src/composables/useChatStreamHandler.ts:165
+[  114627ms] [LOG] [Agent Dropdown] Space check: {spaceBelow: 17, spaceAbove: 675, windowHeight: 720} @ http://127.0.0.1:5174/src/components/Input-field.vue?t=1796279006823:1966
+[  114627ms] [LOG] [Agent Dropdown] Position: above button {actualHeight: 140, bottom: 53} @ http://127.0.0.1:5174/src/components/Input-field.vue?t=1796279006823:2005
+[  114631ms] [LOG] [Agent Dropdown] Space check: {spaceBelow: 17, spaceAbove: 675, windowHeight: 720} @ http://127.0.0.1:5174/src/components/Input-field.vue?t=1796279006823:1966
+[  114631ms] [LOG] [Agent Dropdown] Position: above button {actualHeight: 140, bottom: 53} @ http://127.0.0.1:5174/src/components/Input-field.vue?t=1796279006823:2005
+[  114686ms] [LOG] [Agent Dropdown] Space check: {spaceBelow: 17, spaceAbove: 675, windowHeight: 720} @ http://127.0.0.1:5174/src/components/Input-field.vue?t=1796279006823:1966
+[  114686ms] [LOG] [Agent Dropdown] Position: above button {actualHeight: 140, bottom: 53} @ http://127.0.0.1:5174/src/components/Input-field.vue?t=1796279006823:2005
+[  133528ms] [LOG] [Mention] onInput called {inputVal: 用一句话总结引用材料里有什么, cursor: 14, textBeforeCursor: 用一句话总结引用材料里有什么, showMention: false} @ http://127.0.0.1:5174/src/components/Input-field.vue?t=1796279006823:1519
+[  133798ms] [LOG] [TTFB] request:start request_id=oQuxTs93RS7t url=/api/v1/agent-chat/564e503e-a953-4e6a-87d7-344c29974952 sent_at=1796282268345 @ http://127.0.0.1:5174/src/api/chat/streame.ts?t=1796278966154:55
+[  133822ms] [LOG] [TTFB] response:headers request_id=oQuxTs93RS7t elapsed_ms=23.9 @ http://127.0.0.1:5174/src/api/chat/streame.ts?t=1796278966154:165
+[  133822ms] [LOG] [Agent Event Received] {response_type: agent_query, id: 47eef3ca-d1f6-4724-bd84-982a6141bb81, done: false, content_length: 0, content_preview: } @ http://127.0.0.1:5174/src/composables/useChatStreamHandler.ts:165
+[  133823ms] [LOG] [Agent Query] Saved assistant message ID: 91d496a0-11b8-4537-81cc-e9d603af58fc @ http://127.0.0.1:5174/src/composables/useChatStreamHandler.ts:165
+[  133823ms] [LOG] [Agent Query Event] {session_id: undefined, assistant_message_id: 91d496a0-11b8-4537-81cc-e9d603af58fc, query: undefined, request_id: undefined} @ http://127.0.0.1:5174/src/composables/useChatStreamHandler.ts:165
+[  133823ms] [LOG] [Agent Query] Created agent placeholder message @ http://127.0.0.1:5174/src/composables/useChatStreamHandler.ts:165
+[  133823ms] [LOG] [TTFB] response:first_answer request_id=oQuxTs93RS7t elapsed_ms=24.6 @ http://127.0.0.1:5174/src/api/chat/streame.ts?t=1796278966154:180
+[  133823ms] [LOG] [Agent Event Received] {response_type: answer, id: 47eef3ca-d1f6-4724-bd84-982a6141bb81, done: false, content_length: 30, content_preview: [local-summary] 用一句话总结引用材料里有什么} @ http://127.0.0.1:5174/src/composables/useChatStreamHandler.ts:165
+[  133834ms] [LOG] [Agent Event Received] {response_type: answer, id: 47eef3ca-d1f6-4724-bd84-982a6141bb81, done: true, content_length: 0, content_preview: } @ http://127.0.0.1:5174/src/composables/useChatStreamHandler.ts:165
+[  133834ms] [LOG] [Agent Event Received] {response_type: complete, id: 47eef3ca-d1f6-4724-bd84-982a6141bb81, done: true, content_length: 0, content_preview: } @ http://127.0.0.1:5174/src/composables/useChatStreamHandler.ts:165
+[  133834ms] [LOG] [Agent] Complete event received @ http://127.0.0.1:5174/src/composables/useChatStreamHandler.ts:165

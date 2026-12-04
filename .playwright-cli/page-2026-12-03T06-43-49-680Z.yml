@@ -1,0 +1,67 @@
+- main [ref=f19e4]:
+  - generic [ref=f19e5]:
+    - generic [ref=f19e6]: 职责审核 · 规则与经验
+    - generic [ref=f19e7]:
+      - text: 身份
+      - combobox "身份" [ref=f19e8]:
+        - option "admin" [selected]
+        - option "approver"
+        - option "reviewer"
+  - paragraph [ref=f19e73]: "已拒绝建议 #5"
+  - generic [ref=f19e9]:
+    - generic [ref=f19e11]:
+      - strong [ref=f19e12]: 规则与经验
+      - generic [ref=f19e13]:
+        - generic [ref=f19e14]: 当前组织
+        - combobox "当前组织" [ref=f19e15]:
+          - option "示例·某陆军军区" [selected]
+    - generic [ref=f19e16]:
+      - generic [ref=f19e17]:
+        - heading "规则建议" [level=2] [ref=f19e18]
+        - paragraph [ref=f19e19]: 从知识片段提出覆盖事项建议。没有出处不能上线；接受前正式规则不变。
+        - generic [ref=f19e20]:
+          - textbox "事项名称" [ref=f19e21]: 营区消防设施维护与演练组织
+          - textbox "出处，如 kb:doc1" [ref=f19e22]: kb:manual-1
+          - button "提出建议" [ref=f19e23] [cursor=pointer]
+          - button "刷新" [ref=f19e24] [cursor=pointer]
+        - generic [ref=f19e40] [cursor=pointer]:
+          - strong [ref=f19e41]: "#4 · pending · coverage · knowledge_base"
+          - generic [ref=f19e42]: "{\"coverage_matters\":[\"营区消防设施维护与演练组织\"]}"
+          - generic [ref=f19e43]:
+            - button "接受" [ref=f19e44]
+            - button "拒绝" [ref=f19e45]
+        - generic [ref=f19e46] [cursor=pointer]:
+          - strong [ref=f19e47]: "#2 · pending · coverage · knowledge_base"
+          - generic [ref=f19e48]: "{\"coverage_matters\":[\"营区消防设施维护与演练组织\"]}"
+          - generic [ref=f19e49]:
+            - button "接受" [ref=f19e50]
+            - button "拒绝" [ref=f19e51]
+        - generic [ref=f19e52] [cursor=pointer]:
+          - strong [ref=f19e53]: "#1 · pending · coverage · knowledge_base"
+          - generic [ref=f19e54]: "{\"coverage_matters\":[\"营区消防设施维护与演练组织\"]}"
+          - generic [ref=f19e55]:
+            - button "接受" [ref=f19e56]
+            - button "拒绝" [ref=f19e57]
+      - generic [ref=f19e26]:
+        - heading "人审经验（飞轮）" [level=2] [ref=f19e27]
+        - paragraph [ref=f19e28]: 驳回/改判会记下来。点「生成建议」只进待确认队列，不会自动改正式规则。
+        - button "从经验生成建议" [ref=f19e30] [cursor=pointer]
+        - generic [ref=f19e74] [cursor=pointer]:
+          - strong [ref=f19e75]: "#3 · reject_suggestion · recorded"
+          - generic [ref=f19e76]: 范围不对
+          - button "停用学习" [ref=f19e77]
+        - generic [ref=f19e58] [cursor=pointer]:
+          - strong [ref=f19e59]: "#2 · accept_finding · recorded"
+          - generic [ref=f19e60]: 页面联调采纳
+          - button "停用学习" [ref=f19e61]
+        - generic [ref=f19e62] [cursor=pointer]:
+          - strong [ref=f19e63]: "#1 · accept_finding · recorded"
+          - generic [ref=f19e64]: 页面联调采纳
+          - button "停用学习" [ref=f19e65]
+      - generic [ref=f19e32]:
+        - heading "工作主题缺口" [level=2] [ref=f19e33]
+        - paragraph [ref=f19e34]: 登记应覆盖的主题；有对应覆盖规则会标成已覆盖，否则是缺口。
+        - generic [ref=f19e35]:
+          - textbox "主题标题" [ref=f19e36]
+          - button "登记" [ref=f19e37] [cursor=pointer]
+        - paragraph [ref=f19e38]: 尚未登记主题。

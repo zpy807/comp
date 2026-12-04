@@ -176,6 +176,8 @@ class ReviewRule(Base):
     overrides_parent: Mapped[bool] = mapped_column(Boolean, default=True)
     definition: Mapped[Any] = mapped_column(JSON, default=dict)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    # 来源规范码：manual / knowledge_extract / feedback
+    source: Mapped[str] = mapped_column(String(64), default="manual")
     created_by: Mapped[str] = mapped_column(String(64), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
@@ -515,6 +517,9 @@ def make_session_factory(db_url: str = "sqlite:///./data/duty_platform.db"):
             _ensure_sqlite_column(conn, "review_rules", "owner_dept_id", "INTEGER")
             _ensure_sqlite_column(conn, "review_rules", "overrides_parent", "BOOLEAN DEFAULT 1")
             _ensure_sqlite_column(conn, "review_rules", "created_by", "VARCHAR(64) DEFAULT ''")
+            _ensure_sqlite_column(
+                conn, "review_rules", "source", "VARCHAR(64) DEFAULT 'manual'"
+            )
             _ensure_sqlite_column(
                 conn, "rule_suggestions", "proposed_rule_key", "VARCHAR(128) DEFAULT ''"
             )

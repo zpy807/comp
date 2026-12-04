@@ -5,7 +5,13 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
-from common.adapters import FrameworkStore, KnowledgeStore, NullFrameworkStore, NullKnowledgeStore
+from common.adapters import (
+    FrameworkStore,
+    KnowledgeStore,
+    NullFrameworkStore,
+    NullKnowledgeStore,
+    NullLlmClient,
+)
 from common.models import (
     AuditBatch,
     AuditEvent,
@@ -16,15 +22,19 @@ from common.models import (
     OrgScene,
 )
 from duty_engine.agent_tools import AuditToolRegistry
+from duty_engine.audit_agent import label_hard_rule_fallback_hits, run_audit_agent
 from duty_engine.fusion import fuse_hits
 from duty_engine.llm_suggest import attach_llm_guidance, get_llm_client
 from duty_engine.precheck import run_material_precheck
+from duty_engine.remote_llm import (
+    get_duty_chat_client,
+    hard_rule_fallback_enabled,
+)
 from duty_engine.rules import StructuralRuleEngine
 from duty_engine.types import StrategyHit
 from framework.store import ConfigFrameworkStore
-from common.adapters import NullKnowledgeStore
-from org.service import collect_coverage_matters, load_rules_for_material
 from knowledge.store import KnowledgeStoreAdapter
+from org.service import collect_coverage_matters, load_rules_for_material
 
 
 class AuditPipeline:
@@ -228,8 +238,8 @@ class AuditPipeline:
 
     def run_review(self, review_id: int, actor: str = "system") -> list[Finding]:
         """
-        新联审路径：勾选材料 + 按归属加载规则；P4 先跑硬检查（结构）为主。
-        近义/图谱/模型默认跳过并记入 skipped_stages，保证可复现。
+        新联审路径：预检后由大模型智能体主审；失败/无模型时可用硬规则显式兜底。
+        硬规则代码保留，默认不当主裁判。
         """
         review = self.session.get(AuditReview, review_id)
         if review is None:
@@ -246,11 +256,13 @@ class AuditPipeline:
         if len(materials) != len(set(material_ids)):
             raise ValueError("部分材料不存在")
         node_ids = {m.org_node_id for m in materials if m.org_node_id}
-        if len(node_ids) < 2:
-            raise ValueError("交叉联审至少需要 2 个不同组织节点的材料")
+        if not materials:
+            raise ValueError("联审至少需要 1 份材料")
+        if not node_ids:
+            raise ValueError("材料缺少组织节点归属")
 
         trace: list[dict] = []
-        skipped: list[str] = ["graph_check", "semantic_cluster", "llm_guidance"]
+        skipped: list[str] = ["graph_check", "semantic_cluster", "structural_rules_primary"]
         enable_kb = os.getenv("DUTY_KB_EVIDENCE", "0") in {"1", "true", "True"}
         precheck_summary: dict = {}
         for m in materials:
@@ -311,85 +323,143 @@ class AuditPipeline:
         review.precheck_summary = precheck_summary
         self.session.flush()
 
-        # 硬检查 + 可选工作覆盖事项
-        structural = self.tools.run(
-            "structural_rules",
-            items=items,
-            framework_matters=coverage_matters or None,
-        )
-        all_hits: list[StrategyHit] = list(structural)
-        trace.append(
-            {
-                "stage": "structural_rules",
-                "hits": len(structural),
-                "categories": sorted({h.category for h in structural}),
-                "coverage_matters": len(coverage_matters),
-            }
-        )
-        if coverage_matters:
-            cov_hits = sum(1 for h in structural if h.channel == "coverage")
-            trace.append({"stage": "coverage_check", "hits": cov_hits, "matters": coverage_matters})
-        else:
-            skipped.append("coverage_check")
+        all_hits: list[StrategyHit] = []
+        judge_mode = "audit_agent"
+        model_version = "off"
+        client = get_duty_chat_client()
+        store = self.knowledge_store
+        if enable_kb and isinstance(store, NullKnowledgeStore):
+            try:
+                store = KnowledgeStoreAdapter(self.session)
+            except Exception:
+                store = NullKnowledgeStore()
+
+        agent_error = ""
+        try:
+            if isinstance(client, NullLlmClient):
+                raise RuntimeError("未配置可用大模型（DUTY_LLM_API_KEY / DEEPSEEK_API_KEY）")
+            agent_hits, agent_meta = run_audit_agent(
+                items=items,
+                rules=matched_rules,
+                client=client,
+                structural_engine=self.engine,
+                knowledge_store=store,
+                scene_code=scene.code,
+                coverage_matters=coverage_matters,
+            )
+            all_hits = list(agent_hits)
+            model_version = str(agent_meta.get("model_version") or "audit_agent")
+            trace.append({"stage": "audit_agent", "status": "ok", **agent_meta})
+            skipped.append("hard_rule_fallback")
+            if coverage_matters:
+                trace.append(
+                    {
+                        "stage": "coverage_check",
+                        "via": "audit_agent",
+                        "matters": len(coverage_matters),
+                    }
+                )
+            else:
+                skipped.append("coverage_check")
+        except Exception as exc:
+            agent_error = str(exc)
+            if not hard_rule_fallback_enabled():
+                review.status = "blocked"
+                review.pipeline_trace = [
+                    {"stage": "audit_agent", "status": "failed", "error": agent_error}
+                ]
+                review.skipped_stages = skipped
+                review.model_version = "agent_failed"
+                self.session.flush()
+                raise ValueError(f"智能体联审失败且未开启硬规则兜底: {agent_error}") from exc
+            judge_mode = "hard_rule_fallback"
+            structural = self.tools.run(
+                "structural_rules",
+                items=items,
+                framework_matters=coverage_matters or None,
+            )
+            all_hits = label_hard_rule_fallback_hits(list(structural))
+            model_version = "hard_rule_fallback"
+            trace.append(
+                {
+                    "stage": "audit_agent",
+                    "status": "failed",
+                    "error": agent_error,
+                }
+            )
+            trace.append(
+                {
+                    "stage": "hard_rule_fallback",
+                    "status": "ok",
+                    "hits": len(all_hits),
+                    "notice": "结果由硬规则兜底产出，已在摘要中标注【硬规则兜底】",
+                    "categories": sorted({h.category for h in all_hits}),
+                }
+            )
+            if coverage_matters:
+                cov_hits = sum(1 for h in all_hits if h.channel == "coverage" or "coverage" in (h.strategy or ""))
+                trace.append({"stage": "coverage_check", "hits": cov_hits, "via": "fallback"})
+            else:
+                skipped.append("coverage_check")
 
         for name in skipped:
-            if name == "kb_evidence":
+            if name in {"kb_evidence", "hard_rule_fallback"}:
+                continue
+            if any(t.get("stage") == name for t in trace):
                 continue
             trace.append({"stage": name, "skipped": True})
 
         fused = fuse_hits(all_hits)
+        for ff in fused:
+            if judge_mode == "hard_rule_fallback":
+                hint = "本条由硬规则兜底产出（大模型不可用或失败），请人工复核。"
+                if hint not in (ff.review_hint or ""):
+                    ff.review_hint = ((ff.review_hint or "") + " " + hint).strip()
+                if "hard_rule_fallback" not in (ff.channels or []):
+                    ff.channels = list(ff.channels or []) + ["hard_rule_fallback"]
 
-        # 知识补证：只追加 evidence，不改 category
         kb_applied = False
-        if enable_kb:
-            store = self.knowledge_store
-            if isinstance(store, NullKnowledgeStore):
-                try:
-                    store = KnowledgeStoreAdapter(self.session)
-                except Exception:
-                    store = NullKnowledgeStore()
-            if not isinstance(store, NullKnowledgeStore):
-                for ff in fused:
-                    before_cat = ff.category
-                    kb_ev = self.tools.run(
-                        "kb_evidence",
-                        knowledge_store=store,
-                        scene_code=scene.code,
-                        matter=ff.matter,
-                        limit=3,
-                    )
-                    if kb_ev:
-                        ff.evidence = list(ff.evidence or []) + kb_ev
-                        if "kb" not in ff.channels:
-                            ff.channels = list(ff.channels) + ["kb"]
-                        ff.strategy_trace = list(ff.strategy_trace or []) + [
-                            {
-                                "channel": "kb",
-                                "strategy": "supplement_only",
-                                "confidence": "n/a",
-                                "score": 0,
-                            }
-                        ]
-                    assert ff.category == before_cat
-                kb_applied = True
-                trace.append({"stage": "kb_evidence", "applied": True})
+        if enable_kb and not isinstance(store, NullKnowledgeStore):
+            for ff in fused:
+                before_cat = ff.category
+                kb_ev = self.tools.run(
+                    "kb_evidence",
+                    knowledge_store=store,
+                    scene_code=scene.code,
+                    matter=ff.matter,
+                    limit=3,
+                )
+                if kb_ev:
+                    ff.evidence = list(ff.evidence or []) + kb_ev
+                    if "kb" not in ff.channels:
+                        ff.channels = list(ff.channels) + ["kb"]
+                assert ff.category == before_cat
+            kb_applied = True
+            trace.append({"stage": "kb_evidence", "applied": True})
         if not kb_applied:
             skipped.append("kb_evidence")
             trace.append({"stage": "kb_evidence", "skipped": True})
 
         esc = self.tools.run("escalate_human", fused_findings=fused)
         trace.append({"stage": "escalate", "escalated": esc.get("escalated", 0)})
-        trace.append({"stage": "fuse", "fused": len(fused)})
+        trace.append({"stage": "fuse", "fused": len(fused), "judge_mode": judge_mode})
 
         self.session.query(Finding).filter_by(audit_review_id=review_id).delete()
         saved: list[Finding] = []
         for ff in fused:
             channels = list(ff.channels or [])
-            if "coverage" in channels:
+            if judge_mode == "hard_rule_fallback" or "hard_rule_fallback" in channels:
+                source_kind = "hard_rule_fallback"
+            elif "coverage" in channels or (ff.strategy or "") == "coverage_rule":
                 source_kind = "coverage_rule"
+            elif (
+                "agent" in channels
+                or "llm" in channels
+                or (ff.strategy or "").startswith("audit_agent")
+            ):
+                source_kind = "audit_agent"
             else:
                 source_kind = "cross_check"
-            # 给覆盖类补一条可展示出处，避免报告正文被整条丢掉
             evidence = list(ff.evidence or [])
             if source_kind == "coverage_rule" and not any(
                 isinstance(e, dict) and (e.get("source_ref") or e.get("knowledge_hits"))
@@ -433,7 +503,7 @@ class AuditPipeline:
         review.status = "reviewed_machine"
         review.pipeline_trace = trace
         review.skipped_stages = skipped
-        review.model_version = "off"
+        review.model_version = model_version
         self.session.add(
             AuditEvent(
                 batch_id=None,
@@ -445,6 +515,8 @@ class AuditPipeline:
                     "finding_count": len(saved),
                     "rules_used": len(rules_used),
                     "skipped_stages": skipped,
+                    "judge_mode": judge_mode,
+                    "agent_error": agent_error or None,
                 },
             )
         )

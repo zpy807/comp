@@ -10,6 +10,24 @@ from fastapi.middleware.cors import CORSMiddleware
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "packages"))
 
+
+def _load_dotenv(path: Path) -> None:
+    """读仓库根目录 .env（已 gitignore），不覆盖已有环境变量。"""
+    if not path.is_file():
+        return
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, val = line.partition("=")
+        key = key.strip()
+        val = val.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = val
+
+
+_load_dotenv(ROOT / ".env")
+
 try:
     from apps.api.duty_routes import mount_duty_routes  # noqa: E402
     from apps.api.kb_routes import mount_kb_routes  # noqa: E402

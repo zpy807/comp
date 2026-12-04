@@ -1,11 +1,13 @@
 # 职责清单智能审核 — 设计说明
 
 对应需求：[duty-function-prd.md](./duty-function-prd.md)  
+现行流程：[duty-review-flow.md](./duty-review-flow.md)  
 工程形态：[architecture-overview.md](./architecture-overview.md)  
 现有代码：`packages/org`、`packages/duty_engine`、`packages/orchestrator`、`packages/report`、`apps/api/duty_routes.py`
 
 本文写实现。读完应能改表、写函数、接接口。  
-约束：内网；机器不定权；报告只内部用。
+约束：内网；机器不定权；报告只内部用。  
+联审主路径以现行实现为准：**大模型智能体主判**，硬规则辅助/显式兜底（见 §4.7）。
 
 与旧实现的关系（避免混用旧词）：
 
@@ -23,23 +25,25 @@
 ```
 管理员配置组织结构树（可树状展示）
         ↓
-规则入库（三入口）
-  · 人工 CRUD → review_rules（新建默认 enabled=true）
-  · 知识库提取 / 异步任务 → rule_suggestions（pending，人审后才生效）
-  · 审核反馈提炼 → rule_suggestions（pending，人审后才生效）
+规则入库（三入口，正式规则与待审草稿都带 source）
+  · 人工 → review_rules（新建默认 enabled=true；source=manual）
+  · 知识库/清单抽取 → rule_suggestions（pending；source=knowledge_base 或 power_list）
+  · 联审反馈提炼 → rule_suggestions（pending；source=feedback_flywheel）
         ↓
 报送人从树上选择归属层级/部门 → 上传文件
         ↓
 预检（能否读、内容全不全、归属是否有效、拆分是否吃不准）
         ↓
-解析成 DutyItem（带出处 + 归属节点）
+解析成 DutyItem（表按表拆；段落列举按条拆；带出处 + 归属节点）
         ↓
-审核员勾选多份材料 → 创建联审
+审核员勾选材料 → 创建联审
         ↓
 按各材料归属加载规则（同 rule_key 下级覆盖上级）
-  → 结构检查为主 → 可选近义/覆盖检查/知识补证/模型按 claims 抽事实
+  → 大模型智能体主审（默认）
+  → 硬规则辅助补漏/校验；失败且允许时硬规则兜底（显式打标）
+  → 可选近义/覆盖检查/知识补证
         ↓
-融合 → Finding → 人审 → 定稿
+融合 → Finding（含 source_kind）→ 人审 → 定稿
         ↓
 冻数据出报告（可回放）
         ↓
@@ -49,13 +53,13 @@
 | 阶段 | 输入 | 中间产出 | 交给谁 |
 | --- | --- | --- | --- |
 | 配组织树 | 节点增删改 / 导入 | `org_nodes` 树 | 上传选归属、规则选范围 |
-| 人工配规则 | 规则内容 + 归属部门 + 适用范围 | `review_rules`（默认启用） | 联审加载 |
-| 挖/学规则 | 知识库材料、人审经验 | `rule_suggestions`（待审） | 管理员确认后进正式规则 |
+| 人工配规则 | 规则内容 + 归属部门 + 适用范围 + 来源 | `review_rules`（默认启用，`source=manual`） | 联审加载 |
+| 挖/学规则 | 知识库材料、权责清单、人审经验 | `rule_suggestions`（待审，带来源） | 管理员确认后进正式规则并继承来源 |
 | 主题缺口 | 主题清单 + 已启用规则 | `work_topics` 缺口 | 优先挖规则 |
 | 上传 | 树上选中的节点 + 文件 | `materials` | 预检 / 解析 |
 | 预检 | 文件 + 归属节点 | `precheck_report` | 能否进联审 |
 | 解析 | 文件字节 | `duty_items` | 联审 |
-| 联审 | 勾选材料的条目 + 匹配到的规则 | `findings` | 工作台 |
+| 联审 | 勾选材料的条目 + 匹配到的规则 | `findings`（智能体或硬规则兜底） | 工作台 |
 | 飞轮 | 人审动作 | `feedback_events` → 新建议 | 持续改进 |
 | 人审 | Finding + 操作 | `human_status` 等 | 定稿门禁 |
 | 报告 | 定稿时冻结的数据 | 报告文件 + 哈希 | 定稿人 |
@@ -137,12 +141,23 @@
 | scope_dept_ids | JSON | 适用部门 node_id 列表；空数组且 `scope_all_in_level=true` 表示该层全部启用部门 |
 | scope_all_in_level | bool | 见上 |
 | overrides_parent | bool | 默认 true：与祖先同 `rule_key` 同时命中时，本条胜出（下级覆盖上级） |
-| definition | JSON | 结构化判定内容，见下方；禁止只存散文 |
+| definition | JSON | 结构化判定内容，见下方；禁止只存散文；可含 `provenance.entry` |
 | enabled | bool | **无 `owner_dept_id` 或不清适用范围不允许 true**。人工新建默认 true |
+| source | str | **来源规范码**：`manual` / `knowledge_extract` / `feedback`（展示见下表） |
 | created_at / updated_at | datetime | |
 | created_by | str | |
 
 同一 `rule_key` 可有多版本、也可挂在不同部门节点上；联审按 §3 解析「同键取最近」后加载，或按联审记录钉死的版本集合回放。
+
+**来源三入口（展示口径，与 PRD / `duty_engine/rule_source.py` 一致）：**
+
+| 展示名 | 规范码 `source` | 待审草稿库内原始码（可兼容） | 说明 |
+| --- | --- | --- | --- |
+| 人工 | `manual` | `manual` | 规则管理里手工新建/编辑；新建默认可直接生效 |
+| 知识库/清单抽取 | `knowledge_extract` | `knowledge_base` / `power_list` | 文档或权责清单抽出的草稿 → 待审台 |
+| 联审反馈提炼 | `feedback` | `feedback_flywheel` | 人工确认 finding 后提炼的草稿 → 待审台（不自动生效） |
+
+API 序列化正式规则时返回 `source` / `source_label` / `source_hint`；待审草稿保留库内原始 `source`，另附 `source_canon` / `source_label` / `source_hint`。接受待审草稿时，正式规则写入规范码并在 `definition.provenance` 记下入口。
 
 `definition` 示例（模型可读层 + 确定性检测并存）：
 
@@ -183,11 +198,11 @@
 
 **三入口落表纪律：**
 
-| 入口 | 写哪 | 默认 enabled |
-| --- | --- | --- |
-| 人工增删改 | 可直接 `review_rules` | **新建默认 true**；可立刻改 false |
-| 知识库提取 / 异步任务 | 只写 `rule_suggestions` | 接受后写入正式规则且默认 true |
-| 审核反馈提炼 | 只写 `rule_suggestions` | 同上 |
+| 入口 | 写哪 | 默认 enabled | source |
+| --- | --- | --- | --- |
+| 人工 | 可直接 `review_rules` | **新建默认 true**；可立刻改 false | `manual` |
+| 知识库/清单抽取 | 只写 `rule_suggestions` | 接受后写入正式规则且默认 true | 草稿：`knowledge_base` 或 `power_list`；正式：`knowledge_extract` |
+| 联审反馈提炼 | 只写 `rule_suggestions` | 同上 | 草稿：`feedback_flywheel`；正式：`feedback` |
 
 ### 2.4 规则建议 `rule_suggestions`（待审草稿，未生效）
 
@@ -195,7 +210,7 @@
 | --- | --- | --- |
 | id | int PK | |
 | scene_id | FK | 不得跨 scene 使用 |
-| source | str | `knowledge_base` / `feedback_flywheel` / `manual` |
+| source | str | 库内原始码：`knowledge_base` / `power_list` / `feedback_flywheel` / `manual` |
 | proposed_rule_key | str | 建议稳定键 |
 | check_type | str | 同 review_rules |
 | proposed_owner_dept_id | int | 建议归属部门；空则不可 accept |
@@ -213,7 +228,7 @@
 | created_at / decided_at / decided_by | | |
 
 **禁止**：任何机器路径把 `pending` 直接写成 `review_rules.enabled=true`。  
-`accept` / `edit_accept` 时：写入 `review_rules` 新 version（`enabled=true`，带 `owner_dept_id`），建议行 `status=accepted`，记下 `accepted_rule_id`。
+`accept` / `edit_accept` 时：写入 `review_rules` 新 version（`enabled=true`，带 `owner_dept_id`，**source 由草稿入口归一写入**），建议行 `status=accepted`，记下 `accepted_rule_id`。
 
 ### 2.5 人审经验 `feedback_events`（F-21 飞轮）
 
@@ -338,10 +353,12 @@
 | rule_scope | JSON | `{scope_level, scope_dept_ids}` 快照 |
 | strategy / confidence / conflict_type / cluster_key | | |
 | llm_suggestion / severity / review_hint | | |
-| strategy_trace / channels | JSON | channels 用：`structural` / `semantic` / `coverage` / `kb` / `llm` 等，**不用 framework** |
-| source_kind | str | `cross_check` / `coverage_rule` / `knowledge` |
+| strategy_trace / channels | JSON | channels 用：`audit_agent` / `structural` / `semantic` / `coverage` / `kb` / `llm` 等，**不用 framework** |
+| source_kind | str | 常见：`audit_agent`（智能体主审）/ `hard_rule_fallback`（硬规则兜底）/ `coverage_rule` / `cross_check` / `knowledge` |
 | needs_human / human_status / human_note | | |
 | decision_version | int | 乐观锁 |
+
+界面须按 `source_kind` 展示结论来源（如「智能体联审」「硬规则兜底」），避免把兜底结果当成模型结论。
 
 ### 2.12 联审状态
 
@@ -355,7 +372,7 @@ in_review → finalizing → finalized
 | 状态 | 含义 |
 | --- | --- |
 | draft | 已建联审，材料未齐或未预检完 |
-| ready | 勾选材料均可审，部门数 ≥ 2 |
+| ready | 勾选材料均可审（交叉场景通常部门数 ≥ 2；也允许单份材料跑审） |
 | blocked | 预检汇总不通过 |
 | running | 流水线执行中 |
 | reviewed_machine | 已出 Finding |
@@ -411,13 +428,21 @@ in_review → finalizing → finalized
 
 ---
 
-## 3.1 从知识库挖规则建议（F-16，入口 B）
+## 3.1 从知识库/清单挖规则建议（F-16，入口 B）
 
 ```text
 propose_rules_from_knowledge(scene_id, kb_scope, actor) -> list[RuleSuggestion]
   也可在知识库文档入库完成后触发，或异步任务扫库
+  source=knowledge_base
 
-1. 只读本 scene 下知识库材料（制度 / 历史定稿 / 已确认案例）
+# 权责清单冷启动（同属「知识库/清单抽取」展示口径）
+bootstrap_from_power_list / extract-from-power-list
+  - 整齐 Excel：表格解析（部门段 + 事项）
+  - Word 富表 / 大纲散文：可表格抽；抽不全时 LLM 补抽（power_list_llm_extract）
+  - 产出 rule_suggestions，source=power_list；可同时建/补组织节点
+  - **只进待审，不直接生效**
+
+1. 只读本 scene 下知识库/清单材料（制度 / 历史定稿 / 已确认案例 / 权责清单）
 2. 程序先抽锚点（不靠模型发明部门）：部门名、事项短语、主责/配合词、申报/审批类词
 3. 生成候选：proposed_rule_key + 完整 definition schema（intent/claims/正反例/decide/detectors…）
 4. 猜测 proposed_owner_dept_id（文档归属 / 锚点部门名映射到树上节点）；猜不到则 failed_gate
@@ -430,7 +455,7 @@ propose_rules_from_knowledge(scene_id, kb_scope, actor) -> list[RuleSuggestion]
 6. 可选 dry_run_on_corpus：在样例包 + 近期已定稿材料副本上试跑，写入 support_stats
    - 误报过高 → UI 禁用一键 accept 或强提示
 7. 通过闸门的写入 rule_suggestions status=pending（**不写 review_rules**）
-8. 人 accept / edit_accept / reject → 仅 accept 路径调用 upsert_rule(..., enabled=true)
+8. 人 accept / edit_accept / reject → 仅 accept 路径调用 upsert_rule(..., enabled=true, source=归一后的规范码)
 ```
 
 对抗复核（可后置）：另一次只看「建议文案 + source_refs」；unsupported 默认不进 pending，或进 pending 但标争议。
@@ -466,8 +491,8 @@ disable_feedback_learning(event_id):
 3. `mark_exception` 只在 payload 声明的范围内降噪；取消例外即恢复。  
 4. 新经验上线后若误报上升，将相关 suggestion/rule 降权或打回 pending。
 
-与知识库挖规则的关系：知识库解决「冷启动写过什么」；飞轮解决「你们实际认什么」；两者都进 `rule_suggestions`。  
-与人工入口的关系：**仅人工新建可默认直接生效**；B/C 必须人审 accept 后才写入 `review_rules`。
+与知识库/清单挖规则的关系：知识库与权责清单解决「冷启动写过什么」；飞轮解决「你们实际认什么」；两者都进 `rule_suggestions`，展示同属「知识库/清单抽取」或「联审反馈提炼」。  
+与人工入口的关系：**仅人工新建可默认直接生效**；B/C 必须人审 accept 后才写入 `review_rules`，并继承对应来源规范码。
 
 ---
 
@@ -507,12 +532,15 @@ set_rule_enabled(rule_id, enabled):
 # 入口 B / C：待审
 list_rule_suggestions(scene_id, status=pending, source?)
 decide_rule_suggestion(id, accept|reject|edit_accept, patch?, reason?)
-  accept / edit_accept → upsert_rule(..., enabled=true); suggestion.status=accepted
+  accept / edit_accept → upsert_rule(..., enabled=true, source=归一码); suggestion.status=accepted
   reject → status=rejected; reject_reason 必填
   禁止跳过 decide 直接写 enabled 正式规则
 ```
 
 覆盖类规则 `check_type=coverage` 的 `definition.detectors.coverage_matters`（或兼容旧字段 `coverage_matters`）为人读事项列表；未配置任何 coverage 规则时，遗漏只靠材料互核。
+
+来源归一实现：`duty_engine/rule_source.py`（`canonicalize_rule_source` / `source_payload`）。
+
 ### 4.3 上传
 
 ```text
@@ -560,12 +588,17 @@ precheck_material(material_id) -> dict
 ```text
 parse_material(material_id) -> list[DutyItem]
 
-1. 按后缀选解析器（docx/pdf/pptx）
+1. 按后缀选解析器（docx/pdf/pptx/xlsx/csv）
 2. 表：列别名映射；合并单元格展开；一格多条拆分
-3. 非表：按编号/段落拆条；吃不准整段保留 + needs_confirm
-4. 每条写入 org_node_id、org_path（来自材料，不从正文猜部门当归属）
-5. source_ref 至少含 filename；有页则写页
-6. 失败行不丢；整文件失败 → status=parse_failed
+3. Word 无表、段落列举（如「1. 本局主责办理「事项」…」）：
+   docx_parser.parse_duty_paragraphs 按条拆；角色普适推断：
+   - 本局主责/主办 → LEAD
+   - 由某某局主责…本局配合 → SUPPORT（避免假双主责）
+   - 不得作为主责 → 冲突检测用
+4. 其它非表：按编号/段落拆条；吃不准整段保留 + needs_confirm
+5. 每条写入 org_node_id、org_path（来自材料，不从正文猜部门当归属）
+6. source_ref 至少含 filename；有页则写页
+7. 失败行不丢；整文件失败 → status=parse_failed
 ```
 
 角色归一：`主办/主责` → LEAD；`配合/协办` → SUPPORT；其余 → 不明。
@@ -574,7 +607,7 @@ parse_material(material_id) -> list[DutyItem]
 
 ```text
 create_review(scene_code, name, material_ids[]) -> AuditReview
-  - 去重；各部门 org_node_id 集合 size >= 2 否则 400
+  - 去重；至少 1 份材料（交叉场景通常 ≥2 个不同部门）
   - 每个材料 status 为 parsed 且 precheck.ready 否则 400/blocked
 
 run_review(review_id, idempotency_key):
@@ -586,28 +619,37 @@ run_review(review_id, idempotency_key):
   status=reviewed_machine
 ```
 
-### 4.7 联审流水线
+### 4.7 联审流水线（现行：智能体主审）
 
-对齐现有 `AuditPipeline`，改点：入参 `review_id`；规则来自 `rules_used`；去掉 framework_mounted。
+对齐 `AuditPipeline.run_review`：入参 `review_id`；规则来自 `rules_used`；**默认智能体主判**。细节与环境变量见 [duty-review-flow.md](./duty-review-flow.md) §5。
 
 | 阶段 | 必跑？ | 输入 | 输出 | 失败 |
 | --- | --- | --- | --- | --- |
-| A 结构规则 | 是 | items + 匹配的结构/模糊/断裂等规则 | StrategyHit[] | 整次失败 |
+| A0 预检汇总 | 是 | 勾选材料 | ready / blocked | 阻塞联审 |
+| A 智能体主审 | 默认是 | items + rules_used | StrategyHit[]（`source_kind=audit_agent`） | 见兜底 |
+| A' 硬规则兜底 | 仅 A 失败且 `DUTY_HARD_RULE_FALLBACK=1` | items + 结构规则 | Hit[]，摘要加【硬规则兜底】，`source_kind=hard_rule_fallback` | 不允许兜底则整次失败 |
+| A'' 硬规则辅助 | 智能体成功时可跑 | 结构高置信问题 | 补漏未报命中；校验丢掉明显误报 | skip |
 | B 图谱 | 否 | items | Hit[] | skip，记 skipped_stages |
 | C 近义 | 否 | items | Hit[] | skip |
 | D 覆盖检查 | 若 rules_used 含 coverage | items + coverage 事项 | Hit[] category 偏 omission | 无此类规则则跳过 |
-| E 融合 | 是 | 全部 Hit | FusedFinding[] | |
+| E 融合 | 是 | 全部 Hit | FusedFinding[]（智能体通道权重大于弱语义） | |
 | F 知识补证 | 否 | Finding 上下文 | 追加 evidence，不改 category | skip |
-| G 模型建议 | 否 | 模糊/难例 | llm_suggestion | skip，model_version=off |
-| H 人审升级 | 是 | fused | needs_human | |
-| I 落库 | 是 | | delete+insert Finding；写 trace | 事务回滚 |
+| G 人审升级 | 是 | fused | needs_human | |
+| H 落库 | 是 | | delete+insert Finding；写 trace | 事务回滚 |
 
-结构规则逻辑保持与 `StructuralRuleEngine` 一致（重叠、悬空、真空、模糊、上下游、邻接覆盖等），但：
+智能体实现要点（`duty_engine/audit_agent.py` + `remote_llm.py`）：
 
-- 模糊正则等从**匹配到的规则 definition**读，而不是写死只读一个无归属的全局包；
-- 全局 YAML 可当作「scope_level=`*` 的默认规则」导入。
+- 客户端：OpenAI 兼容远程模型（如 DeepSeek）。  
+- `DUTY_AUDIT_JUDGE_MODE=oneshot`（默认）一次产出 JSON；`=react` 多轮 tool-calling。  
+- `DUTY_AUDIT_AGENT_MODE=mock` 仅本地/CI 模拟，**不是**生产主路径。  
+- 提示中不得包含密封标准答案。
 
-融合、置信度、红黄绿与现网 `fuse_hits` 一致。channels 里原来的 `framework` 改为 `coverage`。
+硬规则逻辑仍与结构检查一致（重叠、悬空、真空、模糊、上下游、冲突等），但：
+
+- 模糊正则等从**匹配到的规则 definition**读；  
+- 兜底结果必须显式打标，前端展示「硬规则兜底」。
+
+融合、置信度、红黄绿与现网 `fuse_hits` 一致。channels 里原来的 `framework` 改为 `coverage` / `audit_agent`。
 
 ### 4.8 证据结构
 
@@ -736,18 +778,20 @@ query_accountability(scene_code, keyword, review_id=None):
 
 | 位置 | 改什么 |
 | --- | --- |
-| `common/models.py` | `Department` → `OrgNode`；`Material` 加 `org_node_id`/`org_path`，删 `batch_id`；新增 `ReviewRule` / `RuleSuggestion` / `FeedbackEvent` / `WorkTopic`；`AuditBatch` → `AuditReview`；去掉 `framework_mounted` |
-| `org/service.py` | 树 CRUD、`get_org_tree`、`build_path` |
+| `common/models.py` | `Department` → `OrgNode`；`Material` 加 `org_node_id`/`org_path`，删 `batch_id`；新增 `ReviewRule`（含 `source`）/ `RuleSuggestion` / `FeedbackEvent` / `WorkTopic`；`AuditBatch` → `AuditReview`；去掉 `framework_mounted` |
+| `org/service.py` | 树 CRUD、`get_org_tree`、`build_path`；`upsert_review_rule` 写入 `source` 与 provenance |
 | `duty_engine/precheck.py` | 按 §4.4 重写检查项；入参 material_id |
 | `duty_engine/rules.py` | 从匹配规则的 definition 读模式；coverage 独立 check_type |
-| `duty_engine/rule_propose.py`（新） | 知识库挖建议 + 自动闸门 + 可选试跑 |
-| `duty_engine/feedback.py`（新） | 记录人审经验；聚合生成建议；例外降噪 |
-| `orchestrator/pipeline.py` | `run_review`；加载 `load_rules_for_material`；channels 用 coverage |
+| `duty_engine/rule_source.py` | 三入口来源归一与展示文案 |
+| `duty_engine/rule_propose.py` | 知识库/清单挖建议 + 自动闸门；accept 时继承来源 |
+| `duty_engine/feedback.py` | 记录人审经验；聚合生成建议；例外降噪 |
+| `duty_engine/audit_agent.py` / `remote_llm.py` | 智能体主审（oneshot/react）；硬规则辅助与兜底打标 |
+| `orchestrator/pipeline.py` | `run_review` 智能体优先；加载 `load_rules_for_material`；兜底 `hard_rule_fallback` |
 | `report/builder.py` | 总览打归属与 rules_used；manifest + verify |
-| `apps/api/duty_routes.py` | 上传必收 `org_node_id`；`/reviews`；规则建议与飞轮 API |
-| 前端 | 组织树；上传强制选节点；规则库（启停）+ 待审台（三入口）；飞轮/缺口简单页 |
+| `apps/api/duty_routes.py` | 上传必收 `org_node_id`；`/reviews`；规则建议与飞轮 API；规则序列化带来源 |
+| 前端 | 组织树；上传强制选节点；规则库/待审台展示三入口来源；问题来源含智能体/硬规则兜底 |
 
-迁移建议：先加新表/新字段并行，读路径切到新模型，再删 `batch_id` 与 `framework_*`。
+迁移建议：先加新表/新字段并行，读路径切到新模型，再删 `batch_id` 与 `framework_*`；旧正式规则无 `source` 时可由 `definition.provenance` 回填展示。
 
 ---
 
@@ -755,11 +799,12 @@ query_accountability(scene_code, keyword, review_id=None):
 
 详细阶段、测试分层、联调剧本与出口标准见 [duty-development-plan.md](./duty-development-plan.md)。摘要：
 
-1. P0 表结构并行 + 迁移（含 `owner_dept_id`、definition schema）；P1 组织树；P2 规则匹配（含下级覆盖上级）。  
-2. P3 上传/预检/解析；P4 硬检查联审；P5 人审定稿报告（**最小可联调闭环**）。  
-3. P6 覆盖规则与知识补证；P7 知识库挖规则待审；P8 反馈提炼待审；P9 主题缺口与打磨。  
+1. P0 表结构并行 + 迁移（含 `owner_dept_id`、definition schema、`review_rules.source`）；P1 组织树；P2 规则匹配（含下级覆盖上级）。  
+2. P3 上传/预检/解析（含段落拆条）；P4 联审主路径（智能体 + 硬规则兜底）；P5 人审定稿报告（**最小可联调闭环**）。  
+3. P6 覆盖规则与知识补证；P7 知识库/清单挖规则待审；P8 反馈提炼待审；P9 主题缺口与打磨。  
 
 每步未达该计划中的出口标准（单测 + 接口 + 回归 + 本步 E2E）不得进入下一步。  
+现行联调与环境变量以 [duty-review-flow.md](./duty-review-flow.md) 为准。
 
 ---
 
@@ -772,6 +817,9 @@ query_accountability(scene_code, keyword, review_id=None):
 | 联审单阶段超时 | 60s（模型 120s） |
 | 近义阈值 | 0.55 |
 | level_type 枚举 | 每套 org_scene 可配置；样例：`root,department,office` |
-| 人工新建规则 | `enabled=true` |
+| 人工新建规则 | `enabled=true`，`source=manual` |
 | 同键上下级 | 下级覆盖上级（取离材料部门最近） |
-| 机器入口草稿 | 仅 `rule_suggestions.pending`，accept 后正式规则默认启用 |
+| 机器入口草稿 | 仅 `rule_suggestions.pending`，accept 后正式规则默认启用并继承来源 |
+| `DUTY_LLM_ENABLED` | 开（智能体主审） |
+| `DUTY_AUDIT_JUDGE_MODE` | `oneshot` |
+| `DUTY_HARD_RULE_FALLBACK` | 开（模型失败时硬规则兜底并打标） |

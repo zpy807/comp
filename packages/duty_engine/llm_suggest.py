@@ -53,9 +53,23 @@ class EnterpriseHeuristicClient:
 
 
 def get_llm_client() -> LlmClient:
-    if os.getenv("DUTY_LLM_ENABLED", "0") not in {"1", "true", "True"}:
+    """
+    建议文案 / 兼容旧调用。
+    联审主路径请用 remote_llm.get_duty_chat_client()（支持 chat + tools）。
+    """
+    from duty_engine.remote_llm import (
+        MockDutyLlmClient,
+        OpenAICompatibleDutyClient,
+        duty_llm_enabled,
+        get_duty_chat_client,
+    )
+
+    if not duty_llm_enabled():
         return NullLlmClient()
-    # 可替换：接内网 OpenAI 兼容接口时在此分支
+    client = get_duty_chat_client()
+    if isinstance(client, (OpenAICompatibleDutyClient, MockDutyLlmClient)):
+        return client  # type: ignore[return-value]
+    # 无密钥时退回启发式改写（仍可出 review_hint）
     return EnterpriseHeuristicClient()
 
 

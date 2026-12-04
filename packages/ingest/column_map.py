@@ -4,13 +4,25 @@ from __future__ import annotations
 
 FIELD_ALIASES: dict[str, tuple[str, ...]] = {
     "seq": ("序号", "编号", "seq", "no"),
-    "department_name": ("部门名称", "部门", "单位", "院系", "department"),
+    "department_name": ("部门名称", "部门", "单位", "院系", "实施主体", "department"),
     "office_name": ("内设机构", "处室", "科室", "办公室", "office"),
-    "matter_title": ("事项名称", "事项", "职责事项", "工作事项", "title", "matter"),
+    "matter_title": (
+        "事项名称",
+        "职权名称",
+        "权力名称",
+        "职权事项",
+        "事项",
+        "职责事项",
+        "工作事项",
+        "title",
+        "matter",
+    ),
     "duty_text": ("职责内容", "内容", "职责表述", "正文", "duty", "text"),
     "role": ("责任角色", "角色", "主办配合", "主责配合", "role"),
-    "basis": ("设定依据（模拟）", "设定依据", "依据", "basis"),
+    "basis": ("设定依据（模拟）", "设定依据", "实施依据", "依据", "basis"),
     "remark": ("备注", "说明", "remark", "note"),
+    "power_type": ("事项类型", "职权类型", "权力类型", "事项类别", "powertype"),
+    "sub_items": ("子项", "分项", "子事项", "细分事项"),
 }
 
 

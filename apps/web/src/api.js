@@ -147,6 +147,10 @@ export function makeApi(authHeader) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       }),
+    deleteScene: (sceneCode) =>
+      req(`/api/scenes/${encodeURIComponent(sceneCode)}`, { method: "DELETE" }),
+    deleteSceneById: (sceneId) =>
+      req(`/api/scenes/id/${encodeURIComponent(String(sceneId))}`, { method: "DELETE" }),
     importOrg: (sceneCode, path) =>
       req(`/api/scenes/${encodeURIComponent(sceneCode)}/import-org?path=${encodeURIComponent(path)}`, {
         method: "POST",
@@ -168,6 +172,39 @@ export function makeApi(authHeader) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text, replace }),
       }),
+    bootstrapFromPowerListFile: async (
+      sceneCode,
+      file,
+      {
+        ingestItems = true,
+        extractRules = true,
+        forceCreateOrg = false,
+        replaceMaterials = false,
+      } = {}
+    ) => {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("ingest_items", String(ingestItems));
+      fd.append("extract_rules", String(extractRules));
+      fd.append("force_create_org", String(forceCreateOrg));
+      fd.append("replace_materials", String(replaceMaterials));
+      const r = await fetch(
+        `/api/scenes/${encodeURIComponent(sceneCode)}/bootstrap-from-power-list-file`,
+        {
+          method: "POST",
+          headers: headers(),
+          body: fd,
+        }
+      );
+      if (!r.ok) throw new Error(await r.text());
+      return r.json();
+    },
+    bootstrapFromPowerListPath: (sceneCode, body) =>
+      req(`/api/scenes/${encodeURIComponent(sceneCode)}/bootstrap-from-power-list`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
     createOrgNode: (sceneCode, body) =>
       req(`/api/scenes/${encodeURIComponent(sceneCode)}/org-nodes`, {
         method: "POST",
@@ -182,6 +219,7 @@ export function makeApi(authHeader) {
       }),
     disableOrgNode: (nodeId) => req(`/api/org-nodes/${nodeId}/disable`, { method: "POST" }),
     enableOrgNode: (nodeId) => req(`/api/org-nodes/${nodeId}/enable`, { method: "POST" }),
+    deleteOrgNode: (nodeId) => req(`/api/org-nodes/${nodeId}`, { method: "DELETE" }),
     departments: (sceneCode) => req(`/api/scenes/${encodeURIComponent(sceneCode)}/departments`),
     listBatches: (sceneCode) => req(`/api/scenes/${encodeURIComponent(sceneCode)}/batches`),
     createBatch: (sceneCode, name = "联审批次") =>
@@ -346,6 +384,12 @@ export function makeApi(authHeader) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       }),
+    batchEnableRulesByDept: (sceneCode, body) =>
+      req(`/api/scenes/${encodeURIComponent(sceneCode)}/rules:batch-enable`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
     listRuleSuggestions: (sceneCode, status = "pending", source = "") =>
       req(
         `/api/scenes/${encodeURIComponent(sceneCode)}/rule-suggestions?status=${encodeURIComponent(
@@ -358,6 +402,14 @@ export function makeApi(authHeader) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       }),
+    createManualRuleSuggestion: (sceneCode, body) =>
+      req(`/api/scenes/${encodeURIComponent(sceneCode)}/rule-suggestions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    deleteRuleSuggestion: (id) =>
+      req(`/api/rule-suggestions/${encodeURIComponent(String(id))}`, { method: "DELETE" }),
     extractRulesFromKb: (sceneCode, body = {}) =>
       req(`/api/scenes/${encodeURIComponent(sceneCode)}/rule-suggestions:extract-from-kb`, {
         method: "POST",
@@ -369,6 +421,12 @@ export function makeApi(authHeader) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patch ? { action, note, patch } : { action, note }),
+      }),
+    batchDecideRuleSuggestions: (sceneCode, body) =>
+      req(`/api/scenes/${encodeURIComponent(sceneCode)}/rule-suggestions:batch-decide`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
       }),
     listFeedbackEvents: (sceneCode, learnableOnly = false) =>
       req(

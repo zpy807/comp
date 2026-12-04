@@ -70,8 +70,8 @@ function embedHtmlDevFallback(): Plugin {
 const DEV_PROXY_TARGET =
   process.env.VITE_DEV_PROXY_TARGET ||
   process.env.FRONTEND_BACKEND_URL ||
-  // 默认打到当前常起的 API；旧 8000 进程常缺 agent-chat
-  'http://127.0.0.1:8001'
+  // 与 docs/local-development.md 一致：本机 API 默认 8000
+  'http://127.0.0.1:8000'
 
 function resolveVueOfficePptxEntry(): string {
   try {

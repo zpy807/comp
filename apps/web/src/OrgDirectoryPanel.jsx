@@ -211,9 +211,8 @@ export default function OrgDirectoryPanel({
   orgTree,
   orgFlat,
   refreshOrg,
+  refreshScenes,
   ensureScene,
-  newSceneCode,
-  setNewSceneCode,
   newSceneName,
   setNewSceneName,
 }) {
@@ -228,10 +227,14 @@ export default function OrgDirectoryPanel({
   const [childCode, setChildCode] = useState("");
   const [childLevel, setChildLevel] = useState("department");
   const [showChildForm, setShowChildForm] = useState(false);
-  const [sheet, setSheet] = useState(null); // import | outline | scene
+  const [sheet, setSheet] = useState(null); // import | outline | scene | power
   const [outlineText, setOutlineText] = useState(OUTLINE_HINT);
   const [outlineReplace, setOutlineReplace] = useState(false);
   const [chartScale, setChartScale] = useState(1);
+  const [powerIngestItems, setPowerIngestItems] = useState(true);
+  const [powerExtractRules, setPowerExtractRules] = useState(true);
+  const [powerReplaceMaterials, setPowerReplaceMaterials] = useState(false);
+  const [powerBusy, setPowerBusy] = useState(false);
 
   const selected = useMemo(
     () => orgFlat.find((n) => String(n.id) === String(selectedId)) || null,
@@ -343,6 +346,63 @@ export default function OrgDirectoryPanel({
     setMsg(`已新增下级「${name}」`);
   }
 
+  async function deleteSelectedNode() {
+    if (!selected) throw new Error("请先选择要删除的节点");
+    const childHint = childCount(selected) ? `及其 ${childCount(selected)} 个直接下级` : "";
+    const ok = window.confirm(
+      `确定删除「${selected.name}」${childHint}吗？\n会一并删除该节点（含下级）下的材料文件，以及挂在本套结构上的相关知识库内容。此操作不可恢复。`
+    );
+    if (!ok) return;
+    const result = await api.deleteOrgNode(selected.id);
+    const parentId = selected.parent_id;
+    await refreshOrg();
+    setSelectedId(parentId ?? orgFlat[0]?.id ?? null);
+    setMsg(
+      `已删除 ${result.deleted_node_ids?.length || 1} 个节点，材料 ${result.deleted_materials || 0} 份，知识库文档 ${result.deleted_kb_documents || 0} 份`
+    );
+  }
+
+  async function deleteOrganization(target) {
+    const scene =
+      target && typeof target === "object"
+        ? target
+        : (scenes || []).find((s) => s.code === target || String(s.id) === String(target));
+    if (!scene?.id) throw new Error("请先选择要删除的组织");
+    const label = scene.name || scene.code || `组织#${scene.id}`;
+    const ok = window.confirm(
+      `确定删除组织「${label}」吗？\n会永久删除该组织下的全部部门节点、职责材料、联审记录、规则、知识库文档及相关文件。此操作不可恢复。`
+    );
+    if (!ok) return;
+    // 按编号删，避免空编码/编码冲突时删错或请求打空
+    const result = await api.deleteSceneById(scene.id);
+    await refreshScenes?.();
+    const next = (await api.listScenes().catch(() => [])) || [];
+    const removedCode = result.scene_code ?? scene.code;
+    const nextCode =
+      next.find((s) => s.id !== scene.id && s.code !== removedCode)?.code || next[0]?.code || "";
+    setSceneCode(nextCode);
+    if (nextCode) {
+      await refreshOrg(nextCode);
+    } else {
+      setSelectedId(null);
+      await refreshOrg("");
+    }
+    setSheet(null);
+    setMsg(
+      `已删除组织「${label}」：节点 ${result.deleted_node_ids?.length || 0}，材料 ${result.deleted_materials || 0}，规则 ${result.deleted_rules || 0}，知识库文档 ${result.deleted_kb_documents || 0}`
+    );
+  }
+
+  async function createOrganization() {
+    const name = String(newSceneName || "").trim();
+    if (!name) throw new Error("请填写组织名称");
+    const code = await ensureScene(undefined, name);
+    await refreshOrg(code);
+    setSheet(null);
+    setNewSceneName("");
+    setMsg(`已新增组织「${name}」`);
+  }
+
   return (
     <div className="od">
       <header className="od-hero">
@@ -403,11 +463,34 @@ export default function OrgDirectoryPanel({
           <button type="button" className="ghost" onClick={() => setSheet("import")}>
             导入
           </button>
+          <button type="button" className="primary" onClick={() => setSheet("power")}>
+            从权责清单导入
+          </button>
           <button type="button" className="ghost" onClick={() => setSheet("outline")}>
             整树录入
           </button>
           <button type="button" className="ghost" onClick={() => setSheet("scene")}>
-            结构设置
+            组织管理
+          </button>
+          <button
+            type="button"
+            className="ghost"
+            disabled={!selected || selected.enabled === false}
+            onClick={() => {
+              if (!selected) return;
+              setShowChildForm(true);
+              setView("tree");
+            }}
+          >
+            新增下级
+          </button>
+          <button
+            type="button"
+            className="danger"
+            disabled={!selected}
+            onClick={() => wrap(deleteSelectedNode)}
+          >
+            删除节点
           </button>
           <button type="button" className="ghost" onClick={() => wrap(() => refreshOrg())}>
             刷新
@@ -420,7 +503,7 @@ export default function OrgDirectoryPanel({
           {!orgTree.length && (
             <div className="od-empty">
               <div className="od-empty__title">还没有组织结构</div>
-              <p>可以导入样例、上传 CSV，或粘贴缩进大纲一次性建树。</p>
+              <p>可以导入样例、从权责清单建树、上传 CSV，或粘贴缩进大纲。</p>
               <div className="actions">
                 <button
                   type="button"
@@ -435,6 +518,9 @@ export default function OrgDirectoryPanel({
                   }
                 >
                   导入样例
+                </button>
+                <button type="button" className="ghost" onClick={() => setSheet("power")}>
+                  从权责清单导入
                 </button>
                 <button type="button" className="ghost" onClick={() => setSheet("import")}>
                   上传 CSV
@@ -583,7 +669,7 @@ export default function OrgDirectoryPanel({
                   selected.parent_id != null && (
                     <button
                       type="button"
-                      className="danger"
+                      className="ghost"
                       onClick={() =>
                         wrap(async () => {
                           await api.disableOrgNode(selected.id);
@@ -603,6 +689,9 @@ export default function OrgDirectoryPanel({
                   onClick={() => setShowChildForm((v) => !v)}
                 >
                   {showChildForm ? "收起新增" : "新增下级"}
+                </button>
+                <button type="button" className="danger" onClick={() => wrap(deleteSelectedNode)}>
+                  删除
                 </button>
               </div>
 
@@ -700,6 +789,81 @@ export default function OrgDirectoryPanel({
               </>
             )}
 
+            {sheet === "power" && (
+              <>
+                <h3>从权责清单导入</h3>
+                <p className="lead">
+                  支持县级权责 Excel、住建局类 Word 权责表/大纲目录、PDF 调整目录。没有组织树时会按文档建部门；也可顺带拆条入库并生成待审规则。
+                </p>
+                <label className="od-check">
+                  <input
+                    type="checkbox"
+                    checked={powerIngestItems}
+                    onChange={(e) => setPowerIngestItems(e.target.checked)}
+                  />
+                  同时拆条入库（按部门挂材料）
+                </label>
+                <label className="od-check">
+                  <input
+                    type="checkbox"
+                    checked={powerExtractRules}
+                    onChange={(e) => setPowerExtractRules(e.target.checked)}
+                  />
+                  生成覆盖/重叠规则草稿（待审，不直接启用）
+                </label>
+                <label className="od-check">
+                  <input
+                    type="checkbox"
+                    checked={powerReplaceMaterials}
+                    onChange={(e) => setPowerReplaceMaterials(e.target.checked)}
+                  />
+                  若部门已有材料则替换
+                </label>
+                <div className="actions">
+                  <label className={`primary od-file-btn${powerBusy ? " is-disabled" : ""}`}>
+                    {powerBusy ? "正在导入…" : "选择清单文件"}
+                    <input
+                      type="file"
+                      accept=".xlsx,.xlsm,.docx,.doc,.pdf,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,text/csv"
+                      disabled={powerBusy}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        if (!file) return;
+                        wrap(async () => {
+                          setPowerBusy(true);
+                          try {
+                            const code = await ensureScene();
+                            const r = await api.bootstrapFromPowerListFile(code, file, {
+                              ingestItems: powerIngestItems,
+                              extractRules: powerExtractRules,
+                              replaceMaterials: powerReplaceMaterials,
+                            });
+                            await refreshOrg(code);
+                            await refreshScenes?.();
+                            setSheet(null);
+                            setView("chart");
+                            const orgCreated = r?.org?.created ?? 0;
+                            const parents = r?.parse?.parent_count ?? 0;
+                            const pending = r?.rules?.pending ?? 0;
+                            setMsg(
+                              `权责清单已导入：新建/补齐组织 ${orgCreated} 个节点，主项 ${parents} 条` +
+                                (powerExtractRules ? `，待审规则 ${pending} 条` : "")
+                            );
+                          } finally {
+                            setPowerBusy(false);
+                          }
+                        });
+                      }}
+                    />
+                  </label>
+                  <button type="button" className="ghost" disabled={powerBusy} onClick={() => setSheet(null)}>
+                    取消
+                  </button>
+                </div>
+              </>
+            )}
+
             {sheet === "outline" && (
               <>
                 <h3>整树录入</h3>
@@ -744,50 +908,64 @@ export default function OrgDirectoryPanel({
 
             {sheet === "scene" && (
               <>
-                <h3>结构设置</h3>
-                <p className="lead">多套组织结构互不串用。可切换已有结构，或新建一套。</p>
+                <h3>组织管理</h3>
+                <p className="lead">新增或删除整套组织。删除会清掉该组织下的部门树、材料、联审、规则和知识库文档。</p>
+
+                <div className="od-kicker">已有组织</div>
+                <div className="od-org-list">
+                  {(scenes || []).length ? (
+                    scenes.map((s) => {
+                      const active = s.code === sceneCode;
+                      return (
+                        <div key={s.id ?? s.code} className={`od-org-row${active ? " is-active" : ""}`}>
+                          <button
+                            type="button"
+                            className="od-org-row__main"
+                            onClick={() => {
+                              if (s.code) setSceneCode(s.code);
+                              setSheet(null);
+                            }}
+                          >
+                            <strong>{s.name || s.code || `组织#${s.id}`}</strong>
+                            {active ? <span className="od-pill od-pill--ok">当前</span> : null}
+                          </button>
+                          <button
+                            type="button"
+                            className="danger"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              wrap(() => deleteOrganization(s));
+                            }}
+                          >
+                            删除
+                          </button>
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <p className="lead">还没有组织，先在下面新增一个。</p>
+                  )}
+                </div>
+
+                <div className="od-kicker" style={{ marginTop: 12 }}>
+                  新增组织
+                </div>
                 <label>
-                  切换到已有结构
-                  <select
-                    value={sceneCode}
-                    onChange={(e) => {
-                      setSceneCode(e.target.value);
-                      setSheet(null);
-                    }}
-                  >
-                    {scenes.map((s) => (
-                      <option key={s.code} value={s.code}>
-                        {s.name}（{s.code}）
-                      </option>
-                    ))}
-                    {!scenes.some((s) => s.code === sceneCode) && (
-                      <option value={sceneCode}>{sceneCode}</option>
-                    )}
-                  </select>
-                </label>
-                <div className="od-kicker" style={{ marginTop: 8 }}>新建一套</div>
-                <label>
-                  结构编码
-                  <input value={newSceneCode} onChange={(e) => setNewSceneCode(e.target.value)} />
-                </label>
-                <label>
-                  结构名称
-                  <input value={newSceneName} onChange={(e) => setNewSceneName(e.target.value)} />
+                  组织名称
+                  <input
+                    value={newSceneName}
+                    onChange={(e) => setNewSceneName(e.target.value)}
+                    placeholder="例如：旌德县"
+                  />
                 </label>
                 <div className="actions">
                   <button
                     type="button"
                     className="primary"
-                    onClick={() =>
-                      wrap(async () => {
-                        const code = await ensureScene();
-                        await refreshOrg(code);
-                        setSheet(null);
-                        setMsg(`当前结构：${code}`);
-                      })
-                    }
+                    disabled={!String(newSceneName || "").trim()}
+                    onClick={() => wrap(createOrganization)}
                   >
-                    创建并切换
+                    新增
                   </button>
                   <button type="button" className="ghost" onClick={() => setSheet(null)}>
                     关闭

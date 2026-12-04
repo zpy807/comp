@@ -198,3 +198,136 @@ def test_import_org_file_and_outline_and_update(client):
     assert disabled.status_code == 200, disabled.text
     enabled = client.post(f"/api/org-nodes/{jw['children'][0]['id']}/enable", headers=headers)
     assert enabled.status_code == 200, enabled.text
+
+
+def test_delete_org_node_cascades_materials_and_kb(client, tmp_path):
+    headers = {"Authorization": "Bearer admin"}
+    client.post(
+        "/api/scenes",
+        json={"code": "del-org", "name": "删除测", "framework_mounted": False},
+        headers=headers,
+    )
+    root = client.post(
+        "/api/scenes/del-org/org-nodes",
+        json={"code": "r", "name": "根", "level_type": "root"},
+        headers=headers,
+    ).json()
+    dept = client.post(
+        "/api/scenes/del-org/org-nodes",
+        json={
+            "code": "staff",
+            "name": "参谋部",
+            "level_type": "department",
+            "parent_id": root["id"],
+        },
+        headers=headers,
+    ).json()
+    office = client.post(
+        "/api/scenes/del-org/org-nodes",
+        json={
+            "code": "ops",
+            "name": "作战处",
+            "level_type": "office",
+            "parent_id": dept["id"],
+        },
+        headers=headers,
+    ).json()
+
+    import os
+    import sys
+
+    sys.path.insert(0, str(ROOT / "packages"))
+    from common.models import Material, OrgScene, make_session_factory
+    from common.platform_models import KbChunk, KbDocument, KnowledgeBase
+
+    (tmp_path / "staff.docx").write_bytes(b"x")
+    (tmp_path / "kb-staff.docx").write_bytes(b"y")
+    factory = make_session_factory(os.environ["DUTY_DB_URL"])
+    with factory() as session:
+        scene = session.query(OrgScene).filter_by(code="del-org").one()
+        session.add(
+            Material(
+                scene_id=scene.id,
+                org_node_id=dept["id"],
+                org_path="根/参谋部",
+                level_type="department",
+                filename="staff.docx",
+                storage_path=str(tmp_path / "staff.docx"),
+                status="parsed",
+                department_name="参谋部",
+            )
+        )
+        kb = KnowledgeBase(code="del-org-kb", name="测库", scene_id=scene.id)
+        session.add(kb)
+        session.flush()
+        doc = KbDocument(
+            kb_id=kb.id,
+            title="参谋材料",
+            filename="staff.docx",
+            storage_path=str(tmp_path / "kb-staff.docx"),
+            tags=[f"org_node:{dept['id']}"],
+            status="indexed",
+        )
+        session.add(doc)
+        session.flush()
+        session.add(KbChunk(kb_id=kb.id, document_id=doc.id, ordinal=0, content="片段"))
+        session.commit()
+
+    deleted = client.delete(f"/api/org-nodes/{dept['id']}", headers=headers)
+    assert deleted.status_code == 200, deleted.text
+    body = deleted.json()
+    assert dept["id"] in body["deleted_node_ids"]
+    assert office["id"] in body["deleted_node_ids"]
+    assert body["deleted_materials"] >= 1
+    assert body["deleted_kb_documents"] >= 1
+
+    tree = client.get("/api/scenes/del-org/org-tree", headers=headers).json()
+    assert tree[0]["name"] == "根"
+    assert tree[0]["children"] == []
+
+
+def test_delete_scene_removes_kb(client, tmp_path):
+    headers = {"Authorization": "Bearer admin"}
+    client.post(
+        "/api/scenes",
+        json={"code": "wipe-s", "name": "整套删", "framework_mounted": False},
+        headers=headers,
+    )
+    root = client.post(
+        "/api/scenes/wipe-s/org-nodes",
+        json={"code": "r", "name": "根", "level_type": "root"},
+        headers=headers,
+    ).json()
+
+    import os
+    import sys
+
+    sys.path.insert(0, str(ROOT / "packages"))
+    from common.models import OrgScene, make_session_factory
+    from common.platform_models import KbDocument, KnowledgeBase
+
+    factory = make_session_factory(os.environ["DUTY_DB_URL"])
+    with factory() as session:
+        scene = session.query(OrgScene).filter_by(code="wipe-s").one()
+        kb = KnowledgeBase(code="wipe-kb", name="整套库", scene_id=scene.id)
+        session.add(kb)
+        session.flush()
+        session.add(
+            KbDocument(
+                kb_id=kb.id,
+                title="制度",
+                filename="rule.txt",
+                storage_path=str(tmp_path / "rule.txt"),
+                status="uploaded",
+            )
+        )
+        (tmp_path / "rule.txt").write_bytes(b"z")
+        session.commit()
+
+    wiped = client.delete("/api/scenes/wipe-s", headers=headers)
+    assert wiped.status_code == 200, wiped.text
+    assert root["id"] in wiped.json()["deleted_node_ids"]
+    assert wiped.json()["deleted_kb_documents"] >= 1
+
+    listed = client.get("/api/scenes", headers=headers).json()
+    assert all(s["code"] != "wipe-s" for s in listed)

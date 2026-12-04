@@ -155,15 +155,53 @@ class RuleProposeIn(BaseModel):
     owner_dept_id: int | None = None
 
 
+class ManualRuleSuggestionIn(BaseModel):
+    """手工维护：写入待审队列（不直接生效）。"""
+
+    name: str
+    check_type: str
+    owner_dept_id: int
+    intent: str = ""
+    decide: str = ""
+    look_for: list[str] = []
+    pass_example: str = ""
+    fail_example: str = ""
+    evidence_need: str = "必须引用职责原文短句"
+    severity: str = ""
+    source_ref: str = "人工维护"
+
+
 class RuleExtractFromKbIn(BaseModel):
     kb_id: int | None = None
     document_id: int | None = None
+
+
+class PowerListBootstrapIn(BaseModel):
+    path: str
+    ingest_items: bool = True
+    extract_rules: bool = True
+    force_create_org: bool = False
+    replace_materials: bool = False
 
 
 class RuleSuggestionDecideIn(BaseModel):
     action: str  # accept | reject | edit_accept
     note: str = ""
     patch: dict | None = None
+
+
+class RuleSuggestionBatchDecideIn(BaseModel):
+    """对待审草稿批量接受/拒绝。"""
+
+    suggestion_ids: list[int]
+    action: str  # accept | reject
+    note: str = ""
+
+
+class RulesBatchEnableIn(BaseModel):
+    owner_dept_id: int
+    enabled: bool = True
+    include_descendants: bool = False
 
 
 class FeedbackPromoteIn(BaseModel):
@@ -248,7 +286,10 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
     ):
         with session_factory() as session:
             auth_deps(authorization, x_api_key, session, "duty:read")
-            rows = session.query(OrgScene).all()
+            org = OrgService(session)
+            if org.repair_blank_scene_codes():
+                session.commit()
+            rows = session.query(OrgScene).order_by(OrgScene.id).all()
             return [
                 {
                     "id": s.id,
@@ -324,6 +365,132 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
                 raise HTTPException(400, str(exc)) from exc
             session.commit()
             return {"imported": count, "replace": body.replace}
+
+    @router.post("/api/scenes/{scene_code}/bootstrap-from-power-list")
+    def bootstrap_from_power_list_path(
+        scene_code: str,
+        body: PowerListBootstrapIn,
+        authorization: Annotated[str | None, Header()] = None,
+        x_api_key: Annotated[str | None, Header()] = None,
+    ):
+        """从权责清单路径冷启动：无组织则建树，拆条入库，抽规则草稿。"""
+        from ingest.power_list_bootstrap import bootstrap_from_power_list
+
+        xlsx_path = Path(body.path)
+        if not xlsx_path.is_absolute():
+            xlsx_path = (root / body.path).resolve()
+        if not xlsx_path.exists():
+            raise HTTPException(404, f"file not found: {body.path}")
+        with session_factory() as session:
+            user = auth_deps(authorization, x_api_key, session, "duty:write")
+            scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
+            if scene is None:
+                raise HTTPException(404, "scene not found")
+            try:
+                result = bootstrap_from_power_list(
+                    session,
+                    scene=scene,
+                    path=xlsx_path,
+                    file_store=file_store,
+                    actor=user.username,
+                    ingest_items=body.ingest_items,
+                    extract_rules=body.extract_rules,
+                    force_create_org=body.force_create_org,
+                    replace_materials=body.replace_materials,
+                )
+            except Exception as exc:
+                raise HTTPException(400, f"权责清单冷启动失败：{exc}") from exc
+            session.commit()
+            return result
+
+    @router.post("/api/scenes/{scene_code}/bootstrap-from-power-list-file")
+    async def bootstrap_from_power_list_file(
+        scene_code: str,
+        ingest_items: Annotated[bool, Form()] = True,
+        extract_rules: Annotated[bool, Form()] = True,
+        force_create_org: Annotated[bool, Form()] = False,
+        replace_materials: Annotated[bool, Form()] = False,
+        file: UploadFile = File(...),
+        authorization: Annotated[str | None, Header()] = None,
+        x_api_key: Annotated[str | None, Header()] = None,
+    ):
+        """上传权责/职责清单冷启动（xlsx / docx / pdf / csv）。"""
+        from ingest.power_list_bootstrap import bootstrap_from_power_list
+
+        suffix = Path(file.filename or "power.xlsx").suffix.lower()
+        if suffix not in {".xlsx", ".xlsm", ".docx", ".doc", ".pdf", ".csv"}:
+            raise HTTPException(415, "仅支持 .xlsx / .xlsm / .docx / .pdf / .csv")
+        # 保留原始文件名，便于拆条出处可读
+        tmp_dir = Path(tempfile.mkdtemp(prefix="power_list_"))
+        tmp_path = tmp_dir / (file.filename or f"upload{suffix}")
+        try:
+            with tmp_path.open("wb") as out:
+                shutil.copyfileobj(file.file, out)
+            with session_factory() as session:
+                user = auth_deps(authorization, x_api_key, session, "duty:write")
+                scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
+                if scene is None:
+                    raise HTTPException(404, "scene not found")
+                try:
+                    result = bootstrap_from_power_list(
+                        session,
+                        scene=scene,
+                        path=tmp_path,
+                        file_store=file_store,
+                        actor=user.username,
+                        ingest_items=ingest_items,
+                        extract_rules=extract_rules,
+                        force_create_org=force_create_org,
+                        replace_materials=replace_materials,
+                    )
+                except Exception as exc:
+                    raise HTTPException(400, f"权责清单冷启动失败：{exc}") from exc
+                session.commit()
+                result["filename"] = file.filename
+                return result
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    @router.post("/api/scenes/{scene_code}/rule-suggestions:extract-from-power-list")
+    def extract_rules_from_power_list(
+        scene_code: str,
+        body: PowerListBootstrapIn,
+        authorization: Annotated[str | None, Header()] = None,
+        x_api_key: Annotated[str | None, Header()] = None,
+    ):
+        """只解析并抽规则（不入库材料）；无组织时仍会建树。"""
+        from ingest.power_list_bootstrap import bootstrap_from_power_list
+
+        xlsx_path = Path(body.path)
+        if not xlsx_path.is_absolute():
+            xlsx_path = (root / body.path).resolve()
+        if not xlsx_path.exists():
+            raise HTTPException(404, f"file not found: {body.path}")
+        with session_factory() as session:
+            user = auth_deps(authorization, x_api_key, session, "duty:write")
+            scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
+            if scene is None:
+                raise HTTPException(404, "scene not found")
+            try:
+                result = bootstrap_from_power_list(
+                    session,
+                    scene=scene,
+                    path=xlsx_path,
+                    file_store=file_store,
+                    actor=user.username,
+                    ingest_items=False,
+                    extract_rules=True,
+                    force_create_org=body.force_create_org,
+                    replace_materials=False,
+                )
+            except Exception as exc:
+                raise HTTPException(400, f"权责清单抽规则失败：{exc}") from exc
+            session.commit()
+            return {
+                "org": result.get("org"),
+                "parse": result.get("parse"),
+                "rules": result.get("rules"),
+            }
 
     @router.get("/api/scenes/{scene_code}/departments")
     def departments(
@@ -422,6 +589,52 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
                 "sort_order": node.sort_order,
             }
 
+    @router.delete("/api/org-nodes/{node_id}")
+    def delete_org_node(
+        node_id: int,
+        authorization: Annotated[str | None, Header()] = None,
+        x_api_key: Annotated[str | None, Header()] = None,
+    ):
+        with session_factory() as session:
+            auth_deps(authorization, x_api_key, session, "duty:write")
+            try:
+                result = OrgService(session).delete_node(node_id)
+            except ValueError as exc:
+                raise HTTPException(400, str(exc)) from exc
+            session.commit()
+            return result
+
+    @router.delete("/api/scenes/id/{scene_id}")
+    def delete_scene_by_id(
+        scene_id: int,
+        authorization: Annotated[str | None, Header()] = None,
+        x_api_key: Annotated[str | None, Header()] = None,
+    ):
+        """按组织编号删除；编码为空或含特殊字符时仍能删对目标。"""
+        with session_factory() as session:
+            auth_deps(authorization, x_api_key, session, "duty:write")
+            try:
+                result = OrgService(session).delete_scene_by_id(scene_id)
+            except ValueError as exc:
+                raise HTTPException(404 if "不存在" in str(exc) else 400, str(exc)) from exc
+            session.commit()
+            return result
+
+    @router.delete("/api/scenes/{scene_code}")
+    def delete_scene(
+        scene_code: str,
+        authorization: Annotated[str | None, Header()] = None,
+        x_api_key: Annotated[str | None, Header()] = None,
+    ):
+        with session_factory() as session:
+            auth_deps(authorization, x_api_key, session, "duty:write")
+            try:
+                result = OrgService(session).delete_scene(scene_code)
+            except ValueError as exc:
+                raise HTTPException(404 if "不存在" in str(exc) else 400, str(exc)) from exc
+            session.commit()
+            return result
+
     @router.post("/api/org-nodes/{node_id}/disable")
     def disable_org_node(
         node_id: int,
@@ -453,9 +666,16 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             return {"id": node.id, "enabled": node.enabled, "name": node.name}
 
     def _serialize_rule(r) -> dict:
+        from duty_engine.rule_source import resolve_rule_source, source_payload
+
         definition = r.definition or {}
         provenance = definition.get("provenance") if isinstance(definition, dict) else None
-        return {
+        src = resolve_rule_source(
+            source=getattr(r, "source", None),
+            definition=definition if isinstance(definition, dict) else None,
+            provenance=provenance if isinstance(provenance, dict) else None,
+        )
+        out = {
             "id": r.id,
             "rule_key": r.rule_key,
             "version": r.version,
@@ -471,8 +691,12 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             "created_by": getattr(r, "created_by", "") or "",
             "provenance": provenance if isinstance(provenance, dict) else {},
         }
+        out.update(source_payload(src))
+        return out
 
     def _serialize_suggestion(s) -> dict:
+        from duty_engine.rule_source import source_payload
+
         stats = s.support_stats or {}
         definition = s.definition or {}
         display_name = (
@@ -480,10 +704,15 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             or (definition.get("intent") or "").strip()[:40]
             or s.check_type
         )
+        labels = source_payload(s.source)
         return {
             "id": s.id,
             "status": s.status,
-            "source": s.source,
+            # 库内原始码（knowledge_base / power_list / feedback_flywheel / manual）
+            "source": s.source or "",
+            "source_canon": labels["source"],
+            "source_label": labels["source_label"],
+            "source_hint": labels["source_hint"],
             "name": display_name,
             "proposed_rule_key": getattr(s, "proposed_rule_key", "") or "",
             "check_type": s.check_type,
@@ -670,6 +899,18 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
                 raise HTTPException(422, f"未知或已停用的问题类型：{body.check_type}")
             # 覆盖代号默认=名称；始终允许下级覆盖上级，无需手工填
             rule_key = (body.rule_key or "").strip() or name
+            from duty_engine.rule_source import SOURCE_MANUAL, attach_provenance
+
+            raw_def = dict(body.definition or {})
+            prev_refs = None
+            if isinstance(raw_def.get("provenance"), dict):
+                prev_refs = raw_def["provenance"].get("source_refs")
+            definition = attach_provenance(
+                raw_def,
+                entry=SOURCE_MANUAL,
+                source_refs=list(prev_refs) if prev_refs is not None else None,
+                extra={"created_by": user.username},
+            )
             try:
                 rule = upsert_review_rule(
                     session,
@@ -681,11 +922,12 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
                     scope_level=body.scope_level,
                     scope_dept_ids=body.scope_dept_ids,
                     scope_all_in_level=body.scope_all_in_level,
-                    definition=body.definition,
+                    definition=definition,
                     enabled=body.enabled,
                     owner_dept_id=body.owner_dept_id,
                     overrides_parent=True,
                     created_by=user.username,
+                    source=SOURCE_MANUAL,
                 )
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from exc
@@ -738,6 +980,34 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             session.commit()
             rule = session.get(ReviewRule, rule_id)
             return _serialize_rule(rule)
+
+    @router.post("/api/scenes/{scene_code}/rules:batch-enable")
+    def batch_enable_rules_by_dept(
+        scene_code: str,
+        body: RulesBatchEnableIn,
+        authorization: Annotated[str | None, Header()] = None,
+        x_api_key: Annotated[str | None, Header()] = None,
+    ):
+        """按归属部门批量启停正式规则。"""
+        from org.service import batch_set_rules_enabled_by_dept
+
+        with session_factory() as session:
+            auth_deps(authorization, x_api_key, session, "duty:write")
+            scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
+            if scene is None:
+                raise HTTPException(404, "scene not found")
+            try:
+                result = batch_set_rules_enabled_by_dept(
+                    session,
+                    scene_id=scene.id,
+                    owner_dept_id=int(body.owner_dept_id),
+                    enabled=bool(body.enabled),
+                    include_descendants=bool(body.include_descendants),
+                )
+            except ValueError as exc:
+                raise HTTPException(400, str(exc)) from exc
+            session.commit()
+            return result
 
     @router.post("/api/materials")
     async def upload_material(
@@ -1045,8 +1315,8 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             scene = session.query(OrgScene).filter_by(code=body.scene_code).one_or_none()
             if scene is None:
                 raise HTTPException(404, "scene not found")
-            if len(body.material_ids) < 2:
-                raise HTTPException(400, "至少勾选 2 份材料")
+            if len(body.material_ids) < 1:
+                raise HTTPException(400, "至少勾选 1 份材料")
             mats = (
                 session.query(Material)
                 .filter(Material.id.in_(body.material_ids), Material.scene_id == scene.id)
@@ -1055,8 +1325,8 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             if len(mats) != len(set(body.material_ids)):
                 raise HTTPException(400, "部分材料不存在或不属于当前组织结构")
             node_ids = {m.org_node_id for m in mats if m.org_node_id}
-            if len(node_ids) < 2:
-                raise HTTPException(400, "交叉联审至少覆盖 2 个不同组织节点")
+            if not node_ids:
+                raise HTTPException(400, "材料缺少组织节点归属")
             review = AuditReview(
                 scene_id=scene.id,
                 name=body.name,
@@ -1171,6 +1441,111 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
                 "count": len(rows),
                 "suggestions": [_serialize_suggestion(s) for s in rows],
             }
+
+    @router.post("/api/scenes/{scene_code}/rule-suggestions")
+    def create_manual_rule_suggestion(
+        scene_code: str,
+        body: ManualRuleSuggestionIn,
+        authorization: Annotated[str | None, Header()] = None,
+        x_api_key: Annotated[str | None, Header()] = None,
+    ):
+        """手工维护：按完整字段写入待审草稿，不直接生效。"""
+        from common.models import OrgNode
+        from duty_engine.rule_propose import create_suggestion
+
+        name = (body.name or "").strip()
+        check_type = (body.check_type or "").strip()
+        intent = (body.intent or "").strip() or name
+        decide = (body.decide or "").strip()
+        if not name:
+            raise HTTPException(400, "请填写规则名称")
+        if not check_type:
+            raise HTTPException(400, "请选择问题类型")
+        if not body.owner_dept_id:
+            raise HTTPException(400, "请选择归属部门")
+        if not decide:
+            raise HTTPException(400, "请填写怎样算违规")
+
+        look = [str(x).strip() for x in (body.look_for or []) if str(x).strip()]
+        source_ref = (body.source_ref or "").strip() or "人工维护"
+        refs = [{"ref": source_ref, "quote": source_ref}]
+        severity = (body.severity or "").strip() or "minor"
+        definition = {
+            "intent": intent,
+            "applies_when": ["材料出现相关职责表述时"],
+            "look_for": look or ["主责", "配合"],
+            "ask_claims": [
+                {"id": "excerpt", "q": "材料中是否出现相关表述？列出原文短句"},
+                {"id": "roles", "q": "相关事项的主责/配合分别是谁？"},
+            ],
+            "pass_example": (body.pass_example or "").strip(),
+            "fail_example": (body.fail_example or "").strip(),
+            "exceptions": [],
+            "decide": decide,
+            "severity": severity,
+            "evidence_need": (body.evidence_need or "").strip() or "必须引用职责原文短句",
+            "detectors": (
+                {"vague_patterns": look or ["有关", "相关"]}
+                if check_type == "vague"
+                else {"coverage_matters": look or [name]}
+                if check_type == "coverage"
+                else {}
+            ),
+            "provenance": {"entry": "manual", "source_refs": refs},
+        }
+        if check_type == "coverage":
+            definition["coverage_matters"] = look or [name]
+
+        with session_factory() as session:
+            user = auth_deps(authorization, x_api_key, session, "duty:write")
+            scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
+            if scene is None:
+                raise HTTPException(404, "scene not found")
+            owner_id = int(body.owner_dept_id)
+            node = session.get(OrgNode, owner_id)
+            if node is None or node.scene_id != scene.id:
+                raise HTTPException(400, "归属部门不属于当前组织")
+            sug = create_suggestion(
+                session,
+                scene_id=scene.id,
+                source="manual",
+                check_type=check_type,
+                proposed_scope_level="department",
+                proposed_scope_dept_ids=[owner_id],
+                proposed_scope_all_in_level=False,
+                definition=definition,
+                source_refs=refs,
+                support_stats={
+                    "proposer": user.username,
+                    "display_name": name,
+                    "pipeline": "manual-maintain",
+                },
+                proposed_owner_dept_id=owner_id,
+                proposed_rule_key=name,
+                created_from_knowledge_id=f"manual:{user.username}",
+            )
+            session.commit()
+            return _serialize_suggestion(sug)
+
+    @router.delete("/api/rule-suggestions/{suggestion_id}")
+    def delete_rule_suggestion(
+        suggestion_id: int,
+        authorization: Annotated[str | None, Header()] = None,
+        x_api_key: Annotated[str | None, Header()] = None,
+    ):
+        """仅允许删除待审状态的规则草稿。"""
+        from common.models import RuleSuggestion
+
+        with session_factory() as session:
+            auth_deps(authorization, x_api_key, session, "duty:write")
+            sug = session.get(RuleSuggestion, suggestion_id)
+            if sug is None:
+                raise HTTPException(404, "待审规则不存在")
+            if sug.status != "pending":
+                raise HTTPException(400, "只能删除待审状态的规则")
+            session.delete(sug)
+            session.commit()
+            return {"deleted": True, "id": suggestion_id}
 
     @router.post("/api/scenes/{scene_code}/rule-suggestions:extract-from-kb")
     def extract_rules_from_kb(
@@ -1308,6 +1683,85 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
                 "accepted_rule_id": sug.accepted_rule_id,
                 "reject_reason": sug.reject_reason,
                 "detail": result,
+            }
+
+    @router.post("/api/scenes/{scene_code}/rule-suggestions:batch-decide")
+    def batch_decide_rule_suggestions(
+        scene_code: str,
+        body: RuleSuggestionBatchDecideIn,
+        authorization: Annotated[str | None, Header()] = None,
+        x_api_key: Annotated[str | None, Header()] = None,
+    ):
+        """按 id 列表批量接受或拒绝待审规则。"""
+        from common.models import FeedbackEvent, RuleSuggestion
+        from duty_engine.feedback import decide_flywheel_suggestion
+        from duty_engine.rule_propose import decide_suggestion
+
+        action = (body.action or "").strip()
+        if action not in {"accept", "reject"}:
+            raise HTTPException(400, "action 只能是 accept 或 reject")
+        ids = [int(x) for x in (body.suggestion_ids or []) if x is not None]
+        if not ids:
+            raise HTTPException(400, "请选择要处理的待审规则")
+        if action == "reject" and not (body.note or "").strip():
+            raise HTTPException(400, "批量拒绝必须填写原因")
+
+        with session_factory() as session:
+            user = auth_deps(authorization, x_api_key, session, "duty:write")
+            scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
+            if scene is None:
+                raise HTTPException(404, "scene not found")
+
+            ok = 0
+            failed: list[dict] = []
+            for sid in ids:
+                sug_row = session.get(RuleSuggestion, sid)
+                if sug_row is None or sug_row.scene_id != scene.id:
+                    failed.append({"id": sid, "error": "不存在或不属于当前组织"})
+                    continue
+                try:
+                    if sug_row.source == "feedback_flywheel":
+                        decide_flywheel_suggestion(
+                            session,
+                            sid,
+                            action=action,
+                            actor=user.username,
+                            note=body.note,
+                        )
+                        sug = session.get(RuleSuggestion, sid)
+                    else:
+                        sug = decide_suggestion(
+                            session,
+                            sid,
+                            action=action,
+                            actor=user.username,
+                            note=body.note,
+                        )
+                    fb_action = (
+                        "accept_suggestion" if action == "accept" else "reject_suggestion"
+                    )
+                    session.add(
+                        FeedbackEvent(
+                            scene_id=scene.id,
+                            rule_suggestion_id=sug.id if sug else sid,
+                            actor=user.username,
+                            action=fb_action,
+                            reason=body.note or "",
+                            learnable=True,
+                            promotion_status="recorded",
+                        )
+                    )
+                    ok += 1
+                except ValueError as exc:
+                    failed.append({"id": sid, "error": str(exc)})
+
+            session.commit()
+            return {
+                "action": action,
+                "requested": len(ids),
+                "ok": ok,
+                "failed": failed,
+                "failed_count": len(failed),
             }
 
     @router.get("/api/scenes/{scene_code}/feedback-events")

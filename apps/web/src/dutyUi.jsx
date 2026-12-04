@@ -15,6 +15,14 @@ export const CATEGORY_LABEL = Object.fromEntries(
   CATEGORIES.filter((c) => c.id).map((c) => [c.id, c.label])
 );
 
+/** 问题来源：智能体主审 / 硬规则兜底等 */
+export const SOURCE_KIND_LABEL = {
+  audit_agent: "智能体联审",
+  hard_rule_fallback: "硬规则兜底",
+  coverage_rule: "工作覆盖规则",
+  cross_check: "交叉检查",
+};
+
 export function DutyHero({ kicker = "职责审核", title, desc, stats = [] }) {
   return (
     <header className="od-hero">

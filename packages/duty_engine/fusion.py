@@ -11,6 +11,7 @@ from duty_engine.types import FusedFinding, StrategyHit
 
 CHANNEL_WEIGHT = {
     "structural": 1.0,
+    "agent": 0.98,  # 联审智能体主通道
     "graph": 0.95,
     "semantic": 0.8,
     "framework": 0.75,  # 旧通道名，兼容
@@ -54,7 +55,7 @@ def fuse_hits(hits: Iterable[StrategyHit]) -> list[FusedFinding]:
             weight_sum += w
         score = score / weight_sum if weight_sum else 0.0
 
-        hard = {"structural", "graph"} & set(channels)
+        hard = {"structural", "graph", "agent"} & set(channels)
         soft_only = not hard and bool({"semantic", "llm"} & set(channels))
 
         if len(hard) >= 2:

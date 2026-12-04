@@ -115,8 +115,7 @@ export default function DutyAuditPanel({ api, wrap, setMsg, page: pageProp }) {
   const [sceneCode, setSceneCodeState] = useState(initial.sceneCode || "army-military-region");
   const [orgTree, setOrgTree] = useState([]);
   const [orgFlat, setOrgFlat] = useState([]);
-  const [newSceneCode, setNewSceneCode] = useState("army-military-region");
-  const [newSceneName, setNewSceneName] = useState("示例·某陆军军区");
+  const [newSceneName, setNewSceneName] = useState("");
   const [materials, setMaterials] = useState([]);
   const [selectedIds, setSelectedIds] = useState([]);
   const [uploadNodeId, setUploadNodeId] = useState("");
@@ -159,7 +158,11 @@ export default function DutyAuditPanel({ api, wrap, setMsg, page: pageProp }) {
   }
 
   async function refreshOrg(code = sceneCode) {
-    if (!code) return;
+    if (!code) {
+      setOrgTree([]);
+      setOrgFlat([]);
+      return;
+    }
     const tree = await api.orgTree(code).catch(() => []);
     const flat = flattenOrg(tree);
     setOrgTree(tree || []);
@@ -170,21 +173,55 @@ export default function DutyAuditPanel({ api, wrap, setMsg, page: pageProp }) {
     }
   }
 
-  useEffect(() => {
-    setNewSceneCode(sceneCode || "");
-    const hit = scenes.find((s) => s.code === sceneCode);
-    if (hit?.name) setNewSceneName(hit.name);
-  }, [sceneCode, scenes]);
+  function genSceneCode(name, existingCodes = []) {
+    const ascii = String(name || "")
+      .trim()
+      .toLowerCase()
+      .replace(/[\s　]+/g, "-")
+      .replace(/[^a-z0-9_-]+/g, "")
+      .replace(/-+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 28);
+    const taken = new Set((existingCodes || []).filter(Boolean));
+    let base = ascii || `org-${Date.now().toString(36)}`;
+    let code = base;
+    let n = 2;
+    while (taken.has(code)) {
+      code = `${base}-${n++}`;
+    }
+    return code;
+  }
 
-  async function ensureScene(code = newSceneCode, name = newSceneName) {
+  async function ensureScene(code, name) {
+    // 无参：沿用当前结构。新建时请显式传入名称（编码可空，由系统生成）。
+    let finalCode = code != null ? String(code).trim() : "";
+    let finalName = name != null ? String(name).trim() : "";
+    if (!finalCode && !finalName) {
+      if (sceneCode) {
+        finalCode = sceneCode;
+        finalName = scenes.find((s) => s.code === sceneCode)?.name || sceneCode;
+      } else {
+        finalName = "未命名结构";
+      }
+    }
+    if (!finalName) finalName = "未命名结构";
+    if (!finalCode) {
+      finalCode = genSceneCode(
+        finalName,
+        (scenes || []).map((s) => s.code).filter(Boolean)
+      );
+    }
+    if (!finalCode) {
+      throw new Error("组织编码生成失败，请换个名称再试");
+    }
     try {
-      await api.createScene({ code, name, framework_mounted: false });
+      await api.createScene({ code: finalCode, name: finalName, framework_mounted: false });
     } catch {
       /* 已存在 */
     }
-    setSceneCode(code);
+    setSceneCode(finalCode);
     await refreshScenes();
-    return code;
+    return finalCode;
   }
 
   async function refreshMaterials(code = sceneCode) {
@@ -307,9 +344,8 @@ export default function DutyAuditPanel({ api, wrap, setMsg, page: pageProp }) {
           orgTree={orgTree}
           orgFlat={orgFlat}
           refreshOrg={refreshOrg}
+          refreshScenes={refreshScenes}
           ensureScene={ensureScene}
-          newSceneCode={newSceneCode}
-          setNewSceneCode={setNewSceneCode}
           newSceneName={newSceneName}
           setNewSceneName={setNewSceneName}
         />

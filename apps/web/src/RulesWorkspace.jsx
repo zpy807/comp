@@ -78,10 +78,23 @@ export const RULE_PRESETS = [
   },
 ];
 
+/** 三入口来源：与后端 duty_engine.rule_source 对齐 */
 const SOURCE_LABEL = {
-  knowledge_base: "知识库提取",
-  feedback_flywheel: "审核反馈",
-  manual: "人工新建",
+  manual: "人工",
+  knowledge_extract: "知识库/清单抽取",
+  knowledge_base: "知识库/清单抽取",
+  power_list: "知识库/清单抽取",
+  feedback: "联审反馈提炼",
+  feedback_flywheel: "联审反馈提炼",
+};
+
+const SOURCE_HINT = {
+  manual: "规则管理里手工新建/编辑；新建默认可直接生效",
+  knowledge_extract: "文档或权责清单抽出的草稿 → 待审台",
+  knowledge_base: "文档或权责清单抽出的草稿 → 待审台",
+  power_list: "文档或权责清单抽出的草稿 → 待审台",
+  feedback: "人工确认 finding 后提炼的草稿 → 待审台（不自动生效）",
+  feedback_flywheel: "人工确认 finding 后提炼的草稿 → 待审台（不自动生效）",
 };
 
 const SEVERITY_LABEL = {
@@ -105,15 +118,23 @@ function quoteFromRefs(refs) {
 }
 
 function sourceSummary(ruleOrSug, { isSuggestion = false } = {}) {
-  if (isSuggestion) {
-    const entry = SOURCE_LABEL[ruleOrSug.source] || ruleOrSug.source || "未知";
-    return { entry, quote: quoteFromRefs(ruleOrSug.source_refs) };
-  }
-  const prov = ruleOrSug.provenance || (ruleOrSug.definition || {}).provenance || {};
+  const key =
+    ruleOrSug.source_canon ||
+    ruleOrSug.source ||
+    (ruleOrSug.provenance || {}).entry ||
+    ((ruleOrSug.definition || {}).provenance || {}).entry ||
+    "";
   const entry =
-    SOURCE_LABEL[prov.entry] ||
-    (ruleOrSug.created_by ? `人工（${ruleOrSug.created_by}）` : "人工新建");
-  return { entry, quote: quoteFromRefs(prov.source_refs || []) };
+    ruleOrSug.source_label ||
+    SOURCE_LABEL[key] ||
+    (isSuggestion ? key || "未知" : ruleOrSug.created_by ? `人工（${ruleOrSug.created_by}）` : "人工");
+  const hint = ruleOrSug.source_hint || SOURCE_HINT[key] || SOURCE_HINT[ruleOrSug.source] || "";
+  const quote = isSuggestion
+    ? quoteFromRefs(ruleOrSug.source_refs)
+    : quoteFromRefs(
+        (ruleOrSug.provenance || (ruleOrSug.definition || {}).provenance || {}).source_refs || []
+      );
+  return { entry, hint, quote };
 }
 
 function RuleCard({
@@ -129,6 +150,7 @@ function RuleCard({
   evidence,
   severity,
   sourceEntry,
+  sourceHint,
   sourceQuote,
   scopeText,
   actions,
@@ -152,8 +174,9 @@ function RuleCard({
 
       <div className="rw-rule__source">
         <span className="rw-k">来源</span>
-        <span>
+        <span title={sourceHint || undefined}>
           {sourceEntry}
+          {sourceHint ? ` — ${sourceHint}` : ""}
           {sourceQuote ? ` · 「${sourceQuote.slice(0, 72)}${sourceQuote.length > 72 ? "…" : ""}」` : ""}
         </span>
       </div>
@@ -232,12 +255,14 @@ export function RulesWorkspace({
 }) {
   const [tab, setTab] = useState("library");
   const [filter, setFilter] = useState("enabled");
+  const [deptFilter, setDeptFilter] = useState("");
+  const [batchIncludeChildren, setBatchIncludeChildren] = useState(true);
+  const [inboxDeptFilter, setInboxDeptFilter] = useState("");
+  const [inboxIncludeChildren, setInboxIncludeChildren] = useState(true);
   const [form, setForm] = useState(emptyForm);
+  const [manualForm, setManualForm] = useState({ ...emptyForm, source_ref: "人工维护" });
   const [typeForm, setTypeForm] = useState(emptyTypeForm);
   const [editingTypeId, setEditingTypeId] = useState(null);
-  const [proposeMatter, setProposeMatter] = useState("");
-  const [proposeRef, setProposeRef] = useState("");
-  const [proposeOwner, setProposeOwner] = useState("");
   const [selectedSug, setSelectedSug] = useState(null);
   const [rejectNote, setRejectNote] = useState("范围或表述不当");
 
@@ -257,30 +282,123 @@ export function RulesWorkspace({
   const enabledCount = (rules || []).filter((r) => r.enabled).length;
   const pendingCount = (suggestions || []).filter((s) => s.status === "pending").length;
 
+  const descendantIds = useMemo(() => {
+    const byParent = new Map();
+    for (const n of nodes) {
+      const pid = n.parent_id == null ? null : Number(n.parent_id);
+      if (!byParent.has(pid)) byParent.set(pid, []);
+      byParent.get(pid).push(Number(n.id));
+    }
+    return (rootId) => {
+      const ids = new Set([rootId]);
+      const stack = [rootId];
+      while (stack.length) {
+        const cur = stack.pop();
+        for (const kid of byParent.get(cur) || []) {
+          if (!ids.has(kid)) {
+            ids.add(kid);
+            stack.push(kid);
+          }
+        }
+      }
+      return ids;
+    };
+  }, [nodes]);
+
+  const childIdSet = useMemo(() => {
+    if (!deptFilter || !batchIncludeChildren) return null;
+    return descendantIds(Number(deptFilter));
+  }, [deptFilter, batchIncludeChildren, descendantIds]);
+
+  const inboxChildIdSet = useMemo(() => {
+    if (!inboxDeptFilter || !inboxIncludeChildren) return null;
+    return descendantIds(Number(inboxDeptFilter));
+  }, [inboxDeptFilter, inboxIncludeChildren, descendantIds]);
+
   const visibleRules = useMemo(() => {
-    const rows = rules || [];
-    if (filter === "enabled") return rows.filter((r) => r.enabled);
-    if (filter === "disabled") return rows.filter((r) => !r.enabled);
+    let rows = rules || [];
+    if (filter === "enabled") rows = rows.filter((r) => r.enabled);
+    else if (filter === "disabled") rows = rows.filter((r) => !r.enabled);
+    if (deptFilter) {
+      const rootId = Number(deptFilter);
+      rows = rows.filter((r) => {
+        const oid = r.owner_dept_id == null ? null : Number(r.owner_dept_id);
+        if (oid == null) return false;
+        if (childIdSet) return childIdSet.has(oid);
+        return oid === rootId;
+      });
+    }
     return rows;
-  }, [rules, filter]);
+  }, [rules, filter, deptFilter, childIdSet]);
+
+  const batchTargetCount = useMemo(() => {
+    if (!deptFilter) return { off: 0, on: 0 };
+    const rootId = Number(deptFilter);
+    let off = 0;
+    let on = 0;
+    for (const r of rules || []) {
+      const oid = r.owner_dept_id == null ? null : Number(r.owner_dept_id);
+      if (oid == null) continue;
+      const hit = childIdSet ? childIdSet.has(oid) : oid === rootId;
+      if (!hit) continue;
+      if (r.enabled) on += 1;
+      else off += 1;
+    }
+    return { off, on };
+  }, [rules, deptFilter, childIdSet]);
+
+  async function batchToggleByDept(enabled) {
+    if (!sceneCode) throw new Error("请先选择组织结构");
+    if (!deptFilter) throw new Error("请先选择部门");
+    const r = await api.batchEnableRulesByDept(sceneCode, {
+      owner_dept_id: Number(deptFilter),
+      enabled,
+      include_descendants: batchIncludeChildren,
+    });
+    const verb = enabled ? "生效" : "失效";
+    const skip = (r.skipped || []).length;
+    setMsg(
+      `${r.owner_name || "该部门"}：已批量${verb} ${r.changed} 条` +
+        (r.already ? `，本来就是该状态 ${r.already} 条` : "") +
+        (skip ? `，跳过 ${skip} 条` : "")
+    );
+    await refreshImprove();
+  }
 
   const pendingSugs = useMemo(
     () => (suggestions || []).filter((s) => s.status === "pending"),
     [suggestions]
   );
 
+  const visiblePendingSugs = useMemo(() => {
+    if (!inboxDeptFilter) return pendingSugs;
+    const rootId = Number(inboxDeptFilter);
+    const idSet = inboxChildIdSet || new Set([rootId]);
+    return pendingSugs.filter((s) => {
+      const oid = s.proposed_owner_dept_id == null ? null : Number(s.proposed_owner_dept_id);
+      if (oid != null && idSet.has(oid)) return true;
+      const scopeIds = (s.proposed_scope_dept_ids || []).map((x) => Number(x));
+      return scopeIds.some((id) => idSet.has(id));
+    });
+  }, [pendingSugs, inboxDeptFilter, inboxChildIdSet]);
+
   function setField(key, value) {
     setForm((prev) => ({ ...prev, [key]: value }));
   }
 
-  function applyPreset(name) {
+  function setManualField(key, value) {
+    setManualForm((prev) => ({ ...prev, [key]: value }));
+  }
+
+  function applyPreset(name, target = "library") {
     const p = RULE_PRESETS.find((x) => x.name === name);
+    const setter = target === "manual" ? setManualForm : setForm;
     if (!p) {
-      setField("preset", "");
+      setter((prev) => ({ ...prev, preset: "" }));
       return;
     }
     const hasType = enabledTypes.some((t) => t.code === p.check_type);
-    setForm((prev) => ({
+    setter((prev) => ({
       ...prev,
       preset: name,
       name: p.name,
@@ -293,34 +411,135 @@ export function RulesWorkspace({
     }));
   }
 
-  function buildDefinition() {
-    const look = form.look_for
+  function buildDefinition(from = form, sourceRef = "人工新建") {
+    const look = String(from.look_for || "")
       .split(/[,，、\n]/)
       .map((x) => x.trim())
       .filter(Boolean);
-    const severity = typeSeverity(form.check_type);
+    const severity = typeSeverity(from.check_type);
     return {
-      intent: form.intent.trim() || form.name.trim(),
+      intent: from.intent.trim() || from.name.trim(),
       applies_when: ["材料出现相关职责表述时"],
       look_for: look.length ? look : ["主责", "配合"],
       ask_claims: [
         { id: "excerpt", q: "材料中是否出现相关表述？列出原文短句" },
         { id: "roles", q: "相关事项的主责/配合分别是谁？" },
       ],
-      pass_example: form.pass_example.trim() || "",
-      fail_example: form.fail_example.trim() || "",
+      pass_example: from.pass_example.trim() || "",
+      fail_example: from.fail_example.trim() || "",
       exceptions: [],
-      decide: form.decide.trim() || `若违反「${form.name}」则记为${typeLabel(form.check_type)}`,
+      decide: from.decide.trim() || `若违反「${from.name}」则记为${typeLabel(from.check_type)}`,
       severity,
-      evidence_need: form.evidence_need.trim() || "必须引用职责原文短句",
+      evidence_need: from.evidence_need.trim() || "必须引用职责原文短句",
       detectors:
-        form.check_type === "vague"
+        from.check_type === "vague"
           ? { vague_patterns: look.length ? look : ["有关", "相关"] }
-          : form.check_type === "coverage"
-            ? { coverage_matters: look.length ? look : [form.name] }
+          : from.check_type === "coverage"
+            ? { coverage_matters: look.length ? look : [from.name] }
             : {},
-      provenance: { entry: "manual", source_refs: [{ ref: "人工新建" }] },
+      provenance: { entry: "manual", source_refs: [{ ref: sourceRef }] },
     };
+  }
+
+  function lookForList(text) {
+    return String(text || "")
+      .split(/[,，、\n]/)
+      .map((x) => x.trim())
+      .filter(Boolean);
+  }
+
+  async function submitManualPending() {
+    if (!manualForm.name.trim()) throw new Error("请填写规则名称");
+    if (!manualForm.owner_dept_id) throw new Error("请选择归属部门");
+    if (!manualForm.intent.trim()) throw new Error("请填写「查什么」");
+    if (!manualForm.decide.trim()) throw new Error("请填写「怎样算违规」");
+    if (!manualForm.check_type) throw new Error("请选择问题类型");
+    const owner = Number(manualForm.owner_dept_id);
+    const r = await api.createManualRuleSuggestion(sceneCode, {
+      name: manualForm.name.trim(),
+      check_type: manualForm.check_type,
+      owner_dept_id: owner,
+      intent: manualForm.intent.trim(),
+      decide: manualForm.decide.trim(),
+      look_for: lookForList(manualForm.look_for),
+      pass_example: manualForm.pass_example.trim(),
+      fail_example: manualForm.fail_example.trim(),
+      evidence_need: manualForm.evidence_need.trim() || "必须引用职责原文短句",
+      severity: typeSeverity(manualForm.check_type),
+      source_ref: (manualForm.source_ref || "").trim() || "人工维护",
+    });
+    if (r.status && r.status !== "pending") {
+      throw new Error(r.reject_reason || `未进入待审（${r.status}）`);
+    }
+    setMsg(`已提交待审：${manualForm.name.trim()}`);
+    setManualForm({
+      ...emptyForm,
+      check_type: enabledTypes[0]?.code || "vague",
+      source_ref: "人工维护",
+    });
+    await refreshImprove();
+  }
+
+  async function deletePendingSuggestion(s) {
+    if (!s?.id) return;
+    if (s.status !== "pending") throw new Error("只能删除待审状态的规则");
+    const title =
+      (s.name && !String(s.name).startsWith("文档抽取") ? s.name : "") ||
+      s.definition?.intent?.slice(0, 36) ||
+      `${typeLabel(s.check_type)}草稿`;
+    if (!window.confirm(`确定删除待审规则「${title}」？此操作不可恢复。`)) return;
+    await api.deleteRuleSuggestion(s.id);
+    if (selectedSug?.id === s.id) setSelectedSug(null);
+    setMsg(`已删除待审规则：${title}`);
+    await refreshImprove();
+  }
+
+  async function batchDecideVisiblePending(action) {
+    if (!sceneCode) throw new Error("请先选择组织结构");
+    if (!inboxDeptFilter) throw new Error("请先按组织筛选，再批量处理");
+    const rows = visiblePendingSugs;
+    if (!rows.length) throw new Error("当前筛选下没有待审规则");
+    const ownerName = deptLabel(nodes, Number(inboxDeptFilter));
+    const ids = rows.map((s) => s.id).filter(Boolean);
+    if (action === "accept") {
+      if (
+        !window.confirm(
+          `确定将「${ownerName}」当前筛选下的 ${ids.length} 条待审规则全部接受并生效吗？`
+        )
+      ) {
+        return;
+      }
+      const r = await api.batchDecideRuleSuggestions(sceneCode, {
+        suggestion_ids: ids,
+        action: "accept",
+        note: "",
+      });
+      setMsg(
+        `${ownerName}：批量生效 ${r.ok} 条` +
+          (r.failed_count ? `，失败 ${r.failed_count} 条` : "")
+      );
+    } else if (action === "reject") {
+      const note = window.prompt(
+        `将拒绝「${ownerName}」当前筛选下的 ${ids.length} 条待审规则，请填写原因：`,
+        rejectNote || "范围或表述不当"
+      );
+      if (note == null) return;
+      if (!String(note).trim()) throw new Error("批量拒绝必须填写原因");
+      const r = await api.batchDecideRuleSuggestions(sceneCode, {
+        suggestion_ids: ids,
+        action: "reject",
+        note: String(note).trim(),
+      });
+      setRejectNote(String(note).trim());
+      setMsg(
+        `${ownerName}：批量拒绝 ${r.ok} 条` +
+          (r.failed_count ? `，失败 ${r.failed_count} 条` : "")
+      );
+    } else {
+      throw new Error("未知批量操作");
+    }
+    setSelectedSug(null);
+    await refreshImprove();
   }
 
   function scopeText(r) {
@@ -354,7 +573,7 @@ export function RulesWorkspace({
     <DutyPage>
       <DutyHero
         title="规则管理"
-        desc="规则告诉审核「查什么、怎样算违规」。人工新建直接生效；知识库抽取、工作台驳回/改判会自动进待审。同名规则在下级自动覆盖上级。"
+        desc="规则告诉审核「查什么、怎样算违规」。来源三入口：人工（新建默认可直接生效）；知识库/清单抽取与联审反馈提炼先进待审，接受后才生效。同名规则在下级自动覆盖上级。"
         stats={[
           { value: enabledCount, label: "生效中" },
           { value: pendingCount, label: "待审" },
@@ -371,6 +590,8 @@ export function RulesWorkspace({
               { id: "library", label: "正式规则库" },
               { id: "inbox", label: `待审队列${pendingCount ? ` · ${pendingCount}` : ""}` },
               { id: "types", label: "问题类型" },
+              { id: "manual", label: "手工维护" },
+              { id: "extract", label: "知识库抽取" },
             ]}
           />
         }
@@ -383,7 +604,7 @@ export function RulesWorkspace({
       {tab === "library" && (
         <div className="du-body has-side rw-layout">
           <DutyPanel className="du-stage">
-            <div className="rw-toolbar">
+            <div className="rw-toolbar rw-toolbar--batch">
               <DutySeg
                 value={filter}
                 onChange={setFilter}
@@ -393,6 +614,47 @@ export function RulesWorkspace({
                   { id: "disabled", label: "已失效" },
                 ]}
               />
+              <label className="rw-dept-filter">
+                按部门
+                <select value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)}>
+                  <option value="">全部部门</option>
+                  {nodes.map((n) => (
+                    <option key={n.id} value={n.id}>
+                      {n.name}
+                      {n.level_type === "office" ? "（处室）" : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="od-check rw-batch-check">
+                <input
+                  type="checkbox"
+                  checked={batchIncludeChildren}
+                  onChange={(e) => setBatchIncludeChildren(e.target.checked)}
+                  disabled={!deptFilter}
+                />
+                含下级处室
+              </label>
+              <div className="rw-batch-actions">
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={!deptFilter || batchTargetCount.off === 0}
+                  title={!deptFilter ? "先选部门" : `将该部门下 ${batchTargetCount.off} 条失效规则生效`}
+                  onClick={() => wrap(() => batchToggleByDept(true))}
+                >
+                  批量生效{deptFilter ? `（${batchTargetCount.off}）` : ""}
+                </button>
+                <button
+                  type="button"
+                  className="ghost"
+                  disabled={!deptFilter || batchTargetCount.on === 0}
+                  title={!deptFilter ? "先选部门" : `将该部门下 ${batchTargetCount.on} 条生效规则失效`}
+                  onClick={() => wrap(() => batchToggleByDept(false))}
+                >
+                  批量失效{deptFilter ? `（${batchTargetCount.on}）` : ""}
+                </button>
+              </div>
             </div>
             {!visibleRules.length ? (
               <DutyEmpty title="还没有正式规则">
@@ -418,6 +680,7 @@ export function RulesWorkspace({
                       evidence={d.evidence_need}
                       severity={d.severity}
                       sourceEntry={src.entry}
+                      sourceHint={src.hint}
                       sourceQuote={src.quote}
                       scopeText={scopeText(r)}
                       actions={
@@ -449,7 +712,7 @@ export function RulesWorkspace({
 
             <label>
               选用模板（可选）
-              <select value={form.preset} onChange={(e) => applyPreset(e.target.value)}>
+              <select value={form.preset} onChange={(e) => applyPreset(e.target.value, "library")}>
                 <option value="">不使用模板，自己填写</option>
                 {RULE_PRESETS.map((p) => (
                   <option key={p.name} value={p.name}>
@@ -571,7 +834,7 @@ export function RulesWorkspace({
                     scope_all_in_level: false,
                     overrides_parent: true,
                     enabled: true,
-                    definition: buildDefinition(),
+                    definition: buildDefinition(form, "人工新建"),
                   });
                   setMsg("规则已创建并生效");
                   setForm({
@@ -747,15 +1010,80 @@ export function RulesWorkspace({
       )}
 
       {tab === "inbox" && (
-        <div className="du-body has-side rw-layout">
+        <div className="du-body rw-layout">
           <DutyPanel className="du-stage">
+            <div className="rw-toolbar">
+              <label className="rw-dept-filter">
+                按组织
+                <select
+                  value={inboxDeptFilter}
+                  onChange={(e) => setInboxDeptFilter(e.target.value)}
+                >
+                  <option value="">全部组织节点</option>
+                  {nodes.map((n) => (
+                    <option key={n.id} value={n.id}>
+                      {n.name}
+                      {n.level_type === "office" ? "（处室）" : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="od-check rw-batch-check">
+                <input
+                  type="checkbox"
+                  checked={inboxIncludeChildren}
+                  onChange={(e) => setInboxIncludeChildren(e.target.checked)}
+                  disabled={!inboxDeptFilter}
+                />
+                含下级
+              </label>
+              {inboxDeptFilter ? (
+                <span className="rw-field-tip" style={{ margin: 0 }}>
+                  当前 {visiblePendingSugs.length} / {pendingSugs.length} 条
+                </span>
+              ) : null}
+              <div className="rw-batch-actions">
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={!inboxDeptFilter || visiblePendingSugs.length === 0}
+                  title={
+                    !inboxDeptFilter
+                      ? "先按组织筛选"
+                      : `将当前筛选下 ${visiblePendingSugs.length} 条接受生效`
+                  }
+                  onClick={() => wrap(() => batchDecideVisiblePending("accept"))}
+                >
+                  批量生效{inboxDeptFilter ? `（${visiblePendingSugs.length}）` : ""}
+                </button>
+                <button
+                  type="button"
+                  className="ghost"
+                  disabled={!inboxDeptFilter || visiblePendingSugs.length === 0}
+                  title={
+                    !inboxDeptFilter
+                      ? "先按组织筛选"
+                      : `将当前筛选下 ${visiblePendingSugs.length} 条拒绝`
+                  }
+                  onClick={() => wrap(() => batchDecideVisiblePending("reject"))}
+                >
+                  批量拒绝{inboxDeptFilter ? `（${visiblePendingSugs.length}）` : ""}
+                </button>
+              </div>
+            </div>
             {!pendingSugs.length ? (
               <DutyEmpty title="待审队列是空的">
-                <p>知识库抽取、工作台驳回/改判会自动进这里；也可手工提交带出处的草稿。不会直接生效。</p>
+                <p>
+                  知识库抽取、工作台驳回/改判、以及「手工维护」提交的草稿会进这里。接受后才正式生效。
+                </p>
+              </DutyEmpty>
+            ) : !visiblePendingSugs.length ? (
+              <DutyEmpty title="该组织下没有待审规则">
+                <p>换一个组织节点，或取消「按组织」筛选。</p>
               </DutyEmpty>
             ) : (
               <div className="rw-rule-list">
-                {pendingSugs.map((s) => {
+                {visiblePendingSugs.map((s) => {
                   const d = s.definition || {};
                   const src = sourceSummary(s, { isSuggestion: true });
                   const title =
@@ -777,6 +1105,7 @@ export function RulesWorkspace({
                       evidence={d.evidence_need}
                       severity={d.severity}
                       sourceEntry={src.entry}
+                      sourceHint={src.hint}
                       sourceQuote={src.quote}
                       scopeText={
                         s.proposed_scope_level === "*"
@@ -807,6 +1136,13 @@ export function RulesWorkspace({
                             }}
                           >
                             拒绝
+                          </button>
+                          <button
+                            type="button"
+                            className="danger"
+                            onClick={() => wrap(() => deletePendingSuggestion(s))}
+                          >
+                            删除
                           </button>
                         </>
                       }
@@ -840,51 +1176,103 @@ export function RulesWorkspace({
               </div>
             ) : null}
           </DutyPanel>
+        </div>
+      )}
+
+      {tab === "manual" && (
+        <div className="du-body has-side rw-layout">
+          <DutyPanel className="du-stage">
+            {!pendingSugs.length ? (
+              <DutyEmpty title="还没有待审规则">
+                <p>右侧填写完整字段后提交；接受/删除请到「待审队列」。</p>
+              </DutyEmpty>
+            ) : (
+              <div className="rw-rule-list">
+                {pendingSugs.map((s) => {
+                  const d = s.definition || {};
+                  const src = sourceSummary(s, { isSuggestion: true });
+                  const title =
+                    (s.name && !String(s.name).startsWith("文档抽取") ? s.name : "") ||
+                    d.intent?.slice(0, 36) ||
+                    `${typeLabel(s.check_type)}草稿`;
+                  return (
+                    <RuleCard
+                      key={s.id}
+                      title={title}
+                      typeLabel={typeLabel(s.check_type)}
+                      statusLabel="待审"
+                      statusTone="warn"
+                      owner={deptLabel(nodes, s.proposed_owner_dept_id)}
+                      intent={d.intent}
+                      decide={d.decide}
+                      passExample={d.pass_example}
+                      failExample={d.fail_example}
+                      evidence={d.evidence_need}
+                      severity={d.severity}
+                      sourceEntry={src.entry}
+                      sourceHint={src.hint}
+                      sourceQuote={src.quote}
+                      scopeText={deptLabel(nodes, s.proposed_owner_dept_id)}
+                    />
+                  );
+                })}
+              </div>
+            )}
+          </DutyPanel>
 
           <aside className="card du-side rw-side">
-            <div className="od-kicker">抽取</div>
-            <h3>从知识库抽取</h3>
-            <p className="lead">按条/枚举切分，识别应当与不得，去重后只进待审。</p>
-            <button
-              type="button"
-              className="primary"
-              onClick={() =>
-                wrap(async () => {
-                  const r = await api.extractRulesFromKb(sceneCode, {});
-                  const n = r.count || 0;
-                  const p = r.pending || 0;
-                  if (!n) {
-                    setMsg(
-                      "未抽到规则：请先在知识库入库制度文档，或检查文档是否含「应当/不得/负责」等条款"
-                    );
-                  } else {
-                    setMsg(`抽取完成：共 ${n} 条，待审 ${p} 条`);
-                    setTab("inbox");
-                  }
-                  await refreshImprove();
-                })
-              }
-            >
-              扫描知识库并抽取
-            </button>
-            <hr className="rw-hr" />
-            <div className="od-kicker">手工草稿</div>
-            <h3>带出处提出</h3>
+            <div className="od-kicker">新建</div>
+            <h3>手工维护规则</h3>
+            <p className="lead">填写规则字段后进入待审队列，接受后才正式生效。删除请到「待审队列」。</p>
+
             <label>
-              事项
-              <input value={proposeMatter} onChange={(e) => setProposeMatter(e.target.value)} />
+              选用模板（可选）
+              <select
+                value={manualForm.preset}
+                onChange={(e) => applyPreset(e.target.value, "manual")}
+              >
+                <option value="">不使用模板，自己填写</option>
+                {RULE_PRESETS.map((p) => (
+                  <option key={p.name} value={p.name}>
+                    {p.name}（{typeLabel(p.check_type)}）
+                  </option>
+                ))}
+              </select>
             </label>
+
             <label>
-              出处
+              规则名称
               <input
-                value={proposeRef}
-                onChange={(e) => setProposeRef(e.target.value)}
-                placeholder="如 制度§3.2 或文档名"
+                value={manualForm.name}
+                onChange={(e) => setManualField("name", e.target.value)}
+                placeholder="例如：职责表述模糊"
               />
             </label>
+
+            <label>
+              问题类型
+              <select
+                value={manualForm.check_type}
+                onChange={(e) => setManualField("check_type", e.target.value)}
+              >
+                {enabledTypes.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.label}
+                    {c.hint ? ` — ${c.hint}` : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {typeHint(manualForm.check_type) ? (
+              <p className="rw-field-tip">{typeHint(manualForm.check_type)}</p>
+            ) : null}
+
             <label>
               归属部门
-              <select value={proposeOwner} onChange={(e) => setProposeOwner(e.target.value)}>
+              <select
+                value={manualForm.owner_dept_id}
+                onChange={(e) => setManualField("owner_dept_id", e.target.value)}
+              >
                 <option value="">请选择</option>
                 {nodes.map((n) => (
                   <option key={n.id} value={n.id}>
@@ -893,32 +1281,116 @@ export function RulesWorkspace({
                 ))}
               </select>
             </label>
-            <button
-              type="button"
-              className="ghost"
-              onClick={() =>
-                wrap(async () => {
-                  if (!proposeMatter.trim()) throw new Error("请填写事项");
-                  if (!proposeOwner) throw new Error("请选择归属部门");
-                  const r = await api.proposeRuleSuggestions(sceneCode, {
-                    matters: [proposeMatter],
-                    source_refs: proposeRef.trim()
-                      ? [{ ref: proposeRef.trim(), quote: proposeRef.trim() }]
-                      : [],
-                    scope_level: "department",
-                    owner_dept_id: Number(proposeOwner),
-                  });
-                  const rows = r.suggestions || [];
-                  const blocked = rows.find((x) => x.status === "failed_gate");
-                  if (blocked) setMsg(`未过闸门：${blocked.reject_reason || "缺少出处或归属"}`);
-                  else setMsg(`已提出 ${rows.length} 条待审草稿`);
-                  await refreshImprove();
-                })
-              }
-            >
+
+            <label>
+              出处
+              <input
+                value={manualForm.source_ref || ""}
+                onChange={(e) => setManualField("source_ref", e.target.value)}
+                placeholder="如 制度§3.2 或文档名"
+              />
+            </label>
+
+            <label>
+              查什么
+              <textarea
+                rows={2}
+                value={manualForm.intent}
+                onChange={(e) => setManualField("intent", e.target.value)}
+                placeholder="这条规则在审核时要盯的问题"
+              />
+            </label>
+
+            <label>
+              怎样算违规
+              <textarea
+                rows={2}
+                value={manualForm.decide}
+                onChange={(e) => setManualField("decide", e.target.value)}
+                placeholder="满足什么条件就算命中"
+              />
+            </label>
+
+            <label>
+              合格写法（正例）
+              <textarea
+                rows={2}
+                value={manualForm.pass_example}
+                onChange={(e) => setManualField("pass_example", e.target.value)}
+                placeholder="一段算合格的职责原文示例"
+              />
+            </label>
+            <label>
+              不合格写法（反例）
+              <textarea
+                rows={2}
+                value={manualForm.fail_example}
+                onChange={(e) => setManualField("fail_example", e.target.value)}
+                placeholder="一段算违规的写法示例"
+              />
+            </label>
+
+            <label>
+              线索词（逗号分隔）
+              <input
+                value={manualForm.look_for}
+                onChange={(e) => setManualField("look_for", e.target.value)}
+                placeholder="主责,配合,有关"
+              />
+            </label>
+
+            <label>
+              证据要求
+              <input
+                value={manualForm.evidence_need}
+                onChange={(e) => setManualField("evidence_need", e.target.value)}
+                placeholder="必须引用职责原文短句"
+              />
+            </label>
+
+            <button type="button" className="primary" onClick={() => wrap(submitManualPending)}>
               提交待审
             </button>
           </aside>
+        </div>
+      )}
+
+      {tab === "extract" && (
+        <div className="du-body rw-layout">
+          <DutyPanel className="du-stage">
+            <div className="od-kicker">抽取</div>
+            <h3>从知识库抽取规则</h3>
+            <p className="lead">
+              扫描当前组织关联的知识库文档，按条/枚举切分，识别应当与不得；去重后只进入待审队列，不会直接生效。
+            </p>
+            <div className="actions" style={{ marginTop: 16 }}>
+              <button
+                type="button"
+                className="primary"
+                onClick={() =>
+                  wrap(async () => {
+                    const r = await api.extractRulesFromKb(sceneCode, {});
+                    const n = r.count || 0;
+                    const p = r.pending || 0;
+                    if (!n) {
+                      setMsg(
+                        "未抽到规则：请先在知识库入库制度文档，或检查文档是否含「应当/不得/负责」等条款"
+                      );
+                    } else {
+                      setMsg(`抽取完成：共 ${n} 条，待审 ${p} 条`);
+                      setTab("inbox");
+                    }
+                    await refreshImprove();
+                  })
+                }
+              >
+                扫描知识库并抽取
+              </button>
+              <button type="button" className="ghost" onClick={() => setTab("inbox")}>
+                查看待审队列
+              </button>
+            </div>
+          </DutyPanel>
         </div>
       )}
 

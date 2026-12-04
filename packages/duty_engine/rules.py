@@ -30,6 +30,11 @@ class RuleFinding:
 LEAD_ROLES = {"主办", "主责"}
 SUPPORT_ROLES = {"配合", "协办"}
 
+# 兜底套话：多家都写「交办的其他任务」不算真空难落责
+_CATCHALL_MATTER = re.compile(
+    r"(交办的其他任务|交办的其他事项|其他工作任务|承担本级交办)"
+)
+
 
 class StructuralRuleEngine:
     """结构硬规则：不依赖对照框架。可选近义聚类后再判重叠/悬空。"""
@@ -48,8 +53,14 @@ class StructuralRuleEngine:
                 r"配合做好",
                 r"有关工作",
                 r"有关事项",
+                r"有关市场",
+                r"有关科室",
+                r"有关涉农",
                 r"相关工作",
+                r"相关事项",
+                r"相关部门",
                 r"加强协作",
+                r"共同负责",
             ],
             "vague_exclude_patterns": [
                 r"有关法规",
@@ -57,6 +68,13 @@ class StructuralRuleEngine:
                 r"有关制度",
                 r"有关文件",
                 r"有关要求",
+            ],
+            "hard_to_assign_patterns": [
+                r"相关部门共同负责",
+                r"由相关部门共同",
+                r"有关部门共同负责",
+                r"各部门共同负责",
+                r"共同负责",
             ],
             "upstream_markers": [r"申报", r"呈报"],
             "downstream_markers": [r"审批", r"批复", r"把关", r"审核"],
@@ -98,6 +116,8 @@ class StructuralRuleEngine:
         exact = cluster_items(items, enabled=False)
         findings.extend(self._detect_vacuum(exact))
         findings.extend(self._detect_vague(items))
+        findings.extend(self._detect_hard_to_assign_text(items))
+        findings.extend(self._detect_role_conflict(items))
         findings.extend(self._detect_broken_handoff(items))
         findings.extend(self._detect_coverage_adjacency(items))
         if framework_matters:
@@ -169,10 +189,15 @@ class StructuralRuleEngine:
         """
         RACI 真空：同一事项有条目，但 0 个主责、也没有配合边。
         多家都写「不明」时标难落责；单条角色不明交给写不清/图谱 orphan，避免叠报。
+        兜底套话（交办的其他任务等）不报真空。
         """
         out: list[RuleFinding] = []
         for matter, group in clusters.items():
             if not matter or matter.startswith("empty:"):
+                continue
+            if _CATCHALL_MATTER.search(matter):
+                continue
+            if all(_CATCHALL_MATTER.search((i.duty_text or "") + (i.matter_title or "")) for i in group):
                 continue
             leads = [i for i in group if i.role in LEAD_ROLES]
             supports = [i for i in group if i.role in SUPPORT_ROLES]
@@ -210,6 +235,9 @@ class StructuralRuleEngine:
             if excludes and any(p.search(text) for p in excludes):
                 # 「有关法规/规定」等限定语不算空话
                 continue
+            # 规范配合：已点名主责部门时，「本局配合」不算空话
+            if self._is_named_support(text):
+                continue
             if any(p.search(text) for p in patterns):
                 out.append(
                     RuleFinding(
@@ -222,6 +250,79 @@ class StructuralRuleEngine:
                         confidence="medium",
                     )
                 )
+        return out
+
+    @staticmethod
+    def _is_named_support(text: str) -> bool:
+        """已写明「由某某局主责、本局配合」的协同句，不当模糊。"""
+        if not text:
+            return False
+        has_named_lead = bool(
+            re.search(r"由[^，,。；;]{2,20}(局|委|办|部门)主责", text)
+            or re.search(r"[^，,。；;]{2,20}(局|委|办)主责查处", text)
+        )
+        has_self_support = bool(re.search(r"本局配合|本部门配合|我局配合", text))
+        return has_named_lead and has_self_support
+
+    def _detect_hard_to_assign_text(self, items: list[DutyItem]) -> list[RuleFinding]:
+        """正文写「共同负责/相关部门」却分不清谁主责。"""
+        patterns = [re.compile(p) for p in self.pack.get("hard_to_assign_patterns", [])]
+        if not patterns:
+            return []
+        out: list[RuleFinding] = []
+        for item in items:
+            text = item.duty_text or ""
+            if item.role in LEAD_ROLES:
+                continue
+            if not any(p.search(text) for p in patterns):
+                continue
+            out.append(
+                RuleFinding(
+                    finding_key=f"hard_to_assign:text:{item.department_name}:{item.matter_title}:{item.id}",
+                    category="hard_to_assign",
+                    matter=item.matter_title or text[:24],
+                    summary=f"难落责：写了共同负责但未明确主责部门——{text[:80]}",
+                    departments=[item.department_name],
+                    evidence=[self._evidence(item)],
+                    confidence="high",
+                    conflict_type="共同负责未分主次",
+                )
+            )
+        return out
+
+    def _detect_role_conflict(self, items: list[DutyItem]) -> list[RuleFinding]:
+        """同一事项既写本局主责，又写不得作为主责。"""
+        by_matter: dict[str, list[DutyItem]] = defaultdict(list)
+        for item in items:
+            title = (item.matter_title or "").strip()
+            if not title:
+                continue
+            by_matter[title].append(item)
+        out: list[RuleFinding] = []
+        ban_re = re.compile(r"不得作为主责|不得作为主办|不得作为主责部门")
+        for matter, group in by_matter.items():
+            leads = [i for i in group if i.role in LEAD_ROLES]
+            bans = [
+                i
+                for i in group
+                if i.role == "不得主责" or ban_re.search(i.duty_text or "")
+            ]
+            if not leads or not bans:
+                continue
+            depts = sorted({i.department_name for i in leads + bans})
+            out.append(
+                RuleFinding(
+                    finding_key=f"conflict:{matter}",
+                    category="conflict",
+                    matter=matter,
+                    summary=f"同一事项既写主责又写不得主责：{matter}",
+                    departments=depts,
+                    evidence=[self._evidence(i) for i in leads + bans],
+                    confidence="high",
+                    conflict_type="主责口径自相矛盾",
+                    cluster_key=matter,
+                )
+            )
         return out
 
     def _detect_broken_handoff(self, items: list[DutyItem]) -> list[RuleFinding]:
@@ -307,6 +408,7 @@ class StructuralRuleEngine:
         """工作覆盖清单增强遗漏：事项无人认领主责。"""
         out: list[RuleFinding] = []
         seen: set[str] = set()
+        present_depts = sorted({i.department_name for i in items if i.department_name})
         for matter in matters:
             matter = (matter or "").strip()
             if not matter:
@@ -331,8 +433,8 @@ class StructuralRuleEngine:
                     finding_key=key,
                     category="omission",
                     matter=matter,
-                    summary="工作覆盖检查：常见应有人管的事项未见主责认领",
-                    departments=[],
+                    summary=f"工作覆盖检查：事项「{matter}」未见主责认领",
+                    departments=list(present_depts),
                     evidence=[],
                     strategy="coverage_rule",
                     confidence="medium",

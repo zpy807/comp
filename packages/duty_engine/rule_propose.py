@@ -342,12 +342,14 @@ def decide_suggestion(
     if not display:
         intent = str((definition or {}).get("intent") or "").strip()
         display = intent[:36] if intent else f"{type_cn}规则"
-    clean_def["provenance"] = {
-        "entry": sug.source or "manual",
-        "source_refs": list(sug.source_refs or []),
-        "suggestion_id": sug.id,
-        "accepted_by": actor,
-    }
+    from duty_engine.rule_source import attach_provenance, canonicalize_rule_source
+
+    clean_def = attach_provenance(
+        clean_def,
+        entry=sug.source or "manual",
+        source_refs=list(sug.source_refs or []),
+        extra={"suggestion_id": sug.id, "accepted_by": actor},
+    )
     rule_key = (getattr(sug, "proposed_rule_key", None) or "").strip() or display
     rule = upsert_review_rule(
         session,
@@ -363,6 +365,7 @@ def decide_suggestion(
         enabled=True,
         owner_dept_id=owner_id,
         created_by=actor,
+        source=canonicalize_rule_source(sug.source),
     )
     sug.status = "accepted"
     sug.accepted_rule_id = rule.id

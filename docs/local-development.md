@@ -69,6 +69,17 @@ npm install
 npm run dev -- --host 127.0.0.1 --port 5173
 ```
 
+### 4.1 远程模型密钥（DeepSeek / SiliconFlow）
+
+1. 复制 `.env.example` 为 `.env`，填入 `DEEPSEEK_API_KEY`、`SILICONFLOW_API_KEY`（`.env` 已在 `.gitignore`，不要提交）。
+2. API 启动后执行：
+
+```powershell
+python scripts/configure_remote_models.py
+```
+
+会写入：对话用 DeepSeek；向量与重排用 SiliconFlow（`BAAI/bge-m3`、`BAAI/bge-reranker-v2-m3`），并设为空间默认模型。
+
 - 统一前台：http://127.0.0.1:5173 （知识库/对话/智能体/设置 + 侧栏「职责审核」子菜单；代理默认打到 API；浏览器联调会软登录 `admin@local` / `admin`）
 - 职责页源码仍在 `apps/web`，由 weknora-web 同源托管 `/duty.html`，**不必再单独起 5173/5174 两个前台**
 

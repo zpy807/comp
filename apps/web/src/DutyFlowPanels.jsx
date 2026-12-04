@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import {
   CATEGORIES,
   CATEGORY_LABEL,
+  SOURCE_KIND_LABEL,
   DutyEmpty,
   DutyHero,
   DutyListCard,
@@ -451,7 +452,10 @@ export function WorkbenchPanel({
                       <div className="du-finding-row__meta">
                         {CATEGORY_LABEL[f.category] || f.category || "未分类"}
                         {" · "}
-                        {f.source_kind || (f.channels || []).join("+") || "—"}
+                        {SOURCE_KIND_LABEL[f.source_kind] ||
+                          f.source_kind ||
+                          (f.channels || []).join("+") ||
+                          "—"}
                         {" · 把握 "}
                         {f.confidence ?? "—"}
                       </div>

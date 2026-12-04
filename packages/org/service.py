@@ -8,7 +8,23 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from common.models import Department, OrgNode, OrgScene, ReviewRule, validate_review_rule_scope
+from common.models import (
+    AuditBatch,
+    AuditEvent,
+    AuditReview,
+    Department,
+    DutyItem,
+    FeedbackEvent,
+    Finding,
+    Material,
+    MaterialVersion,
+    OrgNode,
+    OrgScene,
+    ReviewRule,
+    RuleSuggestion,
+    WorkTopic,
+    validate_review_rule_scope,
+)
 
 _LEVEL_FROM_TYPE = {
     "处": "office",
@@ -37,11 +53,53 @@ def _auto_code(prefix: str, index: int) -> str:
     return f"{slug or 'n'}-{index}"
 
 
+def _scene_code_slug(name: str) -> str:
+    ascii_part = re.sub(r"[^A-Za-z0-9_-]+", "", (name or "").strip().lower().replace(" ", "-"))
+    ascii_part = re.sub(r"-+", "-", ascii_part).strip("-")[:28]
+    return ascii_part or "org"
+
+
 class OrgService:
     def __init__(self, session: Session):
         self.session = session
 
+    def alloc_scene_code(self, name: str, *, prefer: str | None = None) -> str:
+        """生成非空且不冲突的组织编码。中文名没有可用字母时用 org-序号。"""
+        prefer = (prefer or "").strip()
+        base = prefer or _scene_code_slug(name)
+        if not base:
+            base = "org"
+        taken = {row.code for row in self.session.query(OrgScene.code).all() if row.code is not None}
+        if base and base not in taken:
+            return base
+        n = 2
+        while True:
+            candidate = f"{base}-{n}"
+            if candidate not in taken:
+                return candidate
+            n += 1
+
+    def repair_blank_scene_codes(self) -> int:
+        """把历史上空编码的组织补上可用编码，避免列表键冲突和删除 URL 失效。"""
+        fixed = 0
+        blanks = (
+            self.session.query(OrgScene)
+            .filter((OrgScene.code == None) | (OrgScene.code == ""))  # noqa: E711
+            .order_by(OrgScene.id)
+            .all()
+        )
+        for scene in blanks:
+            scene.code = self.alloc_scene_code(scene.name or f"org-{scene.id}")
+            fixed += 1
+        if fixed:
+            self.session.flush()
+        return fixed
+
     def ensure_scene(self, code: str, name: str, framework_mounted: bool = False) -> OrgScene:
+        name = (name or "").strip() or "未命名组织"
+        code = (code or "").strip()
+        if not code:
+            code = self.alloc_scene_code(name)
         scene = self.session.query(OrgScene).filter_by(code=code).one_or_none()
         if scene is None:
             scene = OrgScene(code=code, name=name, framework_mounted=framework_mounted)
@@ -521,6 +579,353 @@ class OrgService:
         self.session.flush()
         return node
 
+    def _subtree_ids(self, node_id: int) -> list[int]:
+        """含子节点，子先于父，便于删除。"""
+        ordered: list[int] = []
+
+        def walk(nid: int) -> None:
+            kids = (
+                self.session.query(OrgNode)
+                .filter_by(parent_id=nid)
+                .order_by(OrgNode.id)
+                .all()
+            )
+            for kid in kids:
+                walk(kid.id)
+            ordered.append(nid)
+
+        walk(node_id)
+        return ordered
+
+    @staticmethod
+    def _unlink_storage(path: str | None) -> None:
+        if not path:
+            return
+        try:
+            Path(path).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    def _purge_materials_for_nodes(self, node_ids: set[int]) -> dict[str, Any]:
+        materials = (
+            self.session.query(Material).filter(Material.org_node_id.in_(node_ids)).all()
+            if node_ids
+            else []
+        )
+        material_ids = {m.id for m in materials}
+        filenames = {m.filename for m in materials if m.filename}
+        for mid in material_ids:
+            versions = self.session.query(MaterialVersion).filter_by(material_id=mid).all()
+            for ver in versions:
+                self._unlink_storage(ver.storage_path)
+                self.session.delete(ver)
+            items = self.session.query(DutyItem).filter_by(material_id=mid).all()
+            for item in items:
+                self.session.delete(item)
+        for mat in materials:
+            self._unlink_storage(mat.storage_path)
+            self.session.delete(mat)
+        # 无 material_id 但挂在节点上的旧条目
+        orphan_items = (
+            self.session.query(DutyItem).filter(DutyItem.org_node_id.in_(node_ids)).all()
+            if node_ids
+            else []
+        )
+        for item in orphan_items:
+            self.session.delete(item)
+        self.session.flush()
+        return {
+            "deleted_materials": len(material_ids),
+            "material_ids": material_ids,
+            "filenames": filenames,
+        }
+
+    def _purge_reviews_for_materials(
+        self, scene_id: int, material_ids: set[int], node_ids: set[int]
+    ) -> int:
+        removed_reviews = 0
+        reviews = self.session.query(AuditReview).filter_by(scene_id=scene_id).all()
+        for review in reviews:
+            mids = [int(x) for x in (review.material_ids or []) if x is not None]
+            kept = [mid for mid in mids if mid not in material_ids]
+            findings = (
+                self.session.query(Finding).filter_by(audit_review_id=review.id).all()
+            )
+            for finding in findings:
+                f_nodes = {int(x) for x in (finding.org_node_ids or []) if x is not None}
+                if f_nodes & node_ids or not kept:
+                    self.session.delete(finding)
+            if not kept:
+                feedback = (
+                    self.session.query(FeedbackEvent)
+                    .filter_by(audit_review_id=review.id)
+                    .all()
+                )
+                for ev in feedback:
+                    self.session.delete(ev)
+                self.session.delete(review)
+                removed_reviews += 1
+            elif kept != mids:
+                review.material_ids = kept
+        self.session.flush()
+        return removed_reviews
+
+    def _scrub_rules_for_nodes(self, scene_id: int, node_ids: set[int]) -> int:
+        touched = 0
+        rules = self.session.query(ReviewRule).filter_by(scene_id=scene_id).all()
+        for rule in rules:
+            changed = False
+            if rule.owner_dept_id in node_ids:
+                rule.owner_dept_id = None
+                rule.enabled = False
+                changed = True
+            scope = [int(x) for x in (rule.scope_dept_ids or []) if x is not None]
+            cleaned = [x for x in scope if x not in node_ids]
+            if cleaned != scope:
+                rule.scope_dept_ids = cleaned
+                changed = True
+            if changed:
+                touched += 1
+        suggestions = (
+            self.session.query(RuleSuggestion).filter_by(scene_id=scene_id).all()
+        )
+        for sug in suggestions:
+            if sug.proposed_owner_dept_id in node_ids:
+                self.session.delete(sug)
+                touched += 1
+                continue
+            scope = [int(x) for x in (sug.proposed_scope_dept_ids or []) if x is not None]
+            cleaned = [x for x in scope if x not in node_ids]
+            if cleaned != scope:
+                sug.proposed_scope_dept_ids = cleaned
+                touched += 1
+        self.session.flush()
+        return touched
+
+    def _purge_kb_for_nodes(
+        self,
+        scene_id: int,
+        *,
+        node_ids: set[int],
+        material_filenames: set[str],
+        wipe_all: bool,
+    ) -> int:
+        from common.platform_models import (
+            IndexJob,
+            KbChunk,
+            KbChunkVersion,
+            KbDocument,
+            KbFolder,
+            KnowledgeBase,
+        )
+
+        kbs = (
+            self.session.query(KnowledgeBase).filter_by(scene_id=scene_id).all()
+        )
+        deleted_docs = 0
+        tag_keys = {f"org_node:{nid}" for nid in node_ids} | {str(nid) for nid in node_ids}
+
+        def _doc_matches(doc: KbDocument) -> bool:
+            if wipe_all:
+                return True
+            tags = {str(t) for t in (doc.tags or [])}
+            if tags & tag_keys:
+                return True
+            if doc.filename and doc.filename in material_filenames:
+                return True
+            return False
+
+        for kb in kbs:
+            docs = self.session.query(KbDocument).filter_by(kb_id=kb.id).all()
+            for doc in docs:
+                if not _doc_matches(doc):
+                    continue
+                chunks = self.session.query(KbChunk).filter_by(document_id=doc.id).all()
+                for chunk in chunks:
+                    versions = (
+                        self.session.query(KbChunkVersion)
+                        .filter_by(chunk_id=chunk.id)
+                        .all()
+                    )
+                    for ver in versions:
+                        self.session.delete(ver)
+                    self.session.delete(chunk)
+                jobs = self.session.query(IndexJob).filter_by(document_id=doc.id).all()
+                for job in jobs:
+                    self.session.delete(job)
+                self._unlink_storage(doc.storage_path)
+                self.session.delete(doc)
+                deleted_docs += 1
+            if wipe_all:
+                for folder in self.session.query(KbFolder).filter_by(kb_id=kb.id).all():
+                    self.session.delete(folder)
+                self.session.delete(kb)
+        self.session.flush()
+        return deleted_docs
+
+    def delete_node(self, node_id: int) -> dict[str, Any]:
+        """删除节点及其下级，并清掉关联材料与挂在本套结构上的相关知识库内容。"""
+        node = self.session.get(OrgNode, node_id)
+        if node is None:
+            raise ValueError("节点不存在")
+        scene_id = node.scene_id
+        wipe_all_kb = node.parent_id is None
+        ordered_ids = self._subtree_ids(node_id)
+        node_ids = set(ordered_ids)
+
+        material_info = self._purge_materials_for_nodes(node_ids)
+        material_ids = material_info["material_ids"]
+        filenames = material_info["filenames"]
+        removed_reviews = self._purge_reviews_for_materials(scene_id, material_ids, node_ids)
+        self._scrub_rules_for_nodes(scene_id, node_ids)
+        deleted_kb_docs = self._purge_kb_for_nodes(
+            scene_id,
+            node_ids=node_ids,
+            material_filenames=filenames,
+            wipe_all=wipe_all_kb,
+        )
+
+        for nid in ordered_ids:
+            row = self.session.get(OrgNode, nid)
+            if row is not None:
+                self.session.delete(row)
+        self.session.flush()
+        return {
+            "deleted_node_ids": ordered_ids,
+            "deleted_materials": material_info["deleted_materials"],
+            "deleted_reviews": removed_reviews,
+            "deleted_kb_documents": deleted_kb_docs,
+        }
+
+    def delete_scene_by_id(self, scene_id: int) -> dict[str, Any]:
+        """按主键删除整套组织（编码为空时也能删对）。"""
+        scene = self.session.get(OrgScene, scene_id)
+        if scene is None:
+            raise ValueError("组织不存在")
+        return self._delete_scene_row(scene)
+
+    def delete_scene(self, scene_code: str) -> dict[str, Any]:
+        """删除整套组织，并清掉其节点、材料、职责条目、联审、规则、知识库等全部关联数据。"""
+        code = (scene_code or "").strip()
+        if not code:
+            raise ValueError("组织编码为空，请按组织编号删除")
+        scene = self.session.query(OrgScene).filter_by(code=code).one_or_none()
+        if scene is None:
+            raise ValueError("组织不存在")
+        return self._delete_scene_row(scene)
+
+    def _delete_scene_row(self, scene: OrgScene) -> dict[str, Any]:
+        roots = (
+            self.session.query(OrgNode)
+            .filter_by(scene_id=scene.id, parent_id=None)
+            .order_by(OrgNode.id)
+            .all()
+        )
+        summary = {
+            "scene_id": scene.id,
+            "scene_code": scene.code,
+            "scene_name": scene.name,
+            "deleted_node_ids": [],
+            "deleted_materials": 0,
+            "deleted_reviews": 0,
+            "deleted_kb_documents": 0,
+            "deleted_rules": 0,
+            "deleted_suggestions": 0,
+            "deleted_batches": 0,
+            "deleted_duty_items": 0,
+        }
+        for root in roots:
+            part = self.delete_node(root.id)
+            summary["deleted_node_ids"].extend(part["deleted_node_ids"])
+            summary["deleted_materials"] += part["deleted_materials"]
+            summary["deleted_reviews"] += part["deleted_reviews"]
+            summary["deleted_kb_documents"] += part["deleted_kb_documents"]
+
+        # 无树节点时仍清知识库与场景附属数据
+        leftover_nodes = self.session.query(OrgNode).filter_by(scene_id=scene.id).all()
+        if leftover_nodes:
+            ids = {n.id for n in leftover_nodes}
+            material_info = self._purge_materials_for_nodes(ids)
+            summary["deleted_materials"] += material_info["deleted_materials"]
+            summary["deleted_reviews"] += self._purge_reviews_for_materials(
+                scene.id, material_info["material_ids"], ids
+            )
+            self._scrub_rules_for_nodes(scene.id, ids)
+            summary["deleted_kb_documents"] += self._purge_kb_for_nodes(
+                scene.id,
+                node_ids=ids,
+                material_filenames=material_info["filenames"],
+                wipe_all=True,
+            )
+            for n in leftover_nodes:
+                self.session.delete(n)
+        else:
+            summary["deleted_kb_documents"] += self._purge_kb_for_nodes(
+                scene.id,
+                node_ids=set(),
+                material_filenames=set(),
+                wipe_all=True,
+            )
+
+        rules = self.session.query(ReviewRule).filter_by(scene_id=scene.id).all()
+        summary["deleted_rules"] = len(rules)
+        for rule in rules:
+            self.session.delete(rule)
+        sugs = self.session.query(RuleSuggestion).filter_by(scene_id=scene.id).all()
+        summary["deleted_suggestions"] = len(sugs)
+        for sug in sugs:
+            self.session.delete(sug)
+        for topic in self.session.query(WorkTopic).filter_by(scene_id=scene.id).all():
+            self.session.delete(topic)
+        for ev in self.session.query(FeedbackEvent).filter_by(scene_id=scene.id).all():
+            self.session.delete(ev)
+        for review in self.session.query(AuditReview).filter_by(scene_id=scene.id).all():
+            review_id = review.id
+            for finding in (
+                self.session.query(Finding).filter_by(audit_review_id=review_id).all()
+            ):
+                self.session.delete(finding)
+            for event in (
+                self.session.query(AuditEvent).filter_by(audit_review_id=review_id).all()
+            ):
+                self.session.delete(event)
+            self.session.delete(review)
+            summary["deleted_reviews"] += 1
+
+        # 旧批次及其发现、事件
+        batches = self.session.query(AuditBatch).filter_by(scene_id=scene.id).all()
+        for batch in batches:
+            batch_id = batch.id
+            for finding in self.session.query(Finding).filter_by(batch_id=batch_id).all():
+                self.session.delete(finding)
+            for event in self.session.query(AuditEvent).filter_by(batch_id=batch_id).all():
+                self.session.delete(event)
+            self.session.delete(batch)
+            summary["deleted_batches"] += 1
+
+        for dept in self.session.query(Department).filter_by(scene_id=scene.id).all():
+            self.session.delete(dept)
+        for mat in self.session.query(Material).filter_by(scene_id=scene.id).all():
+            versions = self.session.query(MaterialVersion).filter_by(material_id=mat.id).all()
+            for ver in versions:
+                self._unlink_storage(ver.storage_path)
+                self.session.delete(ver)
+            for item in self.session.query(DutyItem).filter_by(material_id=mat.id).all():
+                self.session.delete(item)
+                summary["deleted_duty_items"] += 1
+            self._unlink_storage(mat.storage_path)
+            self.session.delete(mat)
+            summary["deleted_materials"] += 1
+
+        # 兜底：仍挂在本组织下的职责条目
+        for item in self.session.query(DutyItem).filter_by(scene_id=scene.id).all():
+            self.session.delete(item)
+            summary["deleted_duty_items"] += 1
+
+        self.session.delete(scene)
+        self.session.flush()
+        return summary
+
     def get_org_tree(self, scene_code: str, *, only_enabled: bool = False) -> list[dict[str, Any]]:
         scene = self.session.query(OrgScene).filter_by(code=scene_code).one()
         q = self.session.query(OrgNode).filter_by(scene_id=scene.id)
@@ -573,6 +978,166 @@ class OrgService:
             .order_by(OrgNode.id)
             .first()
         )
+
+    def has_department_nodes(self, scene: OrgScene) -> bool:
+        """是否已有非根的启用组织节点（有结构可对齐）。"""
+        root_ids = [
+            n.id
+            for n in self.session.query(OrgNode)
+            .filter_by(scene_id=scene.id, parent_id=None, enabled=True)
+            .all()
+        ]
+        q = self.session.query(OrgNode).filter_by(scene_id=scene.id, enabled=True)
+        if root_ids:
+            q = q.filter(OrgNode.parent_id.isnot(None))
+        return q.count() > 0
+
+    def find_node_by_name_or_alias(self, scene: OrgScene, name: str) -> OrgNode | None:
+        """按主名或 aliases 找启用节点。"""
+        text = (name or "").strip()
+        if not text:
+            return None
+        hit = (
+            self.session.query(OrgNode)
+            .filter_by(scene_id=scene.id, name=text, enabled=True)
+            .order_by(OrgNode.id)
+            .first()
+        )
+        if hit is not None:
+            return hit
+        for node in (
+            self.session.query(OrgNode)
+            .filter_by(scene_id=scene.id, enabled=True)
+            .order_by(OrgNode.id)
+            .all()
+        ):
+            aliases = list(node.aliases or [])
+            if text in aliases:
+                return node
+        return None
+
+    def ensure_org_from_power_sections(
+        self,
+        scene: OrgScene,
+        sections: list[dict[str, Any]],
+        *,
+        force_create: bool = False,
+    ) -> dict[str, Any]:
+        """
+        从权责清单部门段对齐/补齐组织树。
+        无部门节点时按段建树；已有结构时只按主名/别名对齐并合并 aliases。
+        """
+        root = self.ensure_root(scene)
+        created = 0
+        matched = 0
+        updated_aliases = 0
+        unmatched: list[str] = []
+        mapping: dict[str, int] = {}
+
+        build = force_create or not self.has_department_nodes(scene)
+        for i, sec in enumerate(sections):
+            primary = (sec.get("primary") or "").strip()
+            if not primary:
+                continue
+            aliases = [a for a in list(sec.get("aliases") or []) if a and a != primary]
+            node = self.find_node_by_name_or_alias(scene, primary)
+            if node is None:
+                for a in aliases:
+                    node = self.find_node_by_name_or_alias(scene, a)
+                    if node is not None:
+                        break
+            if node is None and build:
+                code = _auto_code(primary, i + 1)
+                while (
+                    self.session.query(OrgNode)
+                    .filter_by(scene_id=scene.id, code=code)
+                    .one_or_none()
+                    is not None
+                ):
+                    code = _auto_code(primary, i + 1000 + created)
+                node = OrgNode(
+                    scene_id=scene.id,
+                    parent_id=root.id,
+                    code=code,
+                    name=primary,
+                    level_type="department",
+                    aliases=aliases,
+                    enabled=True,
+                    sort_order=i,
+                    path_cache=f"{root.path_cache}/{primary}" if root.path_cache else primary,
+                )
+                self.session.add(node)
+                self.session.flush()
+                created += 1
+            elif node is None:
+                unmatched.append(primary)
+                continue
+            else:
+                matched += 1
+                # 合并挂牌别名
+                existing = list(node.aliases or [])
+                merged = list(existing)
+                for a in aliases:
+                    if a not in merged and a != node.name:
+                        merged.append(a)
+                if primary != node.name and primary not in merged:
+                    merged.append(primary)
+                if merged != existing:
+                    node.aliases = merged
+                    updated_aliases += 1
+                    self.session.flush()
+            mapping[primary] = node.id
+            for a in aliases:
+                mapping.setdefault(a, node.id)
+
+            # 责任科室 → 处室节点（挂在部门下）
+            for oi, office_name in enumerate(sec.get("offices") or []):
+                office_name = (office_name or "").strip()
+                if not office_name or office_name == node.name:
+                    continue
+                office = (
+                    self.session.query(OrgNode)
+                    .filter_by(scene_id=scene.id, parent_id=node.id, name=office_name)
+                    .one_or_none()
+                )
+                if office is None and (build or force_create):
+                    ocode = _auto_code(office_name, created + oi + 1)
+                    while (
+                        self.session.query(OrgNode)
+                        .filter_by(scene_id=scene.id, code=ocode)
+                        .one_or_none()
+                        is not None
+                    ):
+                        ocode = _auto_code(office_name, created + 2000 + oi)
+                    office = OrgNode(
+                        scene_id=scene.id,
+                        parent_id=node.id,
+                        code=ocode,
+                        name=office_name,
+                        level_type="office",
+                        aliases=[],
+                        enabled=True,
+                        sort_order=oi,
+                        path_cache=f"{node.path_cache}/{office_name}"
+                        if node.path_cache
+                        else office_name,
+                    )
+                    self.session.add(office)
+                    self.session.flush()
+                    created += 1
+                if office is not None:
+                    mapping[office_name] = office.id
+
+        self.session.flush()
+        return {
+            "built": build,
+            "created": created,
+            "matched": matched,
+            "updated_aliases": updated_aliases,
+            "unmatched": unmatched,
+            "dept_node_ids": mapping,
+            "root_id": root.id,
+        }
 
 
 def collect_coverage_matters(rules: list[ReviewRule]) -> list[str]:
@@ -669,7 +1234,14 @@ def upsert_review_rule(
     owner_dept_id: int | None = None,
     overrides_parent: bool = True,
     created_by: str = "",
+    source: str | None = None,
 ) -> ReviewRule:
+    from duty_engine.rule_source import (
+        SOURCE_MANUAL,
+        attach_provenance,
+        resolve_rule_source,
+    )
+
     # 兼容旧调用：未传归属时，若指定了唯一部门则用作归属
     depts = list(scope_dept_ids or [])
     if owner_dept_id is None and len(depts) == 1:
@@ -682,6 +1254,28 @@ def upsert_review_rule(
         owner_dept_id=owner_dept_id,
         require_owner=True,
     )
+    definition = dict(definition or {})
+    resolved = resolve_rule_source(source=source, definition=definition)
+    # 列上存规范码；provenance 同步带上入口
+    if not isinstance(definition.get("provenance"), dict) or not definition["provenance"].get(
+        "entry"
+    ):
+        definition = attach_provenance(
+            definition,
+            entry=source or resolved or SOURCE_MANUAL,
+        )
+    else:
+        # 保证 entry 可被展示层归一
+        definition = attach_provenance(
+            definition,
+            entry=source or definition["provenance"].get("entry") or resolved,
+            source_refs=definition["provenance"].get("source_refs"),
+            extra={
+                k: v
+                for k, v in definition["provenance"].items()
+                if k not in {"entry", "entry_raw", "source_refs"}
+            },
+        )
     rule = ReviewRule(
         scene_id=scene_id,
         rule_key=rule_key,
@@ -693,8 +1287,9 @@ def upsert_review_rule(
         scope_dept_ids=depts,
         scope_all_in_level=scope_all_in_level,
         overrides_parent=overrides_parent,
-        definition=definition or {},
+        definition=definition,
         enabled=enabled,
+        source=resolved,
         created_by=created_by or "",
     )
     session.add(rule)
@@ -723,3 +1318,78 @@ def set_review_rule_enabled(
     rule.enabled = enabled
     session.flush()
     return rule
+
+
+def _subtree_node_ids(session: Session, root_id: int) -> list[int]:
+    """含子节点的全部节点 id（含自身）。"""
+    ids = [root_id]
+    frontier = [root_id]
+    guard = 0
+    while frontier and guard < 10_000:
+        guard += 1
+        kids = (
+            session.query(OrgNode)
+            .filter(OrgNode.parent_id.in_(frontier), OrgNode.enabled.is_(True))
+            .all()
+        )
+        frontier = [k.id for k in kids if k.id not in ids]
+        ids.extend(frontier)
+    return ids
+
+
+def batch_set_rules_enabled_by_dept(
+    session: Session,
+    *,
+    scene_id: int,
+    owner_dept_id: int,
+    enabled: bool,
+    include_descendants: bool = False,
+) -> dict:
+    """
+    按归属部门批量启停正式规则。
+    include_descendants=True 时，归属为该部门或其下级处室的规则一并处理。
+    """
+    node = session.get(OrgNode, owner_dept_id)
+    if node is None or node.scene_id != scene_id:
+        raise ValueError("部门节点不存在或不属于当前组织结构")
+    if not node.enabled:
+        raise ValueError("部门节点已停用")
+
+    owner_ids = (
+        _subtree_node_ids(session, owner_dept_id)
+        if include_descendants
+        else [owner_dept_id]
+    )
+    rows = (
+        session.query(ReviewRule)
+        .filter(
+            ReviewRule.scene_id == scene_id,
+            ReviewRule.owner_dept_id.in_(owner_ids),
+        )
+        .order_by(ReviewRule.id)
+        .all()
+    )
+    changed: list[int] = []
+    skipped: list[dict] = []
+    already = 0
+    for rule in rows:
+        if bool(rule.enabled) == bool(enabled):
+            already += 1
+            continue
+        try:
+            set_review_rule_enabled(session, rule.id, enabled=enabled)
+            changed.append(rule.id)
+        except ValueError as exc:
+            skipped.append({"rule_id": rule.id, "reason": str(exc)})
+    session.flush()
+    return {
+        "owner_dept_id": owner_dept_id,
+        "owner_name": node.name,
+        "include_descendants": include_descendants,
+        "enabled": enabled,
+        "matched": len(rows),
+        "changed": len(changed),
+        "already": already,
+        "skipped": skipped,
+        "rule_ids": changed,
+    }

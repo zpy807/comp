@@ -44,6 +44,29 @@ def test_raci_vacuum_multi_dept_no_lead():
     assert vacuum[0].evidence[0].get("source_display")
 
 
+def test_catchall_other_tasks_not_vacuum():
+    """交办其他任务类套话：即使两家都写不明，也不报真空难落责。"""
+    items = [
+        _item(
+            id=1,
+            department_name="甲局",
+            matter_title="承担县委、县政府交办的其他任务",
+            duty_text="承担县委、县政府交办的其他任务。",
+            role="不明",
+        ),
+        _item(
+            id=2,
+            department_name="丙局",
+            matter_title="承担县委、县政府交办的其他任务",
+            duty_text="承担县委、县政府交办的其他任务。",
+            role="不明",
+        ),
+    ]
+    findings = StructuralRuleEngine().run(items, enable_cluster=False)
+    vacuum = [f for f in findings if f.category == "hard_to_assign"]
+    assert vacuum == []
+
+
 def test_raci_multi_lead_conflict_types():
     """对标 Leena：主责对立 / 一般与例外未写清。"""
     engine = StructuralRuleEngine()

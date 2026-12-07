@@ -42,7 +42,7 @@ export default function App() {
   return (
     <div className="shell">
       <aside className="side">
-        <div className="brand">职责审核</div>
+        <div className="brand">职责审核系统</div>
         <div className="brand-sub">组织树 · 材料联审 · 工作台 · 报告</div>
         <nav className="nav">
           {NAV.map((m) =>

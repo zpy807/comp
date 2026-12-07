@@ -212,7 +212,7 @@ export default {
     welcomeMessageDesc: '訪問者が最初のメッセージを送る前に埋め込みチャットに表示されます。空欄にすると非表示になります',
     showSuggestedQuestions: '質問候補',
     showSuggestedQuestionsDesc: '訪問者の最初のメッセージの前に、エージェント設定と連携ナレッジベースをもとにした質問候補を表示します',
-    originsHint: 'Xxxx の URL（B）ではなく、埋め込みを許可するホストサイト（A）を入力します。1 行に 1 つの Origin（例: https://shop.example.com）。1 件以上必須。*.example.com に対応。',
+    originsHint: '职责审核系统 の URL（B）ではなく、埋め込みを許可するホストサイト（A）を入力します。1 行に 1 つの Origin（例: https://shop.example.com）。1 件以上必須。*.example.com に対応。',
     originsRequired: '許可オリジンを1件以上入力してください',
     originsInvalid: '無効なオリジン: {origin}',
     originsWildcardProd: '本番環境ではワイルドカードのオリジン「*」は使用できません',
@@ -270,10 +270,10 @@ export default {
     allowFileUpload: 'ファイルアップロードを表示',
     allowFileUploadDesc: '有効にすると、訪問者は画像やドキュメントの添付をアップロードできます。紐付けたエージェントが画像アップロードに対応している必要があります。',
     webhookUrl: 'Webhook URL',
-    webhookUrlPlaceholder: 'https://your-server.example.com/xxxx/embed-events',
-    webhookUrlDesc: '任意。Xxxxがmessage_sent / message_receivedイベントをこのHTTPSエンドポイントにPOSTします。',
+    webhookUrlPlaceholder: 'https://your-server.example.com/职责审核系统/embed-events',
+    webhookUrlDesc: '任意。职责审核系统がmessage_sent / message_receivedイベントをこのHTTPSエンドポイントにPOSTします。',
     webhookSecret: 'Webhookシークレット',
-    webhookSecretPlaceholder: 'HMAC-SHA256シークレット（X-Xxxx-Signatureヘッダー）',
+    webhookSecretPlaceholder: 'HMAC-SHA256シークレット（X-职责审核系统-Signatureヘッダー）',
     webhookSecretKeep: '空欄のままにすると保存済みのシークレットを維持します',
     webhookSecretDesc: '任意。設定すると、リクエストボディに署名が付与され、サーバ側で検証できます。',
     agentWebSearchDisabledHint: 'このエージェントではWeb検索が有効になっていません。エージェント設定で有効にするまで、訪問者にWeb検索ボタンは表示されません。',
@@ -542,7 +542,7 @@ export default {
       feedUrls: 'フィードURL',
       feedUrlsHint: '1行に1つのRSS / AtomフィードURLを入力します。複数のフィードを指定できます。',
       authHeaders: 'カスタムヘッダー（任意）',
-      authHeadersHint: '非公開フィード用です。1行に1つ「名前: 値」の形式で入力します（例: Authorization: Bearer xxxx）'
+      authHeadersHint: '非公開フィード用です。1行に1つ「名前: 値」の形式で入力します（例: Authorization: Bearer 职责审核系统）'
     },
     confluence: {
       cloudFolderLimitation: 'Confluence Cloud では、スペース直下のフォルダーなどコンテナ配下のページをここに一覧できません。スペース全体を選択すれば同期されます。'
@@ -674,7 +674,7 @@ export default {
   },
   integrations: {
     cli: {
-      title: 'Xxxx CLI',
+      title: '职责审核系统 CLI',
       subtitle: 'ターミナルからナレッジベースとドキュメントの管理、コンテンツの検索、質問ができます。CLIやMCPを通じてスクリプトやAIツールと連携できます。',
       docs: 'CLIドキュメント',
       docsHint: 'インストール手順と完全なコマンドリファレンス',
@@ -682,13 +682,13 @@ export default {
       installTitle: 'CLIをインストール',
       installDesc: 'GitとGo 1.26以上を使ってソースからビルドします。このmacOS / Linuxの例ではPATHの設定は現在のターミナルでのみ有効です。継続的に使う場合は、バイナリをPATH上のディレクトリに配置してください。',
       connectTitle: 'このサーバに接続',
-      connectDesc: 'xxxxという名前のプロファイルを作成して有効化し、メールアドレスとパスワードでサインインします。同名のプロファイルが既にある場合は別の名前を選び、MCPの例もそれに合わせて変更してください。',
+      connectDesc: '职责审核系统という名前のプロファイルを作成して有効化し、メールアドレスとパスワードでサインインします。同名のプロファイルが既にある場合は別の名前を選び、MCPの例もそれに合わせて変更してください。',
       verifyTitle: '接続を確認',
       verifyDesc: 'サーバと認証の状態を確認し、アカウントがアクセスできるナレッジベースを一覧表示します。',
       commandsTitle: 'よく使うコマンド',
       commandsDesc: 'KB_IDをナレッジベースIDに置き換え、ファイルパス・検索語・質問を必要に応じて変更してください。アップロードしたドキュメントは解析が完了するまで検索できません。',
       mcpTitle: 'MCPクライアントに接続',
-      mcpDesc: 'サインイン後、この設定をstdio対応のMCPクライアントに追加してください。クライアントがxxxxを見つけられない場合は、commandをバイナリの絶対パスに変更してください。',
+      mcpDesc: 'サインイン後、この設定をstdio対応のMCPクライアントに追加してください。クライアントが职责审核系统を見つけられない場合は、commandをバイナリの絶対パスに変更してください。',
       copy: 'コピー',
       copied: 'コピーしました'
     },
@@ -855,7 +855,7 @@ export default {
       capabilityMessageHistory: 'メッセージ履歴',
       capabilityMessageHistoryHint: 'ワークスペースのチャット履歴の検索と、チャット履歴の統計の読み取りができます。ワークスペース設定へのアクセス権は付与されません。',
       capabilityManageModels: 'モデルの管理',
-      capabilityManageModelsHint: 'モデル定義、認証情報、接続確認、XxxxCloudの認証情報を管理します。',
+      capabilityManageModelsHint: 'モデル定義、認証情報、接続確認、职责审核系统の認証情報を管理します。',
       capabilityManageMcpServices: 'MCPサービスの管理',
       capabilityManageMcpServicesHint: 'このプリンシパルのMCPサービス、認証情報、ツール承認ポリシー、OAuth状態を管理します。',
       capabilityManageDatasources: 'データソースの管理',
@@ -902,14 +902,14 @@ export default {
       directWarning: 'ユーザIDの直接指定は、呼び出し元が渡すヘッダーを信頼します。信頼できるサーバ間通信でのみ使用してください。',
       directWarningDetail: 'APIキーを持つ人であれば誰でもユーザIDヘッダーを書き換えて他の外部ユーザになりすまし、そのユーザのMCP OAuth認可を再利用・乗っ取ることができます。ブラウザや信頼できないクライアントからは使用せず、エンドユーザ向けアプリでは署名付きトークンを使用してください。',
       signedRecommended: 'ユーザ向けアプリに推奨: 自社バックエンドで外部ユーザ用に有効期間の短いHS256 JWTを発行します。',
-      signedFlowDetail: 'HMACシークレットはXxxxと信頼できる自社バックエンドにのみ保存し、リクエストに含めたりブラウザに配布したりしないでください。リクエストヘッダーで送るのは、そのシークレットで署名したJWT文字列（発行ごと、または有効期限切れ後に変わります）であり、シークレット自体ではありません。JWTにはsub（外部ユーザID）、tenant_id、aud=xxxx、exp（有効期間は最大24時間）を含める必要があります。',
+      signedFlowDetail: 'HMACシークレットは职责审核系统と信頼できる自社バックエンドにのみ保存し、リクエストに含めたりブラウザに配布したりしないでください。リクエストヘッダーで送るのは、そのシークレットで署名したJWT文字列（発行ごと、または有効期限切れ後に変わります）であり、シークレット自体ではありません。JWTにはsub（外部ユーザID）、tenant_id、aud=职责审核系统、exp（有効期間は最大24時間）を含める必要があります。',
       directHeader: 'ユーザIDヘッダー',
       requireDirectHeader: 'ユーザIDヘッダーを必須にする',
       requireDirectHeaderDesc: '有効にすると、ユーザIDヘッダーのないAPIキーリクエストは拒否されます。無効の場合、すべてのリクエストはユーザを区別せずワークスペース全体として扱われます。',
       tokenHeader: 'トークンヘッダー',
       tokenHeaderDesc: 'クライアントはバックエンドで署名したJWTをこの固定ヘッダーで送信します。',
       hmacSecret: 'HMACシークレット',
-      hmacSecretDesc: 'Xxxxに保存されているものと同じシークレットです。JWTの署名のためバックエンドでのみ使用し、リクエストヘッダーとして送信しないでください。',
+      hmacSecretDesc: '职责审核系统に保存されているものと同じシークレットです。JWTの署名のためバックエンドでのみ使用し、リクエストヘッダーとして送信しないでください。',
       secretConfigured: 'シークレットは設定済みです（再表示されません）。ローテーションするには新しい値を入力してください',
       secretSavedCopyHint: 'シークレットを保存しました。このページを離れると再表示できないため、今すぐバックエンドにコピーしてください。',
       generateSecret: 'シークレットを生成',
@@ -918,7 +918,7 @@ export default {
       hmacSecretResetConfirmOk: 'リセット',
       hmacSecretResetConfirmCancel: 'キャンセル',
       tokenSignExample: 'バックエンドでのJWT署名サンプル（Go）',
-      signedRequestStep0: '# 0.バックエンドでJWTに署名（HS256、aud=xxxx、sub=ユーザID、tenant_id={tenantId}、exp<=24h）',
+      signedRequestStep0: '# 0.バックエンドでJWTに署名（HS256、aud=职责审核系统、sub=ユーザID、tenant_id={tenantId}、exp<=24h）',
       signedRequestStep0Hint: '#    HMACシークレットではなくJWTを{headerName}に設定します',
       requestExampleCreateSession: '# 1.セッションを作成',
       requestExampleAgentChat: '# 2.エージェントチャット（SSE。<session_id>はステップ1で取得したIDに置き換えてください）',
@@ -983,7 +983,7 @@ export default {
     },
     chrome: {
       title: 'ナレッジアシスタント',
-      subtitle: 'セルフホスト版Xxxx向け: ブラウジング中にサイドバーで質問したり、Webページをクリップしたり、Markdownメモをナレッジベースに保存したりできます。',
+      subtitle: 'セルフホスト版职责审核系统向け: ブラウジング中にサイドバーで質問したり、Webページをクリップしたり、Markdownメモをナレッジベースに保存したりできます。',
       capabilitiesTitle: '主な機能',
       capabilities: {
         qa: {
@@ -1017,7 +1017,7 @@ export default {
         },
         port: {
           title: 'デスクトップ版: 固定ポートの設定（推奨）',
-          desc: 'Xxxxデスクトップ版では、API情報で固定ポート（例: 37841）を設定すると、再起動してもURLが変わりません。'
+          desc: '职责审核系统デスクトップ版では、API情報で固定ポート（例: 37841）を設定すると、再起動してもURLが変わりません。'
         },
         install: {
           title: '拡張機能をインストール',
@@ -1036,8 +1036,8 @@ export default {
       storeMeta: 'Chromeウェブストア · v1.0.0'
     },
     claw: {
-      title: 'Xxxx Skill',
-      subtitle: 'Xxxx REST API経由でドキュメントをインポートし、ハイブリッド検索（ベクトル＋キーワード）を実行します。ファイルのアップロード、URLインポート、Markdownでの登録、ナレッジベース横断検索に対応します。',
+      title: '职责审核系统 Skill',
+      subtitle: '职责审核系统 REST API経由でドキュメントをインポートし、ハイブリッド検索（ベクトル＋キーワード）を実行します。ファイルのアップロード、URLインポート、Markdownでの登録、ナレッジベース横断検索に対応します。',
       capabilitiesTitle: 'スキルの機能',
       capabilities: {
         upload: {
@@ -1084,10 +1084,10 @@ export default {
       copy: 'コピー',
       copyEnvSuccess: '環境変数の例をコピーしました',
       copyCmdSuccess: 'インストールコマンドをコピーしました',
-      ecosystemNote: 'スキルはClawHub（{\'@\'}lyingbug/xxxx）でホストされています。完全なAPIドキュメントとバージョン履歴はClawHubページをご覧ください。',
+      ecosystemNote: 'スキルはClawHub（{\'@\'}lyingbug/职责审核系统）でホストされています。完全なAPIドキュメントとバージョン履歴はClawHubページをご覧ください。',
       installCta: 'ClawHubを開く',
-      installCtaHint: 'Xxxx Skillをインストール · 新しいタブで開きます',
-      hubMeta: 'ClawHub · {\'@\'}lyingbug/xxxx · MIT-0'
+      installCtaHint: '职责审核系统 Skillをインストール · 新しいタブで開きます',
+      hubMeta: 'ClawHub · {\'@\'}lyingbug/职责审核系统 · MIT-0'
     }
   }
 }

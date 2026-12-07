@@ -362,7 +362,7 @@ export default {
     attachmentStillProcessing: 'Вложение {name} ещё обрабатывается'
   },
   createChat: {
-    title: 'Привет, я xxxx — ваши знания всегда под рукой',
+    title: 'Привет, я 职责审核系统 — ваши знания всегда под рукой',
     newSessionTitle: 'Новая сессия',
     openProject: 'Выбрать проект',
     clearProject: 'Снять привязку',

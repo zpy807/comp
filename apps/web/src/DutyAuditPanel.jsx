@@ -110,7 +110,8 @@ export default function DutyAuditPanel({ api, wrap, setMsg, page: pageProp }) {
   const page = useMemo(() => readPage(pageProp), [pageProp]);
   const initial = loadCtx();
   const [scenes, setScenes] = useState([]);
-  const [sceneCode, setSceneCodeState] = useState(initial.sceneCode || "army-military-region");
+  // 不默认写死编码：库里没有该结构时会 404「scene not found」
+  const [sceneCode, setSceneCodeState] = useState(initial.sceneCode || "");
   const [orgTree, setOrgTree] = useState([]);
   const [orgFlat, setOrgFlat] = useState([]);
   const [newSceneName, setNewSceneName] = useState("");
@@ -145,12 +146,25 @@ export default function DutyAuditPanel({ api, wrap, setMsg, page: pageProp }) {
     saveCtx({ reviewId: id });
   }
 
-  async function refreshScenes() {
-    const list = await api.listScenes();
-    setScenes(list || []);
-    if (list?.length && !list.some((s) => s.code === sceneCode)) {
-      setSceneCode(list[0].code);
+  async function refreshScenes(preferred = sceneCode) {
+    const list = (await api.listScenes()) || [];
+    setScenes(list);
+    let code = preferred || "";
+    if (!list.length) {
+      // 本地还记着已删/不存在的结构时，清掉，避免后续接口一直 404
+      if (code) {
+        setSceneCodeState("");
+        setReviewIdState(null);
+        saveCtx({ sceneCode: "", reviewId: null });
+      }
+      return "";
     }
+    if (!list.some((s) => s.code === code)) {
+      code = list[0].code;
+      setSceneCodeState(code);
+      saveCtx({ sceneCode: code });
+    }
+    return code;
   }
 
   async function refreshOrg(code = sceneCode) {
@@ -159,7 +173,18 @@ export default function DutyAuditPanel({ api, wrap, setMsg, page: pageProp }) {
       setOrgFlat([]);
       return;
     }
-    const tree = await api.orgTree(code);
+    let tree;
+    try {
+      tree = await api.orgTree(code);
+    } catch (err) {
+      const msg = String(err?.message || err || "");
+      if (/scene not found|未找到组织结构/i.test(msg)) {
+        setOrgTree([]);
+        setOrgFlat([]);
+        return;
+      }
+      throw err;
+    }
     const flat = flattenOrg(Array.isArray(tree) ? tree : tree?.children || tree?.data || []);
     setOrgTree(Array.isArray(tree) ? tree : flat.length ? [tree] : []);
     setOrgFlat(flat);
@@ -300,17 +325,18 @@ export default function DutyAuditPanel({ api, wrap, setMsg, page: pageProp }) {
     wrap(async () => {
       setLoading(true);
       try {
-        await refreshScenes();
+        // 先校正有效结构编码，再用返回值拉树，避免 setState 尚未生效时打到旧编码
+        const code = await refreshScenes(sceneCode);
         if (cancelled) return;
-        await refreshOrg(sceneCode);
+        await refreshOrg(code);
         if (cancelled) return;
-        await refreshMaterials(sceneCode);
+        await refreshMaterials(code);
         if (cancelled) return;
-        await refreshReviews(sceneCode);
+        await refreshReviews(code);
         if (cancelled) return;
         // 列表就绪后再拉当前审核单，避免空窗
         const ctxId = loadCtx().reviewId;
-        if (ctxId) await loadReview(ctxId);
+        if (ctxId && code) await loadReview(ctxId);
       } finally {
         if (!cancelled) setLoading(false);
       }

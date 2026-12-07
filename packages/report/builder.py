@@ -25,12 +25,13 @@ def _evidence_has_source(ev: dict) -> bool:
 
 
 _CATEGORY_LABEL = {
-    "overlap": "职责重叠",
-    "conflict": "表述冲突",
+    "overlap": "重叠",
+    "conflict": "冲突",
     "suspended": "悬空职责",
-    "vague": "表述笼统",
-    "broken_handoff": "衔接断裂",
-    "omission": "覆盖遗漏",
+    "vague": "模糊",
+    "broken_handoff": "流程不完整",
+    "omission": "遗漏",
+    "coverage": "应管未管",
     "hard_to_assign": "难定责",
 }
 
@@ -50,14 +51,17 @@ _REPORT_INCLUDE_STATUSES = {"accepted", "revised", "exception"}
 
 
 def _brand_ui_text(text: str) -> str:
-    """页面/报告可见文案里的品牌名统一显示为 xxxx。"""
+    """页面/报告可见文案里的品牌名统一显示为「职责审核系统」。"""
     if not text:
         return text
     return (
         str(text)
-        .replace("WeKnora", "Xxxx")
-        .replace("WEKNORA", "XXXX")
-        .replace("weknora", "xxxx")
+        .replace("WeKnora", "职责审核系统")
+        .replace("WEKNORA", "职责审核系统")
+        .replace("weknora", "职责审核系统")
+        .replace("Xxxx", "职责审核系统")
+        .replace("XXXX", "职责审核系统")
+        .replace("xxxx", "职责审核系统")
     )
 
 _STAGE_LABEL = {

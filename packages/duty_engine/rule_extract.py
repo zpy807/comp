@@ -298,9 +298,9 @@ _CHECK_TYPE_CN = {
     "overlap": "重叠",
     "omission": "遗漏",
     "vague": "模糊",
-    "broken_handoff": "衔接断裂",
+    "broken_handoff": "流程不完整",
     "conflict": "冲突",
-    "coverage": "工作覆盖",
+    "coverage": "应管未管",
     "hard_to_assign": "难定责",
 }
 
@@ -352,6 +352,15 @@ def extract_atomic_rule_from_span(
         "permission": "许可",
         "role": "职责",
     }.get(deontic or "", "规范")
+    type_cn = _CHECK_TYPE_CN.get(check_type, check_type)
+    # 标题用短摘要，不直接把整段正文塞进去
+    topic = re.split(r"[，,；;。]", (span.get("surface") or text or "").strip())[0].strip()
+    if len(topic) < 4:
+        topic = (subject or "").strip() or (mentioned[0] if mentioned else "")
+    if not topic:
+        topic = text[:18].strip()
+    topic = re.sub(r"\s+", "", topic)[:18]
+    display_name = f"{type_cn}：{topic}" if topic else type_cn
     intent = f"检查{deontic_label}条款是否落实：{short}"
     applies = ["材料或制度出现相关职责表述时"]
     if mentioned:
@@ -407,7 +416,7 @@ def extract_atomic_rule_from_span(
     return {
         "rule_key": _slug_key(check_type, text),
         "check_type": check_type,
-        "name": f"文档抽取·{deontic_label}·{check_type}",
+        "name": display_name,
         "definition": definition,
         "source_refs": [
             {

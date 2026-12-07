@@ -96,8 +96,8 @@
     </div>
 
     <!-- Logo - Top Left -->
-    <div class="header-logo" title="xxxx">
-      <span class="logo-image" aria-label="xxxx">xxxx</span>
+    <div class="header-logo" title="职责审核系统">
+      <span class="logo-image" aria-label="职责审核系统">职责审核系统</span>
     </div>
 
     <!-- Header Links - Top Right -->
@@ -1187,11 +1187,12 @@ onMounted(async () => {
 
   .logo-image {
     display: inline-block;
-    font-size: 28px;
+    font-size: 22px;
     font-weight: 700;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.02em;
     color: var(--td-text-color-anti);
     line-height: 1.2;
+    white-space: nowrap;
   }
 }
 

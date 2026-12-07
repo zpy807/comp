@@ -338,7 +338,7 @@ export default {
     }
   },
   createChat: {
-    title: 'こんにちは、xxxxです。あなたのナレッジを、すぐそばに',
+    title: 'こんにちは、职责审核系统です。あなたのナレッジを、すぐそばに',
     newSessionTitle: '新しいセッション',
     openProject: 'プロジェクトを選択',
     clearProject: '解除',

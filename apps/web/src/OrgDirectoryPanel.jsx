@@ -147,7 +147,6 @@ function TreeRow({
           <div className="od-tree-title">{node.name}</div>
           <div className="od-tree-sub">
             {levelLabel(node.level_type)}
-            {node.code ? ` · ${node.code}` : ""}
             {hasChildren ? ` · ${childCount(node)} 下级` : ""}
           </div>
         </div>
@@ -481,7 +480,6 @@ export default function OrgDirectoryPanel({
         <div className="od-hero__text">
           <div className="od-kicker">组织结构</div>
           <h2 className="od-title">组织名录</h2>
-          <p className="od-desc">用结构图看清上下级，点节点在右侧改；导入和整树录入收在工具里，不占主画面。</p>
         </div>
         <div className="od-stats">
           <div className="od-stat">
@@ -603,9 +601,6 @@ export default function OrgDirectoryPanel({
 
           {!!orgTree.length && view === "tree" && (
             <div className="od-tree">
-              <p className="du-upload-hint" style={{ marginTop: 0 }}>
-                拖拽非根节点到目标部门/处室上即可改挂；材料等归属路径会跟着更新。
-              </p>
               {visibleTree.map((n) => (
                 <TreeRow
                   key={n.id}
@@ -669,7 +664,6 @@ export default function OrgDirectoryPanel({
           {!selected && (
             <div className="od-detail__empty">
               <h3>节点详情</h3>
-              <p className="lead">在结构图或树列表里点选一个节点，这里改名称、层级，并加下级。</p>
             </div>
           )}
           {selected && (
@@ -810,7 +804,6 @@ export default function OrgDirectoryPanel({
             {sheet === "import" && (
               <>
                 <h3>导入组织名录</h3>
-                <p className="lead">CSV 表头：编码、名称、类型、隶属、职能概要。也可一键导入内置样例。</p>
                 <div className="actions">
                   <button
                     type="button"
@@ -856,7 +849,6 @@ export default function OrgDirectoryPanel({
             {sheet === "outline" && (
               <>
                 <h3>整树录入</h3>
-                <p className="lead">按缩进写整棵树，每两格空格低一级。需要替换旧结构时再勾选覆盖。</p>
                 <textarea
                   rows={12}
                   value={outlineText}
@@ -898,7 +890,6 @@ export default function OrgDirectoryPanel({
             {sheet === "scene" && (
               <>
                 <h3>组织管理</h3>
-                <p className="lead">新增或删除整套组织。删除会清掉该组织下的部门树、材料、联审、规则和知识库文档。</p>
 
                 <div className="od-kicker">已有组织</div>
                 <div className="od-org-list">

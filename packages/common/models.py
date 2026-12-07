@@ -110,49 +110,68 @@ class RuleCheckType(Base):
 
 
 DEFAULT_RULE_CHECK_TYPES: list[dict[str, Any]] = [
-    {"code": "overlap", "label": "重叠", "hint": "同一事项多个主责", "severity_default": "major", "sort_order": 10},
-    {"code": "omission", "label": "遗漏", "hint": "该有人管却没人管", "severity_default": "minor", "sort_order": 20},
-    {"code": "vague", "label": "模糊", "hint": "写法空泛，落不了责", "severity_default": "minor", "sort_order": 30},
+    # 遗漏：事项写了，但没点名谁负责
+    {"code": "omission", "label": "遗漏", "hint": "未指定责任人", "severity_default": "minor", "sort_order": 10},
+    # 模糊：写了，但说不清，没法定责
+    {"code": "vague", "label": "模糊", "hint": "不明确，无法定责", "severity_default": "minor", "sort_order": 20},
+    # 流程不完整：上下游对不上，没有端到端
     {
         "code": "broken_handoff",
-        "label": "衔接断裂",
-        "hint": "申报与审批对不上",
+        "label": "流程不完整",
+        "hint": "业务流程不完整，没有端对端",
         "severity_default": "minor",
-        "sort_order": 40,
+        "sort_order": 30,
     },
-    {"code": "conflict", "label": "冲突", "hint": "说法互相打架", "severity_default": "major", "sort_order": 50},
-    {"code": "coverage", "label": "工作覆盖", "hint": "常见事项应有主责", "severity_default": "minor", "sort_order": 60},
+    # 冲突：两边说法打架
+    {"code": "conflict", "label": "冲突", "hint": "责任描述冲突", "severity_default": "major", "sort_order": 40},
+    # 应管未管：该有人管的事，整条都没人认领（和「遗漏」不同：遗漏是写了没点名，这里是该管的事项缺失主责）
     {
-        "code": "hard_to_assign",
-        "label": "难定责",
-        "hint": "写了也分不清谁干",
-        "severity_default": "major",
-        "sort_order": 70,
+        "code": "coverage",
+        "label": "应管未管",
+        "hint": "该管的事项没人认领主责",
+        "severity_default": "minor",
+        "sort_order": 50,
     },
+    # 重叠：多个主责
+    {"code": "overlap", "label": "重叠", "hint": "同一事项多个主责", "severity_default": "major", "sort_order": 60},
 ]
 
 
 def ensure_default_rule_check_types(session) -> int:
-    """写入缺省问题类型；已存在的 code 不覆盖用户改过的名称。返回新增条数。"""
+    """写入/刷新内置问题类型；停用已废弃的「难定责」。返回新增条数。"""
     added = 0
-    existing = {row.code for row in session.query(RuleCheckType).all()}
+    by_code = {row.code: row for row in session.query(RuleCheckType).all()}
     for item in DEFAULT_RULE_CHECK_TYPES:
-        if item["code"] in existing:
-            continue
-        session.add(
-            RuleCheckType(
-                code=item["code"],
-                label=item["label"],
-                hint=item.get("hint") or "",
-                severity_default=item.get("severity_default") or "minor",
-                sort_order=int(item.get("sort_order") or 100),
-                enabled=True,
-                is_builtin=True,
+        row = by_code.get(item["code"])
+        if row is None:
+            session.add(
+                RuleCheckType(
+                    code=item["code"],
+                    label=item["label"],
+                    hint=item.get("hint") or "",
+                    severity_default=item.get("severity_default") or "minor",
+                    sort_order=int(item.get("sort_order") or 100),
+                    enabled=True,
+                    is_builtin=True,
+                )
             )
-        )
-        added += 1
-    if added:
-        session.flush()
+            added += 1
+            continue
+        # 内置默认口径随产品更新；自定义新增类型（非 builtin）不改
+        if row.is_builtin:
+            row.label = item["label"]
+            row.hint = item.get("hint") or ""
+            row.severity_default = item.get("severity_default") or "minor"
+            row.sort_order = int(item.get("sort_order") or 100)
+            row.enabled = True
+    # 「难定责」与遗漏/模糊/应管未管重叠，不再作为默认问题类型
+    legacy = by_code.get("hard_to_assign")
+    if legacy is not None:
+        legacy.enabled = False
+        legacy.is_builtin = True
+        legacy.label = legacy.label or "难定责"
+        legacy.hint = "已停用（与遗漏/模糊/应管未管重复）"
+    session.flush()
     return added
 
 

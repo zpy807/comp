@@ -105,7 +105,6 @@ export function MaterialsPanel({
     <DutyPage>
       <DutyHero
         title="审核"
-        desc="选归属部门上传材料，勾选后点「开始审核」。单部门可先审表述问题；要对齐多家职责，再勾选多家材料。"
         stats={[
           { value: rows.length, label: "材料" },
           { value: selectedIds.length, label: "已勾选" },
@@ -187,21 +186,10 @@ export function MaterialsPanel({
                 />
               </label>
             </div>
-            <p className="du-upload-hint">
-              选「全部 · {rootLabel}」看所有已入库材料；选某个部门只看该部门。上传时文件名尽量带部门名，系统会按文件名确认归属。
-            </p>
-
             {!allRows.length ? (
-              <DutyEmpty title="还没有可用材料">
-                <p>上传 Word / PDF / PPT / Excel 等职责材料，归属会写到对应部门。</p>
-              </DutyEmpty>
+              <DutyEmpty title="还没有可用材料" />
             ) : !rows.length ? (
-              <DutyEmpty title="当前范围内没有材料">
-                <p>
-                  当前选的是「{scopeNode?.path || scopeNode?.name || "该部门"}」，下面没有对应材料。可改回「全部 ·{" "}
-                  {rootLabel}」，或换一个部门。
-                </p>
-              </DutyEmpty>
+              <DutyEmpty title="当前范围内没有材料" />
             ) : (
               <div className="du-card-grid">
                 {rows.map((m) => {
@@ -291,14 +279,8 @@ export function MaterialsPanel({
             <div className="od-kicker">开审</div>
             <h3>开始审核</h3>
             <p className="lead">
-              当前范围 <strong>{uploadNodeId ? scopeNode?.path || scopeNode?.name || "部门" : `全部 · ${rootLabel}`}</strong>
-              ，列表 {rows.length} 份；已勾选 <strong>{selectedIds.length}</strong> 份
-              {selectedDepts ? `，约 ${selectedDepts} 个部门` : ""}。
-              {selectedIds.length < 1
-                ? "请先在左侧勾选至少 1 份材料。"
-                : selectedDepts < 2
-                  ? "当前是单部门审核，主要看表述是否笼统、自相矛盾；要对齐多家职责，请再勾选其他部门材料。"
-                  : "将对多家材料做交叉对照。"}
+              已勾选 <strong>{selectedIds.length}</strong> 份
+              {selectedDepts ? ` · ${selectedDepts} 个部门` : ""}
             </p>
             <button
               type="button"
@@ -313,7 +295,6 @@ export function MaterialsPanel({
             >
               开始审核
             </button>
-            <div className="du-side-tip">点审核后会在本页「审核结果」里直接出问题清单，不用另开工作台。</div>
             {!!reviews.length && (
               <div className="du-mini-list">
                 <div className="od-kicker">最近审核</div>
@@ -473,7 +454,6 @@ export function WorkbenchPanel({
       {!embedded && (
         <DutyHero
           title="审核结果"
-          desc="对每条问题点「采纳」或「不采纳」。全部人审完后，到「报告中心」生成并下载报告。"
           stats={[
             { value: findings.length, label: "问题" },
             { value: redCount, label: "红档" },
@@ -620,9 +600,6 @@ export function WorkbenchPanel({
               <>
                 <div className="od-kicker">人审</div>
                 <h3>点选左侧问题</h3>
-                <p className="lead">
-                  右侧可改写机器结论、填写意见后点「采纳」或「不采纳」。左侧列表会按类型页签过滤。
-                </p>
                 {!filtered.length ? (
                   <p className="du-meta-line">当前筛选下没有问题。</p>
                 ) : (
@@ -800,7 +777,6 @@ export function ReportsPanel({
     <DutyPage className="du--reports">
       <DutyHero
         title="报告中心"
-        desc="先到「审核结果」对每条问题点采纳或不采纳，再回来生成报告并下载。报告只含人审已确认的意见，仅内部使用。"
         stats={[
           { value: reviewId ? `#${reviewId}` : "—", label: "审核" },
           { value: statusLabel(review?.status), label: "状态" },
@@ -917,7 +893,6 @@ export function AssignPanel({ api, wrap, reviewId, assignKw, setAssignKw, assign
     <DutyPage>
       <DutyHero
         title="难定责查询"
-        desc="给定一件事，看当前联审勾选材料里谁主责、谁配合，辅助判断难定责问题。"
         stats={[
           { value: reviewId ? `#${reviewId}` : "—", label: "联审" },
           { value: assignResult?.status || "—", label: "结果" },
@@ -959,9 +934,7 @@ export function AssignPanel({ api, wrap, reviewId, assignKw, setAssignKw, assign
             <p>难定责查询基于当前联审里的材料，先到「材料与联审」开审或选用。</p>
           </DutyEmpty>
         ) : !assignResult ? (
-          <DutyEmpty title="输入事项后查询">
-            <p>例如「营区消防」「训练计划审批」。系统会从当前材料里找主责与配合。</p>
-          </DutyEmpty>
+          <DutyEmpty title="输入事项后查询" />
         ) : (
           <div className="du-assign">
             <div className={`du-banner ${assignResult.status === "hard_to_assign" ? "du-banner--warn" : "du-banner--ok"}`}>

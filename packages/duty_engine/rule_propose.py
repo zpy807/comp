@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from typing import Any
 
@@ -330,9 +331,9 @@ def decide_suggestion(
         "overlap": "重叠",
         "omission": "遗漏",
         "vague": "模糊",
-        "broken_handoff": "衔接断裂",
+        "broken_handoff": "流程不完整",
         "conflict": "冲突",
-        "coverage": "工作覆盖",
+        "coverage": "应管未管",
         "hard_to_assign": "难定责",
     }.get(sug.check_type, sug.check_type)
     stats = sug.support_stats or {}
@@ -341,7 +342,8 @@ def decide_suggestion(
         display = ""
     if not display:
         intent = str((definition or {}).get("intent") or "").strip()
-        display = intent[:36] if intent else f"{type_cn}规则"
+        snippet = re.sub(r"^检查[^：:]*[：:]", "", intent).strip()[:18]
+        display = f"{type_cn}：{snippet}" if snippet else f"{type_cn}规则"
     from duty_engine.rule_source import attach_provenance, canonicalize_rule_source
 
     clean_def = attach_provenance(

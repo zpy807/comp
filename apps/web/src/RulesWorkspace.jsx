@@ -11,13 +11,12 @@ import {
 
 /** 内置兜底（接口未返回时用）；正式以服务端问题类型为准。 */
 const FALLBACK_TYPES = [
+  { code: "omission", label: "遗漏", hint: "未指定责任人", severity_default: "minor" },
+  { code: "vague", label: "模糊", hint: "不明确，无法定责", severity_default: "minor" },
+  { code: "broken_handoff", label: "流程不完整", hint: "业务流程不完整，没有端对端", severity_default: "minor" },
+  { code: "conflict", label: "冲突", hint: "责任描述冲突", severity_default: "major" },
+  { code: "coverage", label: "应管未管", hint: "该管的事项没人认领主责", severity_default: "minor" },
   { code: "overlap", label: "重叠", hint: "同一事项多个主责", severity_default: "major" },
-  { code: "omission", label: "遗漏", hint: "该有人管却没人管", severity_default: "minor" },
-  { code: "vague", label: "模糊", hint: "写法空泛，落不了责", severity_default: "minor" },
-  { code: "broken_handoff", label: "衔接断裂", hint: "申报与审批对不上", severity_default: "minor" },
-  { code: "conflict", label: "冲突", hint: "说法互相打架", severity_default: "major" },
-  { code: "coverage", label: "工作覆盖", hint: "常见事项应有主责", severity_default: "minor" },
-  { code: "hard_to_assign", label: "难定责", hint: "写了也分不清谁干", severity_default: "major" },
 ];
 
 /** 新建规则时的内容模板（名称/查什么等）；问题类型来自配置。 */
@@ -50,10 +49,10 @@ export const RULE_PRESETS = [
     fail_example: "只写配合，未指定主责部门",
   },
   {
-    name: "申报与审批衔接断裂",
+    name: "业务流程不完整",
     check_type: "broken_handoff",
     intent: "申报、呈报与审批、批复要能对上",
-    decide: "有申报/呈报却无对应审批责任，或审批无上游来源时记为衔接断裂",
+    decide: "有申报/呈报却无对应审批责任，或审批无上游来源时记为流程不完整",
     look_for: "申报,呈报,报送,审批,批复",
     pass_example: "下级呈报训练计划，参谋部负责审批",
     fail_example: "只写呈报，未写谁审批",
@@ -68,10 +67,10 @@ export const RULE_PRESETS = [
     fail_example: "一处写参谋部主办，另一处写后勤保障部主办",
   },
   {
-    name: "常见工作应有主责",
+    name: "该管事项无人认领",
     check_type: "coverage",
-    intent: "常见应管事项（可在关键词里列）必须有人主责",
-    decide: "关键词所列事项在材料中无人主责则记为覆盖缺口",
+    intent: "该管的事项必须有人认领主责",
+    decide: "关键词所列事项在材料中无人主责则记为应管未管",
     look_for: "训练计划,装备保障,值班交接",
     pass_example: "训练计划由参谋部主责",
     fail_example: "材料完全未涉及训练计划主责",
@@ -88,14 +87,7 @@ const SOURCE_LABEL = {
   feedback_flywheel: "联审反馈提炼",
 };
 
-const SOURCE_HINT = {
-  manual: "规则管理里手工新建/编辑；新建默认可直接生效",
-  knowledge_extract: "文档或权责清单抽出的草稿 → 待审台",
-  knowledge_base: "文档或权责清单抽出的草稿 → 待审台",
-  power_list: "文档或权责清单抽出的草稿 → 待审台",
-  feedback: "人工确认 finding 后提炼的草稿 → 待审台（不自动生效）",
-  feedback_flywheel: "人工确认 finding 后提炼的草稿 → 待审台（不自动生效）",
-};
+const SOURCE_HINT = {};
 
 const SEVERITY_LABEL = {
   major: "较重",
@@ -115,6 +107,26 @@ function quoteFromRefs(refs) {
     .map((t) => String(t).trim())
     .filter(Boolean);
   return quotes[0] || "";
+}
+
+/** 规则卡片标题：优先短名；避免整段正文当标题且显示不全。 */
+function ruleDisplayTitle(name, checkType, intent, decide, typeLabelFn) {
+  const type = typeLabelFn(checkType) || "规则";
+  const n = String(name || "").trim();
+  const looksLikeDump =
+    !n ||
+    n.startsWith("文档抽取") ||
+    n.length > 36 ||
+    n === String(intent || "").trim() ||
+    n === String(decide || "").trim();
+  if (!looksLikeDump) return n;
+  const raw = String(decide || intent || "")
+    .replace(/^检查[^：:]*[：:]/, "")
+    .replace(/^根据人审反馈沉淀口径[：:]/, "")
+    .trim();
+  const snippet = raw.slice(0, 22);
+  if (!snippet) return `${type}`;
+  return `${type}：${snippet}${raw.length > 22 ? "…" : ""}`;
 }
 
 function sourceSummary(ruleOrSug, { isSuggestion = false } = {}) {
@@ -578,7 +590,6 @@ export function RulesWorkspace({
     <DutyPage>
       <DutyHero
         title="规则管理"
-        desc="规则告诉审核「查什么、怎样算违规」。来源三入口：人工（新建默认可直接生效）；知识库/清单抽取与联审反馈提炼先进待审，接受后才生效。同名规则在下级自动覆盖上级。"
         stats={[
           { value: enabledCount, label: "生效中" },
           { value: pendingCount, label: "待审" },
@@ -659,9 +670,7 @@ export function RulesWorkspace({
               </div>
             </div>
             {!visibleRules.length ? (
-              <DutyEmpty title="还没有正式规则">
-                <p>右侧可选用默认模板新建；或到待审队列接受知识库草稿。</p>
-              </DutyEmpty>
+              <DutyEmpty title="还没有正式规则" />
             ) : (
               <div className="rw-rule-list">
                 {visibleRules.map((r) => {
@@ -670,7 +679,7 @@ export function RulesWorkspace({
                   return (
                     <RuleCard
                       key={r.id}
-                      title={r.name || r.rule_key}
+                      title={ruleDisplayTitle(r.name || r.rule_key, r.check_type, d.intent, d.decide, typeLabel)}
                       typeLabel={typeLabel(r.check_type)}
                       statusLabel={r.enabled ? "生效中" : "已失效"}
                       statusTone={r.enabled ? "ok" : "danger"}
@@ -710,7 +719,6 @@ export function RulesWorkspace({
           <aside className="card du-side rw-side">
             <div className="od-kicker">新建</div>
             <h3>人工新建规则</h3>
-            <p className="lead">保存后立即生效。同名规则在下级自动覆盖上级，无需另填代号。</p>
 
             <label>
               选用模板（可选）
@@ -772,7 +780,6 @@ export function RulesWorkspace({
                 placeholder="这条规则在审核时要盯的问题"
               />
             </label>
-            <p className="rw-field-tip">审核时给模型和人看「这条规则的目的」。</p>
 
             <label>
               怎样算违规
@@ -783,7 +790,6 @@ export function RulesWorkspace({
                 placeholder="满足什么条件就算命中"
               />
             </label>
-            <p className="rw-field-tip">判定对错的尺子；命中后会出现在审核意见里。</p>
 
             <label>
               合格写法（正例）
@@ -857,9 +863,7 @@ export function RulesWorkspace({
         <div className="du-body has-side rw-layout">
           <DutyPanel className="du-stage">
             {!typeRows.length ? (
-              <DutyEmpty title="还没有问题类型">
-                <p>右侧新增一条，或刷新以加载系统默认类型。</p>
-              </DutyEmpty>
+              <DutyEmpty title="还没有问题类型" />
             ) : (
               <div className="rw-rule-list">
                 {typeRows.map((t) => (
@@ -913,7 +917,6 @@ export function RulesWorkspace({
                       </div>
                     </header>
                     <p className="rw-rule__intent">{t.hint || "（无说明）"}</p>
-                    <p className="rw-meta-line">排序 {t.sort_order ?? 100}</p>
                   </article>
                 ))}
               </div>
@@ -923,7 +926,6 @@ export function RulesWorkspace({
           <aside className="card du-side rw-side">
             <div className="od-kicker">{editingTypeId ? "编辑" : "新增"}</div>
             <h3>{editingTypeId ? "编辑问题类型" : "新增问题类型"}</h3>
-            <p className="lead">编码创建后不可改；名称、说明、严重度可随时改。</p>
             <label>
               编码
               <input
@@ -958,16 +960,6 @@ export function RulesWorkspace({
                 <option value="minor">一般</option>
                 <option value="major">较重</option>
               </select>
-            </label>
-            <label>
-              排序
-              <input
-                type="number"
-                value={typeForm.sort_order}
-                onChange={(e) =>
-                  setTypeForm((p) => ({ ...p, sort_order: Number(e.target.value) || 100 }))
-                }
-              />
             </label>
             <button
               type="button"
@@ -1066,24 +1058,15 @@ export function RulesWorkspace({
               </div>
             </div>
             {!pendingSugs.length ? (
-              <DutyEmpty title="待审队列是空的">
-                <p>
-                  知识库抽取、工作台驳回/改判、以及「手工维护」提交的草稿会进这里。接受后才正式生效。
-                </p>
-              </DutyEmpty>
+              <DutyEmpty title="待审队列是空的" />
             ) : !visiblePendingSugs.length ? (
-              <DutyEmpty title="该组织下没有待审规则">
-                <p>换一个组织节点，或取消「按组织」筛选。</p>
-              </DutyEmpty>
+              <DutyEmpty title="该组织下没有待审规则" />
             ) : (
               <div className="rw-rule-list">
                 {visiblePendingSugs.map((s) => {
                   const d = s.definition || {};
                   const src = sourceSummary(s, { isSuggestion: true });
-                  const title =
-                    (s.name && !String(s.name).startsWith("文档抽取") ? s.name : "") ||
-                    d.intent?.slice(0, 36) ||
-                    `${typeLabel(s.check_type)}草稿`;
+                  const title = ruleDisplayTitle(s.name, s.check_type, d.intent, d.decide, typeLabel);
                   return (
                     <RuleCard
                       key={s.id}
@@ -1178,9 +1161,6 @@ export function RulesWorkspace({
           <DutyPanel className="du-stage rw-manual-form">
             <div className="od-kicker">新建</div>
             <h3>手工维护规则</h3>
-            <p className="lead">
-              填写后进入「待审队列」，接受后才正式生效；列表与处理都在待审队列里，这里只负责新建。
-            </p>
 
             <label>
               选用模板（可选）
@@ -1317,9 +1297,6 @@ export function RulesWorkspace({
           <DutyPanel className="du-stage">
             <div className="od-kicker">抽取</div>
             <h3>从知识库抽取规则</h3>
-            <p className="lead">
-              扫描当前组织关联的知识库文档，按条/枚举切分，识别应当与不得；去重后只进入待审队列，不会直接生效。
-            </p>
             <div className="actions" style={{ marginTop: 16 }}>
               <button
                 type="button"
@@ -1356,9 +1333,6 @@ export function RulesWorkspace({
           <DutyPanel className="du-stage">
             <div className="od-kicker">导入</div>
             <h3>从权责清单导入</h3>
-            <p className="lead">
-              只用来补齐组织、生成规则草稿进待审；不会写入材料库。要审的职责文件请到「审核」页上传。
-            </p>
             <label className="od-check">
               <input
                 type="checkbox"

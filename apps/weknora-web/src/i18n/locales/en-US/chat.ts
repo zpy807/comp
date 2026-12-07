@@ -338,7 +338,7 @@ export default {
     }
   },
   createChat: {
-    title: 'Hi, I am xxxx — your knowledge, within reach',
+    title: 'Hi, I am 职责审核系统 — your knowledge, within reach',
     newSessionTitle: 'New Session',
     openProject: 'Select project',
     clearProject: 'Clear',

@@ -320,7 +320,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             org = OrgService(session)
             scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
             if scene is None:
-                raise HTTPException(404, "scene not found")
+                raise HTTPException(404, "未找到组织结构，请先新建或重新选择")
             count = org.import_directory_csv(scene, csv_path)
             session.commit()
             return {"imported": count}
@@ -341,7 +341,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             auth_deps(authorization, x_api_key, session, "duty:write")
             scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
             if scene is None:
-                raise HTTPException(404, "scene not found")
+                raise HTTPException(404, "未找到组织结构，请先新建或重新选择")
             try:
                 count = OrgService(session).import_directory_csv_text(scene, text)
             except Exception as exc:
@@ -360,7 +360,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             auth_deps(authorization, x_api_key, session, "duty:write")
             scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
             if scene is None:
-                raise HTTPException(404, "scene not found")
+                raise HTTPException(404, "未找到组织结构，请先新建或重新选择")
             try:
                 count = OrgService(session).import_outline_text(
                     scene, body.text, replace=body.replace
@@ -389,7 +389,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             user = auth_deps(authorization, x_api_key, session, "duty:write")
             scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
             if scene is None:
-                raise HTTPException(404, "scene not found")
+                raise HTTPException(404, "未找到组织结构，请先新建或重新选择")
             try:
                 result = bootstrap_from_power_list(
                     session,
@@ -432,7 +432,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
                 user = auth_deps(authorization, x_api_key, session, "duty:write")
                 scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
                 if scene is None:
-                    raise HTTPException(404, "scene not found")
+                    raise HTTPException(404, "未找到组织结构，请先新建或重新选择")
                 try:
                     result = bootstrap_from_power_list(
                         session,
@@ -472,7 +472,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             user = auth_deps(authorization, x_api_key, session, "duty:write")
             scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
             if scene is None:
-                raise HTTPException(404, "scene not found")
+                raise HTTPException(404, "未找到组织结构，请先新建或重新选择")
             try:
                 result = bootstrap_from_power_list(
                     session,
@@ -519,7 +519,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             auth_deps(authorization, x_api_key, session, "duty:read")
             scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
             if scene is None:
-                raise HTTPException(404, "scene not found")
+                raise HTTPException(404, "未找到组织结构，请先新建或重新选择")
             return OrgService(session).get_org_tree(scene_code, only_enabled=only_enabled)
 
     @router.post("/api/scenes/{scene_code}/org-nodes")
@@ -533,7 +533,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             auth_deps(authorization, x_api_key, session, "duty:write")
             scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
             if scene is None:
-                raise HTTPException(404, "scene not found")
+                raise HTTPException(404, "未找到组织结构，请先新建或重新选择")
             try:
                 node = OrgService(session).create_node(
                     scene_code,
@@ -744,7 +744,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             auth_deps(authorization, x_api_key, session, "duty:read")
             scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
             if scene is None:
-                raise HTTPException(404, "scene not found")
+                raise HTTPException(404, "未找到组织结构，请先新建或重新选择")
             q = session.query(ReviewRule).filter_by(scene_id=scene.id)
             if enabled is not None:
                 q = q.filter_by(enabled=enabled)
@@ -888,7 +888,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             user = auth_deps(authorization, x_api_key, session, "duty:write")
             scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
             if scene is None:
-                raise HTTPException(404, "scene not found")
+                raise HTTPException(404, "未找到组织结构，请先新建或重新选择")
             name = (body.name or "").strip() or (body.rule_key or "").strip()
             if not name:
                 raise HTTPException(422, "请填写规则名称")
@@ -997,7 +997,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             auth_deps(authorization, x_api_key, session, "duty:write")
             scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
             if scene is None:
-                raise HTTPException(404, "scene not found")
+                raise HTTPException(404, "未找到组织结构，请先新建或重新选择")
             try:
                 result = batch_set_rules_enabled_by_dept(
                     session,
@@ -1034,7 +1034,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
                 user = auth_deps(authorization, x_api_key, session, "duty:upload")
                 scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
                 if scene is None:
-                    raise HTTPException(404, "scene not found")
+                    raise HTTPException(404, "未找到组织结构，请先新建或重新选择")
                 svc = IngestService(session, DutyParserDispatcher(), file_store)
                 try:
                     resolved_node_id, resolve_notes = svc.resolve_org_node_for_upload(
@@ -1135,7 +1135,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             auth_deps(authorization, x_api_key, session, "duty:read")
             scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
             if scene is None:
-                raise HTTPException(404, "scene not found")
+                raise HTTPException(404, "未找到组织结构，请先新建或重新选择")
             rows = (
                 session.query(Material)
                 .filter_by(scene_id=scene.id)
@@ -1186,7 +1186,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             user = auth_deps(authorization, x_api_key, session, "duty:upload")
             scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
             if scene is None:
-                raise HTTPException(404, "scene not found")
+                raise HTTPException(404, "未找到组织结构，请先新建或重新选择")
             svc = IngestService(session, DutyParserDispatcher(), file_store)
             try:
                 material, items, warnings, version_diff = svc.ingest_for_org_node(
@@ -1233,7 +1233,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             user = auth_deps(authorization, x_api_key, session, "duty:upload")
             scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
             if scene is None:
-                raise HTTPException(404, "scene not found")
+                raise HTTPException(404, "未找到组织结构，请先新建或重新选择")
             from common.models import OrgNode
 
             depts = (
@@ -1282,7 +1282,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             auth_deps(authorization, x_api_key, session, "duty:read")
             scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
             if scene is None:
-                raise HTTPException(404, "scene not found")
+                raise HTTPException(404, "未找到组织结构，请先新建或重新选择")
             rows = (
                 session.query(AuditReview)
                 .filter_by(scene_id=scene.id)
@@ -1363,7 +1363,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             auth_deps(authorization, x_api_key, session, "duty:write")
             scene = session.query(OrgScene).filter_by(code=body.scene_code).one_or_none()
             if scene is None:
-                raise HTTPException(404, "scene not found")
+                raise HTTPException(404, "未找到组织结构，请先新建或重新选择")
             if len(body.material_ids) < 1:
                 raise HTTPException(400, "至少勾选 1 份材料")
             mats = (
@@ -1444,9 +1444,12 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             def _ui(text: str | None) -> str:
                 raw = text or ""
                 return (
-                    raw.replace("WeKnora", "Xxxx")
-                    .replace("WEKNORA", "XXXX")
-                    .replace("weknora", "xxxx")
+                    raw.replace("WeKnora", "职责审核系统")
+                    .replace("WEKNORA", "职责审核系统")
+                    .replace("weknora", "职责审核系统")
+                    .replace("Xxxx", "职责审核系统")
+                    .replace("XXXX", "职责审核系统")
+                    .replace("xxxx", "职责审核系统")
                 )
 
             return [
@@ -1482,7 +1485,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             user = auth_deps(authorization, x_api_key, session, "duty:write")
             scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
             if scene is None:
-                raise HTTPException(404, "scene not found")
+                raise HTTPException(404, "未找到组织结构，请先新建或重新选择")
             # 空出处走失败闸门（200 + failed_gate），禁止静默补假出处
             refs = [r for r in list(body.source_refs or []) if (r.get("ref") if isinstance(r, dict) else r)]
             rows = propose_coverage_from_texts(
@@ -1558,7 +1561,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             user = auth_deps(authorization, x_api_key, session, "duty:write")
             scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
             if scene is None:
-                raise HTTPException(404, "scene not found")
+                raise HTTPException(404, "未找到组织结构，请先新建或重新选择")
             owner_id = int(body.owner_dept_id)
             node = session.get(OrgNode, owner_id)
             if node is None or node.scene_id != scene.id:
@@ -1619,7 +1622,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             user = auth_deps(authorization, x_api_key, session, "duty:write")
             scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
             if scene is None:
-                raise HTTPException(404, "scene not found")
+                raise HTTPException(404, "未找到组织结构，请先新建或重新选择")
             rows = propose_rules_from_knowledge(
                 session,
                 scene_id=scene.id,
@@ -1648,7 +1651,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             auth_deps(authorization, x_api_key, session, "duty:read")
             scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
             if scene is None:
-                raise HTTPException(404, "scene not found")
+                raise HTTPException(404, "未找到组织结构，请先新建或重新选择")
             q = session.query(RuleSuggestion).filter_by(scene_id=scene.id)
             if status:
                 q = q.filter_by(status=status)
@@ -1768,7 +1771,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             user = auth_deps(authorization, x_api_key, session, "duty:write")
             scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
             if scene is None:
-                raise HTTPException(404, "scene not found")
+                raise HTTPException(404, "未找到组织结构，请先新建或重新选择")
 
             ok = 0
             failed: list[dict] = []
@@ -1835,7 +1838,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             auth_deps(authorization, x_api_key, session, "duty:read")
             scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
             if scene is None:
-                raise HTTPException(404, "scene not found")
+                raise HTTPException(404, "未找到组织结构，请先新建或重新选择")
             rows = list_feedback_events(
                 session, scene_id=scene.id, learnable_only=learnable_only
             )
@@ -1867,7 +1870,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             auth_deps(authorization, x_api_key, session, "duty:write")
             scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
             if scene is None:
-                raise HTTPException(404, "scene not found")
+                raise HTTPException(404, "未找到组织结构，请先新建或重新选择")
             created = promote_feedback_to_suggestions(
                 session, scene_id=scene.id, min_count=body.min_count
             )
@@ -1912,7 +1915,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             auth_deps(authorization, x_api_key, session, "duty:read")
             scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
             if scene is None:
-                raise HTTPException(404, "scene not found")
+                raise HTTPException(404, "未找到组织结构，请先新建或重新选择")
             if gaps_only:
                 rows = list_gaps(session, scene.id)
             else:
@@ -1942,7 +1945,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             auth_deps(authorization, x_api_key, session, "duty:write")
             scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
             if scene is None:
-                raise HTTPException(404, "scene not found")
+                raise HTTPException(404, "未找到组织结构，请先新建或重新选择")
             try:
                 topic = upsert_work_topic(
                     session,
@@ -1973,7 +1976,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             auth_deps(authorization, x_api_key, session, "duty:write")
             scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
             if scene is None:
-                raise HTTPException(404, "scene not found")
+                raise HTTPException(404, "未找到组织结构，请先新建或重新选择")
             batch = AuditBatch(
                 scene_id=scene.id,
                 name=name,
@@ -1995,7 +1998,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             auth_deps(authorization, x_api_key, session, "duty:read")
             scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
             if scene is None:
-                raise HTTPException(404, "scene not found")
+                raise HTTPException(404, "未找到组织结构，请先新建或重新选择")
             rows = (
                 session.query(AuditBatch)
                 .filter_by(scene_id=scene.id)

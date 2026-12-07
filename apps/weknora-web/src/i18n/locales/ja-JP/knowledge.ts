@@ -820,7 +820,7 @@ export default {
       systemActor: 'システム',
       actorWithAPIKey: '{actor} · API Key · {name}',
       actorAPIKey: 'API Key · {name}',
-      viaAssistant: 'Xxxx アシスタント経由',
+      viaAssistant: '职责审核系统 アシスタント経由',
       knowledgeBase: 'ナレッジベース',
       countItems: '{count}件',
       titleWithCount: '{title}ほか{count}件',
@@ -1693,8 +1693,8 @@ export default {
           desc: 'PaddleOCR-VL Cloud API'
         },
         weknoracloud: {
-          name: 'Xxxx Cloud',
-          desc: 'Xxxx Cloudによるドキュメント解析'
+          name: '职责审核系统',
+          desc: '职责审核系统によるドキュメント解析'
         },
         markitdown: {
           name: 'MarkItDown',

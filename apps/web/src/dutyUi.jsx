@@ -2,13 +2,13 @@ import React from "react";
 
 export const CATEGORIES = [
   { id: "", label: "全部" },
-  { id: "overlap", label: "职责重叠" },
-  { id: "conflict", label: "表述冲突" },
+  { id: "omission", label: "遗漏" },
+  { id: "vague", label: "模糊" },
+  { id: "broken_handoff", label: "流程不完整" },
+  { id: "conflict", label: "冲突" },
+  { id: "coverage", label: "应管未管" },
+  { id: "overlap", label: "重叠" },
   { id: "suspended", label: "悬空职责" },
-  { id: "vague", label: "表述笼统" },
-  { id: "broken_handoff", label: "衔接断裂" },
-  { id: "omission", label: "覆盖遗漏" },
-  { id: "hard_to_assign", label: "难定责" },
 ];
 
 export const CATEGORY_LABEL = Object.fromEntries(
@@ -41,7 +41,7 @@ export const REVIEW_STATUS_LABEL = {
 export const SOURCE_KIND_LABEL = {
   audit_agent: "智能体审核",
   hard_rule_fallback: "硬规则兜底",
-  coverage_rule: "工作覆盖规则",
+  coverage_rule: "应管未管规则",
   cross_check: "交叉检查",
 };
 

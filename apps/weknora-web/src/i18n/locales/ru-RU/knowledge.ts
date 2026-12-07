@@ -107,8 +107,8 @@ export default {
           desc: 'Конвертер Microsoft MarkItDown (PDF/Office/HTML и др.)'
         },
         weknoracloud: {
-          name: 'Xxxx Cloud',
-          desc: 'Парсинг документов через Xxxx Cloud'
+          name: '职责审核系统',
+          desc: 'Парсинг документов через 职责审核系统'
         },
         paddleocr_vl_cloud: {
           name: 'PaddleOCR-VL Cloud',
@@ -884,7 +884,7 @@ export default {
       systemActor: 'Система',
       actorWithAPIKey: '{actor} · API Key · {name}',
       actorAPIKey: 'API Key · {name}',
-      viaAssistant: 'Через ассистента Xxxx',
+      viaAssistant: 'Через ассистента 职责审核系统',
       knowledgeBase: 'База знаний',
       countItems: '{count} элем.',
       titleWithCount: '{title} и ещё {count}',

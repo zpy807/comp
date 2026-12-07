@@ -3,7 +3,7 @@
         <!-- 展开时：Logo + 搜索/折叠按钮同行 -->
         <div class="logo_row" v-if="!uiStore.sidebarCollapsed">
             <div class="logo_box" @click="router.push('/platform/knowledge-bases')" style="cursor: pointer;">
-                <span class="logo" aria-label="xxxx">xxxx</span>
+                <span class="logo" aria-label="职责审核系统">职责审核系统</span>
                 <sup v-if="isLiteEdition" class="lite-badge">Lite</sup>
             </div>
             <div class="logo_actions">
@@ -1605,9 +1605,9 @@ const resizeSidebar = (delta: number, keyboard: boolean) => {
 
         .logo {
             display: inline-block;
-            font-size: 22px;
+            font-size: 16px;
             font-weight: 700;
-            letter-spacing: 0.04em;
+            letter-spacing: 0.02em;
             color: var(--td-text-color-primary);
             line-height: 1.2;
             white-space: nowrap;

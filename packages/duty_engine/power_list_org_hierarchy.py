@@ -80,45 +80,60 @@ def _rows_from_payload(data: Any) -> list[dict[str, str]]:
     return rows
 
 
-# 政府本体（真正的组织上级），不是工作部门
-_GOV_ROOT_RE = re.compile(
-    r"(人民政府办公室|人民政府|街道办事处|(市|县|区|乡|镇)政府)$"
-)
-# 同级政府工作部门常见后缀（委/局/办 平级，不含「人民政府」）
+# 县/市/区人民政府或街道办：真正的共同上级（不含「人民政府办公室」——那是工作部门）
+_COUNTY_GOV_RE = re.compile(r".+(市|县|区|旗|自治县|自治州)人民政府$|^街道办事处$")
+# 乡镇人民政府：挂在县/市人民政府下，不是县级工作部门的平级局委
+_TOWNSHIP_GOV_RE = re.compile(r".+(乡|镇|街道)人民政府$|.+街道办事处$")
+# 同级政府工作部门常见后缀（委/局/办 平级）
 _WORK_DEPT_RE = re.compile(
-    r"(发展和改革委员会|卫生健康委员会|委员会|监督管理局|管理局|专卖局|救援局|"
+    r"(人民政府办公室|发展和改革委员会|卫生健康委员会|委员会|监督管理局|管理局|专卖局|救援局|"
     r"分局|局|办公室|工作部|服务中心)$"
 )
-# 内设处室常见后缀（挂在某一局委下）
+# 内设处室常见后缀（挂在某一局委 / 乡镇政府下）
 _OFFICE_RE = re.compile(r"(科|股|处|室|内设机构)$")
 
 
-def _looks_like_gov_root(name: str) -> bool:
+def _looks_like_county_gov(name: str) -> bool:
     n = (name or "").strip()
-    if not n:
+    return bool(n and _COUNTY_GOV_RE.search(n))
+
+
+def _looks_like_township_gov(name: str) -> bool:
+    n = (name or "").strip()
+    if not n or _looks_like_county_gov(n):
         return False
-    if _GOV_ROOT_RE.search(n):
-        return True
-    # 「旌德县人民政府」这类完整写法
-    return bool(re.search(r".+(市|县|区)人民政府$", n))
+    return bool(_TOWNSHIP_GOV_RE.search(n))
+
+
+def _looks_like_gov_root(name: str) -> bool:
+    """可作为一级政府节点（县政府或乡镇政府）。"""
+    return _looks_like_county_gov(name) or _looks_like_township_gov(name)
 
 
 def _looks_like_work_department(name: str) -> bool:
-    """县级/市级工作部门：发改委、教育局、卫健委等，彼此平级。"""
+    """县级/市级工作部门：发改委、教育局、政府办公室等，彼此平级。"""
     n = (name or "").strip()
     if not n or _looks_like_gov_root(n):
         return False
     # 纯内设简称，不是一级局委
-    if n in {"办公室", "综合办公室", "综合科", "秘书科", "人事科", "业务科"}:
+    if n in {"办公室", "综合办公室", "综合科", "秘书科", "人事科", "业务科", "党政办公室"}:
+        return False
+    # 「XX局YY股/科」是内设，不是局委
+    if re.search(r"(委员会|监督管理局|管理局|专卖局|救援局|分局|局).+(科|股|处|室)$", n):
         return False
     if not _WORK_DEPT_RE.search(n):
         return False
-    # 「办公室」作工作部门须带市/县/区等前缀（如县委办公室）
-    if n.endswith("办公室") and not re.search(r"(市|县|区|旗|州)", n):
+    # 「办公室」作工作部门须带市/县/区等前缀（县人民政府办公室、县委办公室）
+    if n.endswith("办公室") and not re.search(r"(市|县|区|旗|州|镇|乡)", n):
+        return False
+    # 镇/乡党政办公室：挂乡镇政府，不是县级局委
+    if re.search(r"(镇|乡|街道).{0,6}(党政)?办公室$", n) and not re.search(
+        r"(市|县|区|旗)人民政府办公室$", n
+    ):
         return False
     # 科/股/处/室：除非同时命中局委后缀，否则不是工作部门
     if _OFFICE_RE.search(n) and not re.search(
-        r"(委员会|监督管理局|管理局|专卖局|救援局|分局|局|工作部|服务中心)$", n
+        r"(委员会|监督管理局|管理局|专卖局|救援局|分局|局|人民政府办公室|工作部|服务中心)$", n
     ):
         return False
     return True
@@ -128,62 +143,141 @@ def _looks_like_office(name: str) -> bool:
     n = (name or "").strip()
     if not n or _looks_like_gov_root(n) or _looks_like_work_department(n):
         return False
-    if n in {"办公室", "综合办公室"}:
+    if n in {"办公室", "综合办公室", "党政办公室"}:
+        return True
+    if re.search(r"(镇|乡|街道).{0,6}(党政)?办公室$", n):
         return True
     return bool(_OFFICE_RE.search(n))
 
 
 def _pick_gov_root(names: list[str] | set[str]) -> str:
-    roots = [n for n in names if _looks_like_gov_root(n)]
-    if not roots:
+    """优先县/市/区人民政府；没有才退到乡镇政府。"""
+    county = [n for n in names if _looks_like_county_gov(n)]
+    if county:
+        county.sort(key=lambda x: (0 if x.endswith("人民政府") else 1, len(x)))
+        return county[0]
+    towns = [n for n in names if _looks_like_township_gov(n)]
+    if not towns:
         return ""
-    # 优先人民政府，其次政府办公室
-    roots.sort(
-        key=lambda x: (
-            0 if x.endswith("人民政府") else 1 if "人民政府办公室" in x else 2,
-            len(x),
-        )
-    )
-    return roots[0]
+    towns.sort(key=len)
+    return towns[0]
+
+
+def _infer_office_parent(name: str, candidates: list[str]) -> str:
+    """从全称前缀猜内设机构上级：青溪县教育体育局基础教育股 → 青溪县教育体育局。"""
+    n = (name or "").strip()
+    if not n:
+        return ""
+    best = ""
+    for c in candidates:
+        if not c or c == n:
+            continue
+        if n.startswith(c) and len(c) > len(best):
+            best = c
+    return best
 
 
 def _correct_peer_departments(by_name: dict[str, dict[str, str]]) -> None:
     """
-    纠偏：政府工作部门彼此平级，禁止把发改委等局委当成其他局的上级。
-    - 有人民政府等根节点时：各局委挂该根
-    - 无根节点时：各局委 parent 置空（系统根下平铺）
+    纠偏：
+    - 县/市人民政府是各局委与乡镇政府的共同上级
+    - 政府工作部门彼此平级，禁止局委互挂
+    - 乡镇政府挂县政府；乡镇办公室挂乡镇政府
+    - 内设科/股优先挂名称前缀对应的局委
     """
     if not by_name:
         return
-    gov_root = _pick_gov_root(by_name.keys())
-    work_depts = [n for n in by_name if _looks_like_work_department(n)]
-    if not work_depts:
-        return
-
-    peer_parent = gov_root  # 可能为空字符串
-
-    for name in work_depts:
-        row = by_name[name]
-        parent = row.get("parent_name") or ""
-        # 局委不应挂在另一个局委下
-        if parent and _looks_like_work_department(parent):
-            row["parent_name"] = peer_parent
-            row["level_type"] = "department"
-            continue
-        # 有政府根时，局委统一挂政府；无根则保持空（或清空误挂）
-        if gov_root:
-            if parent != gov_root and not _looks_like_office(name):
-                row["parent_name"] = gov_root
-                row["level_type"] = "department"
-        else:
-            # 无政府根：工作部门全部平铺
-            if parent == "" or _looks_like_work_department(parent) or _looks_like_gov_root(parent):
-                row["parent_name"] = ""
-                row["level_type"] = "department"
+    names = list(by_name.keys())
+    county_root = next((n for n in names if _looks_like_county_gov(n)), "")
+    gov_root = county_root or _pick_gov_root(names)
 
     if gov_root and gov_root in by_name:
         by_name[gov_root]["parent_name"] = ""
         by_name[gov_root]["level_type"] = "department"
+
+    # 乡镇政府 → 县政府
+    for name in names:
+        if not _looks_like_township_gov(name):
+            continue
+        row = by_name[name]
+        row["level_type"] = "department"
+        if county_root and name != county_root:
+            row["parent_name"] = county_root
+        elif name == gov_root:
+            row["parent_name"] = ""
+        else:
+            parent = row.get("parent_name") or ""
+            if parent and _looks_like_work_department(parent):
+                row["parent_name"] = county_root or ""
+
+    # 县级局委（含县人民政府办公室）→ 县政府
+    for name in names:
+        if not _looks_like_work_department(name):
+            continue
+        row = by_name[name]
+        row["level_type"] = "department"
+        parent = row.get("parent_name") or ""
+        if parent and _looks_like_work_department(parent):
+            row["parent_name"] = gov_root
+            continue
+        if gov_root:
+            # 工作部门不应挂在另一个乡镇办公室/内设下
+            if parent != gov_root and (
+                not parent
+                or _looks_like_office(parent)
+                or _looks_like_township_gov(parent)
+                or parent == name
+            ):
+                row["parent_name"] = gov_root
+        else:
+            if parent and (_looks_like_work_department(parent) or _looks_like_office(parent)):
+                row["parent_name"] = ""
+
+    # 内设机构：优先名称前缀局委/乡镇，其次已有合法上级
+    hosts = [
+        n
+        for n in names
+        if _looks_like_work_department(n)
+        or _looks_like_township_gov(n)
+        or _looks_like_county_gov(n)
+    ]
+    for name in names:
+        if not _looks_like_office(name):
+            continue
+        row = by_name[name]
+        row["level_type"] = "office"
+        guessed = _infer_office_parent(name, hosts)
+        parent = row.get("parent_name") or ""
+        if guessed:
+            row["parent_name"] = guessed
+            continue
+        # 镇/乡党政办公室：挂同名前缀的乡镇政府
+        if re.search(r"(党政)?办公室$", name):
+            town_hosts = [n for n in names if _looks_like_township_gov(n)]
+            town = _infer_office_parent(name, town_hosts) or next(
+                (
+                    t
+                    for t in town_hosts
+                    if name.startswith(t[: max(2, len(t) - 4)])  # 青溪镇…
+                    or t.startswith(name[:2])
+                ),
+                "",
+            )
+            # 更稳：按「XX镇」公共前缀
+            if not town:
+                for t in town_hosts:
+                    m = re.match(r"(.+(镇|乡|街道))", t)
+                    prefix = m.group(1) if m else ""
+                    if prefix and name.startswith(prefix):
+                        town = t
+                        break
+            if town:
+                row["parent_name"] = town
+                continue
+        if parent and parent in by_name and not _looks_like_office(parent):
+            continue
+        # 找不到上级时挂县政府，避免漂在系统根
+        row["parent_name"] = gov_root if gov_root else ""
 
 
 def _normalize_hierarchy_rows(
@@ -265,20 +359,45 @@ def _normalize_hierarchy_rows(
 
 
 def _mock_hierarchy_rows(allowed: list[str]) -> list[dict[str, str]]:
-    """无密钥联调：有政府根则局委挂其下；否则全部平铺（符合县级局委平级）。"""
+    """无密钥联调：按行政常识铺一层草稿，再走统一纠偏。"""
     names = [n for n in allowed if n]
     if not names:
         return []
-    gov_root = _pick_gov_root(names)
+    county = next((n for n in names if _looks_like_county_gov(n)), "")
+    gov_root = county or _pick_gov_root(names)
+    hosts = [
+        n
+        for n in names
+        if _looks_like_work_department(n)
+        or _looks_like_township_gov(n)
+        or _looks_like_county_gov(n)
+    ]
     rows: list[dict[str, str]] = []
     for n in names:
         if gov_root and n == gov_root:
             parent = ""
-        elif gov_root and _looks_like_work_department(n):
-            parent = gov_root
+            level = "department"
+        elif _looks_like_township_gov(n):
+            parent = county or ""
+            level = "department"
+        elif _looks_like_work_department(n):
+            parent = gov_root or ""
+            level = "department"
+        elif _looks_like_office(n):
+            parent = _infer_office_parent(n, hosts)
+            if not parent:
+                for t in names:
+                    if not _looks_like_township_gov(t):
+                        continue
+                    m = re.match(r"(.+(镇|乡|街道))", t)
+                    prefix = m.group(1) if m else ""
+                    if prefix and n.startswith(prefix):
+                        parent = t
+                        break
+            level = "office"
         else:
             parent = ""
-        level = "office" if _looks_like_office(n) else "department"
+            level = "department"
         rows.append({"name": n, "parent_name": parent, "level_type": level})
     return rows
 
@@ -326,32 +445,39 @@ def infer_org_hierarchy(
     snippet = snippet[:6000]
 
     name_list = "\n".join(f"- {n}" for n in names)
-    has_gov = bool(_pick_gov_root(names))
+    has_county = any(_looks_like_county_gov(n) for n in names)
+    county_name = next((n for n in names if _looks_like_county_gov(n)), "")
     prompt = (
         "你是中国地方政府机构编制助手，根据权责清单中的部门名推断组织树上下级，"
         "用于画组织结构图。\n"
         "行政常识（必须遵守）：\n"
-        "- 县/市/区「人民政府」才是各工作部门的共同上级；\n"
+        "- 县/市/区「人民政府」是各工作部门与乡镇政府的共同上级；\n"
+        "- 「人民政府办公室」是政府工作部门，挂在人民政府下，它本身不是组织根；\n"
         "- 「发展和改革委员会/发改委」「教育局」「财政局」「卫生健康委员会」等"
         "凡称委、局、办的政府工作部门彼此平级，不存在谁管谁；\n"
         "- 切勿因为「委员会」字样或名单排序靠前，就把发改委当成其他局的上级；\n"
-        "- 只有「XX科/股/室」等内设机构才挂在某个局委下面；\n"
+        "- 「XX镇/乡人民政府」挂在县人民政府下；「XX镇党政办公室」挂在该镇人民政府下；\n"
+        "- 「XX局YY科/股/室」等内设机构挂在对应局委下（看名称前缀）；\n"
         + (
-            "- 列表中已有人民政府类节点：各局委的 parent_name 应为其名称；\n"
-            if has_gov
-            else "- 列表中没有人民政府：所有局委的 parent_name 都必须是空字符串（彼此平铺）；\n"
+            f"- 列表中已有「{county_name}」：各局委与乡镇政府的 parent_name 应为其名称；\n"
+            if has_county
+            else "- 列表中没有县/市人民政府：所有局委的 parent_name 都必须是空字符串（彼此平铺）；\n"
         )
         + "输出硬性要求：\n"
         "1. 只能使用「部门列表」中的名称，禁止编造；\n"
         "2. 输出 JSON 数组，每项字段：name, parent_name, level_type；\n"
         "3. parent_name 为空字符串表示挂在系统根下；\n"
-        "4. level_type 只能是 department 或 office；\n"
+        "4. level_type 只能是 department 或 office；内设科/股/室用 office；\n"
         "5. 禁止成环；\n"
         "6. 只输出 JSON，不要解释。\n\n"
-        "示例（说明平级，勿照抄不存在的名字）：\n"
+        "示例（说明平级与挂接，勿照抄不存在的名字）：\n"
         '[{"name":"县人民政府","parent_name":"","level_type":"department"},'
+        '{"name":"县人民政府办公室","parent_name":"县人民政府","level_type":"department"},'
         '{"name":"县发展和改革委员会","parent_name":"县人民政府","level_type":"department"},'
-        '{"name":"县教育体育局","parent_name":"县人民政府","level_type":"department"}]\n'
+        '{"name":"县教育体育局","parent_name":"县人民政府","level_type":"department"},'
+        '{"name":"县教育体育局基础教育股","parent_name":"县教育体育局","level_type":"office"},'
+        '{"name":"某镇人民政府","parent_name":"县人民政府","level_type":"department"},'
+        '{"name":"某镇党政办公室","parent_name":"某镇人民政府","level_type":"office"}]\n'
         "若列表无县人民政府，则发改委与教育局的 parent_name 均为 \"\"。\n\n"
         f"部门列表：\n{name_list}\n\n"
         f"材料片段（可空）：\n{snippet or '（无）'}\n"
@@ -365,8 +491,9 @@ def infer_org_hierarchy(
                         "role": "system",
                         "content": (
                             "只输出 JSON。"
-                            "县发改委与县教育局、财政局等政府工作部门平级，"
-                            "禁止把发改委当作其他局的上级。"
+                            "县人民政府办公室、发改委、教育局、财政局彼此平级，都挂县人民政府；"
+                            "禁止把发改委当作其他局的上级；"
+                            "乡镇政府挂县政府；科/股挂所属局。"
                         ),
                     },
                     {"role": "user", "content": prompt},

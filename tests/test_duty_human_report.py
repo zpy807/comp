@@ -146,7 +146,15 @@ def test_decide_writes_feedback_and_finalize_report(tmp_path):
         session.commit()
 
         assert review.status == "finalized"
-        assert "仅内部审核使用" in built["markdown"]
+        md = built["markdown"]
+        assert "仅内部审核使用" in md
+        assert "一、审核概况" in md
+        assert "二、材料读取质量" in md
+        assert "三、职责重叠" in md
+        assert "综合意见与建议" in md
+        assert "人工复核记录" in md
+        assert "附录" in md
+        assert "策略通道" not in md
         verify = ReportBuilder(session).verify_review_report(review.id, reports)
         assert verify["ok"] is True
 

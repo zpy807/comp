@@ -639,7 +639,7 @@ export default {
     sessionUnread: '有新回覆',
     knowledgeBase: '知識庫',
     dutyAudit: '職責審核',
-    dutyScenes: '組織名錄',
+    dutyScenes: '組織結構管理',
     dutyBatches: '審核',
     dutyWorkbench: '審核',
     dutyReports: '報告中心',

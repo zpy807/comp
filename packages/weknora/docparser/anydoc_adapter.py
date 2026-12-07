@@ -1,48 +1,38 @@
-"""anydoc 原生库适配（ctypes / 子进程）；对齐 Go AnydocReader 的 PDF / 矢量图回退。"""
+"""anydoc 进程内文档转换。对齐 Go AnydocReader。
+
+嵌入图按文档模型插回 Markdown 原位。没有文字层、或结构被 anydoc 拒绝的 PDF，
+交给 builtin。带 EMF/WMF 的 PPTX/DOCX 交给 markitdown（那边能光栅化）。
+金山扩展名转换失败时，wps/et 回 builtin，dps 回 markitdown。
+"""
 
 from __future__ import annotations
 
-import ctypes
+import base64
 import io
-import os
-import shutil
-import subprocess
-import tempfile
+import logging
 import zipfile
 from pathlib import Path
 from typing import Any
 
+from weknora.docparser import anydoc_binding as anydoc
 from weknora.docreader.models import Document
-from weknora.docreader.parser.pdf_parser import PDFParser
 
-SUPPORTED = {
-    "doc",
-    "docx",
-    "docm",
-    "odt",
-    "rtf",
-    "ppt",
-    "pptx",
-    "pptm",
-    "odp",
-    "xls",
-    "xlsx",
-    "xlsm",
-    "ods",
-    "epub",
-    "csv",
-    "pdf",
-}
+logger = logging.getLogger(__name__)
+
+SUPPORTED = set(anydoc.SUPPORTED_EXTENSIONS)
+
+_ZIP_LOCAL = b"PK\x03\x04"
 
 
 def anydoc_available(_overrides=None) -> tuple[bool, str]:
-    if _find_lib() or shutil.which("anydoc-cli") or os.environ.get("ANYDOC_CLI"):
+    if anydoc.available():
         return True, ""
-    return False, "anydoc 原生库未构建（设置 ANYDOC_LIB 或 ANYDOC_CLI）"
+    return False, anydoc.unavailable_reason()
 
 
 def supports(file_type: str) -> bool:
-    return (file_type or "").lower().lstrip(".") in SUPPORTED
+    fmt, ok = anydoc.format_for_file(file_type, "")
+    return ok and bool(fmt)
 
 
 def parse_anydoc(
@@ -52,90 +42,83 @@ def parse_anydoc(
     *,
     extract_images: bool = True,
     fallback_parser: Any = None,
+    url: str = "",
 ) -> Document:
-    ft = (file_type or "").lower().lstrip(".")
-    if not ft:
-        ft = Path(file_name or "").suffix.lstrip(".").lower()
+    if url and not content:
+        raise RuntimeError("anydoc engine reads uploaded documents, not URLs")
 
-    if extract_images and ft == "pptx" and _office_has_vector_media(content, "ppt/media/"):
-        return _fallback_markitdown(
-            content, file_name, ft, fallback_parser, reason="pptx_vector_media"
+    ft = _file_type(file_type, file_name)
+    fmt, ok = anydoc.format_for_file(ft, file_name)
+    if not ok:
+        raise RuntimeError(f"anydoc engine does not support file type {ft!r}")
+
+    # WPS / 改过扩展名的 Office 文件，内容其实是 OOXML 压缩包。
+    if content.startswith(_ZIP_LOCAL):
+        if fmt == "doc":
+            fmt = "docx"
+        elif fmt == "ppt":
+            fmt = "pptx"
+
+    if extract_images and ft in ("pptx", "ppt", "dps") and _office_has_vector_media(
+        content, "ppt/media/"
+    ):
+        return _read_vector_pptx(content, file_name, ft, fallback_parser)
+    if extract_images and ft in ("docx", "doc", "wps") and _office_has_vector_media(
+        content, "word/media/"
+    ):
+        return _read_vector_docx(content, file_name, ft, fallback_parser)
+
+    converted = None
+    err: Exception | None = None
+    try:
+        converted = anydoc.convert(content, fmt, with_assets=extract_images)
+    except Exception as exc:
+        err = exc
+
+    if fmt == "pdf" and anydoc.pdf_invalid_structure(err):
+        return _read_pdf_fallback(
+            content, file_name, fallback_parser, err, "invalid_structure"
         )
-    if extract_images and ft == "docx" and _office_has_vector_media(content, "word/media/"):
-        return _fallback_markitdown(
-            content, file_name, ft, fallback_parser, reason="docx_vector_media"
+    if fmt == "pdf" and (anydoc.pdf_needs_ocr(err) or _pdf_markdown_is_empty(converted, err)):
+        return _read_pdf_fallback(content, file_name, fallback_parser, err, "scanned_pdf")
+    if err is not None and _is_kingsoft(ft) and _should_fallback_kingsoft(err):
+        return _read_kingsoft_fallback(content, file_name, ft, fallback_parser, err)
+    if err is not None:
+        raise RuntimeError(f"anydoc conversion failed for {file_name!r}: {err}") from err
+
+    assert converted is not None
+    if converted.assets_error is not None:
+        logger.warning(
+            "[anydoc] %r parsed as text but its images were dropped: %s",
+            file_name,
+            converted.assets_error,
         )
-
-    if ft == "pdf":
-        try:
-            text = _convert(content, file_name, ft, extract_images=False)
-            if len((text or "").strip()) < 20:
-                return _fallback_pdf(content, file_name, fallback_parser, reason="scanned_pdf")
-            return Document(
-                content=text,
-                metadata={"engine": "anydoc", "parser": "anydoc", "source_format": "pdf"},
-            )
-        except Exception as exc:
-            return _fallback_pdf(
-                content, file_name, fallback_parser, reason="invalid_structure", err=exc
-            )
-
-    text = _convert(content, file_name, ft, extract_images=extract_images)
     return Document(
-        content=text or "",
-        metadata={"engine": "anydoc", "parser": "anydoc", "source_format": ft},
+        content=converted.markdown,
+        images=_images_from_assets(converted.assets),
+        metadata={
+            "parser": "anydoc",
+            "engine": "anydoc",
+            "anydoc_version": anydoc.version(),
+            "source_format": fmt,
+        },
     )
 
 
-def _fallback_markitdown(
-    content: bytes, file_name: str, file_type: str, fallback_parser, *, reason: str
-) -> Document:
-    if fallback_parser is None:
-        raise RuntimeError(
-            f"anydoc conversion of {file_name!r} with EMF/WMF images requires a connected docreader"
-        )
-    doc = fallback_parser.parse_file(
-        file_name, file_type, content, parser_engine="markitdown"
-    )
-    meta = dict(doc.metadata or {})
-    meta.setdefault("parser", "markitdown")
-    meta["anydoc_fallback"] = reason
-    doc.metadata = meta
-    return doc
-
-
-def _fallback_pdf(
-    content: bytes, file_name: str, fallback_parser, *, reason: str, err: Exception | None = None
-) -> Document:
-    if fallback_parser is not None:
-        doc = fallback_parser.parse_file(
-            file_name, "pdf", content, parser_engine="builtin"
-        )
-        meta = dict(doc.metadata or {})
-        meta.setdefault("parser", "builtin")
-        meta["anydoc_fallback"] = reason
-        if reason == "scanned_pdf" and not meta.get("image_source_type"):
-            meta["image_source_type"] = "scanned_pdf"
-        doc.metadata = meta
-        return doc
-    # 无 Parser 时直接走本地 PDFParser
-    doc = PDFParser(file_name, "pdf").parse_into_text(content)
-    meta = dict(doc.metadata or {})
-    meta["anydoc_fallback"] = reason
-    if reason == "scanned_pdf":
-        meta.setdefault("image_source_type", "scanned_pdf")
-    doc.metadata = meta
-    _ = err
-    return doc
+def _file_type(file_type: str, file_name: str) -> str:
+    ft = (file_type or "").strip().lower().lstrip(".")
+    if ft:
+        return ft
+    return Path(file_name or "").suffix.lower().lstrip(".")
 
 
 def _office_has_vector_media(data: bytes, prefix: str) -> bool:
     try:
-        with zipfile.ZipFile(io.BytesIO(data)) as zf:
-            for name in zf.namelist():
-                if not name.startswith(prefix):
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            for info in archive.infolist():
+                if info.is_dir() or not info.filename.startswith(prefix):
                     continue
-                ext = Path(name).suffix.lower()
+                ext = Path(info.filename).suffix.lower()
                 if ext in (".emf", ".wmf"):
                     return True
     except Exception:
@@ -143,44 +126,145 @@ def _office_has_vector_media(data: bytes, prefix: str) -> bool:
     return False
 
 
-def _convert(content: bytes, file_name: str, file_type: str, *, extract_images: bool) -> str:
-    cli = os.environ.get("ANYDOC_CLI") or shutil.which("anydoc-cli")
-    if cli:
-        with tempfile.TemporaryDirectory() as td:
-            src = Path(td) / (file_name or f"input.{file_type}")
-            src.write_bytes(content)
-            out = Path(td) / "out.md"
-            cmd = [cli, "convert", str(src), "-o", str(out)]
-            if not extract_images:
-                cmd.append("--no-images")
-            subprocess.run(cmd, check=True, timeout=300, capture_output=True)
-            return out.read_text(encoding="utf-8", errors="replace")
-    lib = _find_lib()
-    if not lib:
-        raise RuntimeError("anydoc not available")
-    dll = ctypes.CDLL(lib)
-    if not hasattr(dll, "anydoc_convert_file"):
-        raise RuntimeError("anydoc lib missing anydoc_convert_file")
-    with tempfile.TemporaryDirectory() as td:
-        src = Path(td) / (file_name or f"input.{file_type}")
-        out = Path(td) / "out.md"
-        src.write_bytes(content)
-        dll.anydoc_convert_file.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int]
-        dll.anydoc_convert_file.restype = ctypes.c_int
-        rc = dll.anydoc_convert_file(
-            str(src).encode(), str(out).encode(), 1 if extract_images else 0
+def _can_fallback(fallback) -> bool:
+    if fallback is None:
+        return False
+    connected = getattr(fallback, "is_connected", None)
+    if callable(connected):
+        return bool(connected())
+    return True
+
+
+def _read_vector_docx(content, file_name, file_type, fallback) -> Document:
+    if not _can_fallback(fallback):
+        raise RuntimeError(
+            f"anydoc conversion of {file_name!r} with EMF/WMF images requires a connected docreader"
         )
-        if rc != 0 or not out.exists():
-            raise RuntimeError(f"anydoc convert failed rc={rc}")
-        return out.read_text(encoding="utf-8", errors="replace")
+    return _run_fallback(
+        fallback,
+        content,
+        file_name,
+        file_type,
+        engine="markitdown",
+        reason="docx_vector_media",
+        fail_prefix="anydoc DOCX vector-media fallback",
+    )
 
 
-def _find_lib() -> str | None:
-    env = os.environ.get("ANYDOC_LIB")
-    if env and Path(env).exists():
-        return env
-    for name in ("anydoc.dll", "libanydoc.so", "libanydoc.dylib"):
-        p = Path(name)
-        if p.exists():
-            return str(p.resolve())
-    return None
+def _read_vector_pptx(content, file_name, file_type, fallback) -> Document:
+    if not _can_fallback(fallback):
+        raise RuntimeError(
+            f"anydoc conversion of {file_name!r} with EMF/WMF images requires a connected docreader "
+            "with MarkItDown and ImageMagick"
+        )
+    logger.info(
+        "[anydoc] %r contains EMF/WMF images, falling back to markitdown for rasterization",
+        file_name,
+    )
+    return _run_fallback(
+        fallback,
+        content,
+        file_name,
+        file_type,
+        engine="markitdown",
+        reason="pptx_vector_media",
+        fail_prefix="anydoc PPTX vector-media fallback",
+    )
+
+
+def _pdf_markdown_is_empty(converted, err: Exception | None) -> bool:
+    if err is not None or converted is None:
+        return False
+    return (converted.markdown or "").strip() == ""
+
+
+def _read_pdf_fallback(content, file_name, fallback, convert_err, reason: str) -> Document:
+    if not _can_fallback(fallback):
+        if convert_err is not None:
+            raise RuntimeError(
+                f"anydoc conversion failed for {file_name!r}: {convert_err}"
+            ) from convert_err
+        raise RuntimeError(
+            f"anydoc conversion failed for {file_name!r}: PDF has no extractable text; OCR is required"
+        )
+    logger.info("[anydoc] falling back to builtin for %r: %s", file_name, reason)
+    try:
+        result = fallback.parse_file(file_name, "pdf", content, parser_engine="builtin")
+    except Exception as exc:
+        raise RuntimeError(
+            f"anydoc PDF fallback ({reason}) failed for {file_name!r}: {exc}"
+        ) from exc
+    if result is None:
+        raise RuntimeError(
+            f"anydoc PDF fallback ({reason}) returned no result for {file_name!r}"
+        )
+    meta = dict(result.metadata or {})
+    if not meta.get("parser"):
+        meta["parser"] = "builtin"
+    meta["anydoc_fallback"] = reason
+    if reason == "scanned_pdf" and not meta.get("image_source_type"):
+        meta["image_source_type"] = "scanned_pdf"
+    result.metadata = meta
+    return result
+
+
+def _is_kingsoft(ft: str) -> bool:
+    return ft in ("wps", "et", "dps")
+
+
+def _should_fallback_kingsoft(err: Exception) -> bool:
+    return (
+        not anydoc.is_error(err, anydoc.ErrUnavailable)
+        and not anydoc.is_error(err, anydoc.ErrEncrypted)
+        and not anydoc.is_error(err, anydoc.ErrResourceLimit)
+    )
+
+
+def _read_kingsoft_fallback(content, file_name, ft, fallback, convert_err) -> Document:
+    if not _can_fallback(fallback):
+        raise RuntimeError(
+            f"anydoc conversion failed for {file_name!r}: {convert_err}"
+        ) from convert_err
+    engine = "markitdown" if ft == "dps" else "builtin"
+    logger.info(
+        "[anydoc] falling back to %s for Kingsoft document %r: %s",
+        engine,
+        file_name,
+        convert_err,
+    )
+    return _run_fallback(
+        fallback,
+        content,
+        file_name,
+        ft,
+        engine=engine,
+        reason="kingsoft_format",
+        fail_prefix=f"anydoc Kingsoft fallback ({engine})",
+    )
+
+
+def _run_fallback(fallback, content, file_name, file_type, *, engine, reason, fail_prefix) -> Document:
+    try:
+        result = fallback.parse_file(
+            file_name, file_type, content, parser_engine=engine
+        )
+    except Exception as exc:
+        raise RuntimeError(f"{fail_prefix} failed for {file_name!r}: {exc}") from exc
+    if result is None:
+        raise RuntimeError(f"{fail_prefix} returned no result for {file_name!r}")
+    meta = dict(result.metadata or {})
+    if not meta.get("parser"):
+        meta["parser"] = engine
+    meta["anydoc_fallback"] = reason
+    result.metadata = meta
+    return result
+
+
+def _images_from_assets(assets: list) -> dict[str, str]:
+    if not assets:
+        return {}
+    images: dict[str, str] = {}
+    for asset in assets:
+        ref = anydoc.IMAGE_DIR + asset.name
+        images[ref] = base64.b64encode(asset.data).decode("ascii")
+    return images

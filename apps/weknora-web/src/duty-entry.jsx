@@ -5,7 +5,7 @@ import DutyAuditPanel from '../../web/src/DutyAuditPanel.jsx'
 import '../../web/src/styles.css'
 
 const PAGE_LABELS = {
-  scenes: '组织名录',
+  scenes: '组织结构管理',
   batches: '审核',
   workbench: '审核',
   reports: '报告中心',

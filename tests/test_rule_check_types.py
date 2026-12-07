@@ -24,8 +24,8 @@ def test_seed_and_crud(session_factory):
     from common.models import RuleCheckType, ensure_default_rule_check_types
 
     with session_factory() as session:
-        # make_session_factory 启动时已写入默认类型
-        assert session.query(RuleCheckType).count() >= 7
+        # make_session_factory 启动时已写入默认类型（现为 6 类；难定责仅旧库保留停用）
+        assert session.query(RuleCheckType).count() >= 6
         # 再跑不重复插入
         assert ensure_default_rule_check_types(session) == 0
         session.commit()
@@ -34,7 +34,6 @@ def test_seed_and_crud(session_factory):
             code="custom_delay",
             label="交接延误",
             hint="交接超时",
-            severity_default="major",
             sort_order=200,
             enabled=True,
             is_builtin=False,

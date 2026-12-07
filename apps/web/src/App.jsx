@@ -2,7 +2,7 @@ import React, { useMemo, useState } from "react";
 import { makeApi } from "./api.js";
 import DutyAuditPanel from "./DutyAuditPanel.jsx";
 const DUTY_CHILDREN = [
-  { id: "scenes", label: "组织名录" },
+  { id: "scenes", label: "组织结构管理" },
   { id: "batches", label: "材料与联审" },
   { id: "workbench", label: "审核工作台" },
   { id: "reports", label: "报告中心" },

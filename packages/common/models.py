@@ -93,7 +93,7 @@ class OrgNode(Base):
 
 
 class RuleCheckType(Base):
-    """规则问题类型字典（可增删改查；内置默认可改名，删除前须无引用）。"""
+    """内置分类标签表（兼容旧库）。产品侧已取消「问题类型」配置页，分类以 BUILTIN_CHECK_TYPE_CODES / 联审提示词为准。"""
 
     __tablename__ = "rule_check_types"
 
@@ -101,7 +101,8 @@ class RuleCheckType(Base):
     code: Mapped[str] = mapped_column(String(64), unique=True)
     label: Mapped[str] = mapped_column(String(128))
     hint: Mapped[str] = mapped_column(String(256), default="")
-    severity_default: Mapped[str] = mapped_column(String(16), default="minor")
+    # 保留列兼容旧库；产品侧已废弃，风险等级改由大模型逐条判定
+    severity_default: Mapped[str] = mapped_column(String(16), default="")
     sort_order: Mapped[int] = mapped_column(Integer, default=100)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     is_builtin: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -109,31 +110,52 @@ class RuleCheckType(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
 
 
+# 联审智能体固定分类（产品不再提供「问题类型」配置页；规则归档也只用这套）
+BUILTIN_CHECK_TYPE_CODES: frozenset[str] = frozenset(
+    {
+        "omission",
+        "vague",
+        "broken_handoff",
+        "conflict",
+        "coverage",
+        "overlap",
+        "hard_to_assign",
+        "suspended",
+    }
+)
+
+
+def resolve_builtin_check_type(raw: str | None, *, default: str = "vague") -> str:
+    """空值回落到默认；未知编码报错。供规则写入与联审展示对齐。"""
+    code = (raw or "").strip() or default
+    if code not in BUILTIN_CHECK_TYPE_CODES:
+        raise ValueError(f"不支持的内置分类：{code}")
+    return code
+
+
 DEFAULT_RULE_CHECK_TYPES: list[dict[str, Any]] = [
     # 遗漏：事项写了，但没点名谁负责
-    {"code": "omission", "label": "遗漏", "hint": "未指定责任人", "severity_default": "minor", "sort_order": 10},
+    {"code": "omission", "label": "遗漏", "hint": "未指定责任人", "sort_order": 10},
     # 模糊：写了，但说不清，没法定责
-    {"code": "vague", "label": "模糊", "hint": "不明确，无法定责", "severity_default": "minor", "sort_order": 20},
+    {"code": "vague", "label": "模糊", "hint": "不明确，无法定责", "sort_order": 20},
     # 流程不完整：上下游对不上，没有端到端
     {
         "code": "broken_handoff",
         "label": "流程不完整",
         "hint": "业务流程不完整，没有端对端",
-        "severity_default": "minor",
         "sort_order": 30,
     },
     # 冲突：两边说法打架
-    {"code": "conflict", "label": "冲突", "hint": "责任描述冲突", "severity_default": "major", "sort_order": 40},
+    {"code": "conflict", "label": "冲突", "hint": "责任描述冲突", "sort_order": 40},
     # 应管未管：该有人管的事，整条都没人认领（和「遗漏」不同：遗漏是写了没点名，这里是该管的事项缺失主责）
     {
         "code": "coverage",
         "label": "应管未管",
         "hint": "该管的事项没人认领主责",
-        "severity_default": "minor",
         "sort_order": 50,
     },
     # 重叠：多个主责
-    {"code": "overlap", "label": "重叠", "hint": "同一事项多个主责", "severity_default": "major", "sort_order": 60},
+    {"code": "overlap", "label": "重叠", "hint": "同一事项多个主责", "sort_order": 60},
 ]
 
 
@@ -149,7 +171,8 @@ def ensure_default_rule_check_types(session) -> int:
                     code=item["code"],
                     label=item["label"],
                     hint=item.get("hint") or "",
-                    severity_default=item.get("severity_default") or "minor",
+                    # 风险等级改由大模型逐条判定，问题类型不再带默认严重度
+                    severity_default="",
                     sort_order=int(item.get("sort_order") or 100),
                     enabled=True,
                     is_builtin=True,
@@ -161,7 +184,7 @@ def ensure_default_rule_check_types(session) -> int:
         if row.is_builtin:
             row.label = item["label"]
             row.hint = item.get("hint") or ""
-            row.severity_default = item.get("severity_default") or "minor"
+            row.severity_default = ""
             row.sort_order = int(item.get("sort_order") or 100)
             row.enabled = True
     # 「难定责」与遗漏/模糊/应管未管重叠，不再作为默认问题类型
@@ -409,6 +432,8 @@ class Finding(Base):
     cluster_key: Mapped[str] = mapped_column(String(128), default="")
     llm_suggestion: Mapped[str] = mapped_column(Text, default="")
     severity: Mapped[str] = mapped_column(String(16), default="yellow")
+    # 这一条为何定成红/黄/绿（给人看的分档依据）
+    severity_reason: Mapped[str] = mapped_column(Text, default="")
     review_hint: Mapped[str] = mapped_column(Text, default="")
     strategy_trace: Mapped[Any] = mapped_column(JSON, default=list)
     channels: Mapped[Any] = mapped_column(JSON, default=list)
@@ -501,6 +526,7 @@ def make_session_factory(db_url: str = "sqlite:///./data/duty_platform.db"):
             _ensure_sqlite_column(conn, "findings", "cluster_key", "VARCHAR(128) DEFAULT ''")
             _ensure_sqlite_column(conn, "findings", "llm_suggestion", "TEXT DEFAULT ''")
             _ensure_sqlite_column(conn, "findings", "severity", "VARCHAR(16) DEFAULT 'yellow'")
+            _ensure_sqlite_column(conn, "findings", "severity_reason", "TEXT DEFAULT ''")
             _ensure_sqlite_column(conn, "findings", "review_hint", "TEXT DEFAULT ''")
             _ensure_sqlite_column(conn, "findings", "strategy_trace", "JSON")
             _ensure_sqlite_column(conn, "findings", "channels", "JSON")

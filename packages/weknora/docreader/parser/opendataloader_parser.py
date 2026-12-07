@@ -356,7 +356,7 @@ class OpenDataLoaderParser(BaseParser):
                 "falling back to builtin scanned renderer",
                 self.file_name,
             )
-            from docreader.parser.pdf_parser import PDFScannedParser
+            from weknora.docreader.parser.pdf_parser import PDFScannedParser
 
             return PDFScannedParser(
                 file_name=self.file_name, file_type=self.file_type

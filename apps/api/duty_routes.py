@@ -62,7 +62,7 @@ class ReviewRuleIn(BaseModel):
     rule_key: str = ""  # 可空：默认用名称，始终下级覆盖上级
     version: str = "v1"
     name: str = ""
-    check_type: str
+    check_type: str = "vague"  # 可空/缺省：回落 vague；仅接受内置固定分类
     owner_dept_id: int | None = None
     scope_level: str = "*"
     scope_dept_ids: list[int] = []
@@ -76,7 +76,6 @@ class RuleCheckTypeIn(BaseModel):
     code: str
     label: str
     hint: str = ""
-    severity_default: str = "minor"
     sort_order: int = 100
     enabled: bool = True
 
@@ -84,7 +83,6 @@ class RuleCheckTypeIn(BaseModel):
 class RuleCheckTypePatchIn(BaseModel):
     label: str | None = None
     hint: str | None = None
-    severity_default: str | None = None
     sort_order: int | None = None
     enabled: bool | None = None
 
@@ -162,7 +160,7 @@ class ManualRuleSuggestionIn(BaseModel):
     """手工维护：写入待审队列（不直接生效）。"""
 
     name: str
-    check_type: str
+    check_type: str = ""  # 可空：回落 vague；仅接受内置固定分类
     owner_dept_id: int
     intent: str = ""
     decide: str = ""
@@ -763,7 +761,6 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             "code": row.code,
             "label": row.label,
             "hint": row.hint or "",
-            "severity_default": row.severity_default or "minor",
             "sort_order": int(row.sort_order or 100),
             "enabled": bool(row.enabled),
             "is_builtin": bool(row.is_builtin),
@@ -793,36 +790,10 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
         authorization: Annotated[str | None, Header()] = None,
         x_api_key: Annotated[str | None, Header()] = None,
     ):
-        import re
-
-        from common.models import RuleCheckType
-
-        code = (body.code or "").strip()
-        label = (body.label or "").strip()
-        if not code or not label:
-            raise HTTPException(422, "编码和名称不能为空")
-        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,62}", code):
-            raise HTTPException(422, "编码须为英文开头，仅含字母数字下划线")
-        if body.severity_default not in {"major", "minor"}:
-            raise HTTPException(422, "默认严重度只能是 major 或 minor")
-
-        with session_factory() as session:
-            auth_deps(authorization, x_api_key, session, "duty:write")
-            if session.query(RuleCheckType).filter_by(code=code).first():
-                raise HTTPException(409, f"编码已存在：{code}")
-            row = RuleCheckType(
-                code=code,
-                label=label,
-                hint=(body.hint or "").strip(),
-                severity_default=body.severity_default,
-                sort_order=int(body.sort_order),
-                enabled=bool(body.enabled),
-                is_builtin=False,
-            )
-            session.add(row)
-            session.commit()
-            session.refresh(row)
-            return _serialize_check_type(row)
+        raise HTTPException(
+            410,
+            "已取消「问题类型」配置：联审使用内置固定分类，请勿再新增自定义类型",
+        )
 
     @router.patch("/api/rule-check-types/{type_id}")
     def patch_rule_check_type(
@@ -831,31 +802,10 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
         authorization: Annotated[str | None, Header()] = None,
         x_api_key: Annotated[str | None, Header()] = None,
     ):
-        from common.models import RuleCheckType
-
-        with session_factory() as session:
-            auth_deps(authorization, x_api_key, session, "duty:write")
-            row = session.get(RuleCheckType, type_id)
-            if row is None:
-                raise HTTPException(404, "问题类型不存在")
-            if body.label is not None:
-                label = body.label.strip()
-                if not label:
-                    raise HTTPException(422, "名称不能为空")
-                row.label = label
-            if body.hint is not None:
-                row.hint = body.hint.strip()
-            if body.severity_default is not None:
-                if body.severity_default not in {"major", "minor"}:
-                    raise HTTPException(422, "默认严重度只能是 major 或 minor")
-                row.severity_default = body.severity_default
-            if body.sort_order is not None:
-                row.sort_order = int(body.sort_order)
-            if body.enabled is not None:
-                row.enabled = bool(body.enabled)
-            session.commit()
-            session.refresh(row)
-            return _serialize_check_type(row)
+        raise HTTPException(
+            410,
+            "已取消「问题类型」配置：内置分类标签不可在此修改",
+        )
 
     @router.delete("/api/rule-check-types/{type_id}")
     def delete_rule_check_type(
@@ -863,23 +813,10 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
         authorization: Annotated[str | None, Header()] = None,
         x_api_key: Annotated[str | None, Header()] = None,
     ):
-        from common.models import ReviewRule, RuleCheckType, RuleSuggestion
-
-        with session_factory() as session:
-            auth_deps(authorization, x_api_key, session, "duty:write")
-            row = session.get(RuleCheckType, type_id)
-            if row is None:
-                raise HTTPException(404, "问题类型不存在")
-            used_rules = session.query(ReviewRule).filter_by(check_type=row.code).count()
-            used_sugs = session.query(RuleSuggestion).filter_by(check_type=row.code).count()
-            if used_rules or used_sugs:
-                raise HTTPException(
-                    409,
-                    f"仍有规则或待审草稿在使用「{row.label}」，请先改掉或失效后再删（也可只停用）",
-                )
-            session.delete(row)
-            session.commit()
-            return {"ok": True, "deleted_id": type_id}
+        raise HTTPException(
+            410,
+            "已取消「问题类型」配置：内置分类不可删除",
+        )
 
     @router.post("/api/scenes/{scene_code}/rules")
     def create_rule(
@@ -888,7 +825,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
         authorization: Annotated[str | None, Header()] = None,
         x_api_key: Annotated[str | None, Header()] = None,
     ):
-        from common.models import RuleCheckType
+        from common.models import resolve_builtin_check_type
 
         with session_factory() as session:
             user = auth_deps(authorization, x_api_key, session, "duty:write")
@@ -898,13 +835,10 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             name = (body.name or "").strip() or (body.rule_key or "").strip()
             if not name:
                 raise HTTPException(422, "请填写规则名称")
-            ctype = (
-                session.query(RuleCheckType)
-                .filter_by(code=body.check_type, enabled=True)
-                .one_or_none()
-            )
-            if ctype is None:
-                raise HTTPException(422, f"未知或已停用的问题类型：{body.check_type}")
+            try:
+                check_type = resolve_builtin_check_type(body.check_type)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
             # 覆盖代号默认=名称；始终允许下级覆盖上级，无需手工填
             rule_key = (body.rule_key or "").strip() or name
             from duty_engine.rule_source import SOURCE_MANUAL, attach_provenance
@@ -926,7 +860,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
                     rule_key=rule_key,
                     version=body.version,
                     name=name,
-                    check_type=body.check_type,
+                    check_type=check_type,
                     scope_level=body.scope_level,
                     scope_dept_ids=body.scope_dept_ids,
                     scope_all_in_level=body.scope_all_in_level,
@@ -1458,6 +1392,8 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
                     .replace("xxxx", "职责审核系统")
                 )
 
+            from duty_engine.severity import explain_severity_for_finding
+
             return [
                 {
                     "id": f.id,
@@ -1466,6 +1402,8 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
                     "matter": _ui(f.matter),
                     "summary": _ui(f.summary),
                     "severity": f.severity,
+                    # 旧库可能把「黄档含义」写进 severity_reason；统一剥成只剩本条依据
+                    "severity_reason": _ui(explain_severity_for_finding(f)),
                     "confidence": f.confidence,
                     "departments": f.departments,
                     "needs_human": f.needs_human,
@@ -1474,6 +1412,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
                     "evidence": f.evidence,
                     "source_kind": f.source_kind,
                     "channels": f.channels or [],
+                    "review_hint": _ui(f.review_hint or ""),
                 }
                 for f in rows
             ]
@@ -1520,14 +1459,17 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
         from common.models import OrgNode
         from duty_engine.rule_propose import create_suggestion
 
+        from common.models import resolve_builtin_check_type
+
         name = (body.name or "").strip()
-        check_type = (body.check_type or "").strip()
         intent = (body.intent or "").strip() or name
         decide = (body.decide or "").strip()
         if not name:
             raise HTTPException(400, "请填写规则名称")
-        if not check_type:
-            raise HTTPException(400, "请选择问题类型")
+        try:
+            check_type = resolve_builtin_check_type(body.check_type)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
         if not body.owner_dept_id:
             raise HTTPException(400, "请选择归属部门")
         if not decide:
@@ -2557,15 +2499,26 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
                     "can_generate": pending == 0,
                 }
             verify = ReportBuilder(session).verify_review_report(review_id, reports_dir)
-            if not verify["ok"]:
-                raise HTTPException(409, "报告校验失败，禁止当作成功下载")
-            md_path = Path(verify["markdown_path"])
+            if verify.get("ok"):
+                md_path = Path(verify["markdown_path"])
+                return {
+                    "markdown": md_path.read_text(encoding="utf-8"),
+                    "finalized": True,
+                    "verified": True,
+                    "pending_human": 0,
+                    "can_generate": True,  # 允许按新模板重新生成
+                    "manifest_sha256": review.report_manifest_sha256,
+                }
+            # 哈希对不上（常见于报告模板升级）：仍给预览，引导重新生成，不直接 409 卡死页面
+            md = ReportBuilder(session).build_review_markdown(review_id)
             return {
-                "markdown": md_path.read_text(encoding="utf-8"),
+                "markdown": md,
                 "finalized": True,
-                "verified": True,
+                "verified": False,
+                "stale": True,
                 "pending_human": 0,
-                "can_generate": False,
+                "can_generate": True,
+                "message": "报告校验未通过（制品与当前清单不一致），请重新点「生成报告」后再下载。",
                 "manifest_sha256": review.report_manifest_sha256,
             }
 

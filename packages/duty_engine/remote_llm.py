@@ -31,6 +31,18 @@ def hard_rule_assist_enabled() -> bool:
     return os.getenv("DUTY_HARD_RULE_ASSIST", "0") in {"1", "true", "True"}
 
 
+def coverage_finding_limit() -> int:
+    """
+    覆盖缺口逐条入库上限。超出则合并成 1 条汇总，避免权力清单数百项把待审队列撑爆。
+    设为 0 表示不限制（全部逐条入库）。
+    """
+    raw = (os.getenv("DUTY_COVERAGE_FINDING_LIMIT") or "25").strip()
+    try:
+        return max(0, int(raw))
+    except ValueError:
+        return 25
+
+
 def audit_agent_mode() -> str:
     """
     agent | mock | auto

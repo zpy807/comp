@@ -331,3 +331,172 @@ def test_delete_scene_removes_kb(client, tmp_path):
 
     listed = client.get("/api/scenes", headers=headers).json()
     assert all(s["code"] != "wipe-s" for s in listed)
+
+
+def test_delete_scene_wipes_all_related_rows(client, tmp_path):
+    """删除组织后，审核、问题、规则、材料、职责条目、知识库等必须一并清空。"""
+    headers = {"Authorization": "Bearer admin"}
+    client.post(
+        "/api/scenes",
+        json={"code": "full-wipe", "name": "全量清空", "framework_mounted": False},
+        headers=headers,
+    )
+    root = client.post(
+        "/api/scenes/full-wipe/org-nodes",
+        json={"code": "r", "name": "根", "level_type": "root"},
+        headers=headers,
+    ).json()
+    dept = client.post(
+        "/api/scenes/full-wipe/org-nodes",
+        json={
+            "code": "d1",
+            "name": "教育局",
+            "level_type": "department",
+            "parent_id": root["id"],
+        },
+        headers=headers,
+    ).json()
+
+    import os
+    import sys
+
+    sys.path.insert(0, str(ROOT / "packages"))
+    from common.models import (
+        AuditEvent,
+        AuditReview,
+        DutyItem,
+        FeedbackEvent,
+        Finding,
+        Material,
+        OrgNode,
+        OrgScene,
+        ReviewRule,
+        RuleSuggestion,
+        WorkTopic,
+        make_session_factory,
+    )
+    from common.platform_models import KbDocument, KnowledgeBase
+
+    factory = make_session_factory(os.environ["DUTY_DB_URL"])
+    with factory() as session:
+        scene = session.query(OrgScene).filter_by(code="full-wipe").one()
+        mat = Material(
+            scene_id=scene.id,
+            org_node_id=dept["id"],
+            department_name="教育局",
+            filename="a.docx",
+            storage_path=str(tmp_path / "a.docx"),
+            status="parsed",
+        )
+        (tmp_path / "a.docx").write_bytes(b"x")
+        session.add(mat)
+        session.flush()
+        session.add(
+            DutyItem(
+                scene_id=scene.id,
+                material_id=mat.id,
+                org_node_id=dept["id"],
+                department_name="教育局",
+                matter_title="办学",
+                duty_text="负责有关工作",
+                role="主责",
+            )
+        )
+        review = AuditReview(
+            scene_id=scene.id,
+            name="联审1",
+            material_ids=[mat.id],
+            status="done",
+        )
+        session.add(review)
+        session.flush()
+        session.add(
+            Finding(
+                audit_review_id=review.id,
+                finding_key="f1",
+                category="vague",
+                matter="办学",
+                summary="空话",
+                departments=["教育局"],
+                org_node_ids=[dept["id"]],
+            )
+        )
+        session.add(
+            AuditEvent(audit_review_id=review.id, actor="admin", action="run", detail={})
+        )
+        session.add(
+            FeedbackEvent(
+                scene_id=scene.id,
+                audit_review_id=review.id,
+                action="accept",
+                actor="admin",
+            )
+        )
+        session.add(
+            ReviewRule(
+                scene_id=scene.id,
+                rule_key="k1",
+                version="v1",
+                name="规则1",
+                check_type="vague",
+                owner_dept_id=dept["id"],
+                scope_level="department",
+                scope_dept_ids=[dept["id"]],
+                definition={"intent": "盯空话", "decide": "命中"},
+                enabled=True,
+                source="manual",
+            )
+        )
+        session.add(
+            RuleSuggestion(
+                scene_id=scene.id,
+                source="power_list",
+                check_type="coverage",
+                status="pending",
+                proposed_scope_level="department",
+                proposed_scope_dept_ids=[dept["id"]],
+                proposed_owner_dept_id=dept["id"],
+                definition={"intent": "覆盖", "decide": "无人主责"},
+            )
+        )
+        session.add(WorkTopic(scene_id=scene.id, title="主题A", enabled=True))
+        kb = KnowledgeBase(code="full-wipe-kb", name="库", scene_id=scene.id)
+        session.add(kb)
+        session.flush()
+        session.add(
+            KbDocument(
+                kb_id=kb.id,
+                title="制度",
+                filename="b.txt",
+                storage_path=str(tmp_path / "b.txt"),
+                status="uploaded",
+            )
+        )
+        (tmp_path / "b.txt").write_bytes(b"y")
+        session.commit()
+        scene_id = scene.id
+        review_id = review.id
+
+    body = client.delete(f"/api/scenes/id/{scene_id}", headers=headers)
+    assert body.status_code == 200, body.text
+    data = body.json()
+    assert data["deleted_reviews"] >= 1
+    assert data["deleted_rules"] >= 1
+    assert data["deleted_suggestions"] >= 1
+    assert data["deleted_materials"] >= 1
+    assert data["deleted_findings"] >= 1
+    assert data["deleted_kb_documents"] >= 1
+
+    with factory() as session:
+        assert session.query(OrgScene).filter_by(id=scene_id).one_or_none() is None
+        assert session.query(OrgNode).filter_by(scene_id=scene_id).count() == 0
+        assert session.query(Material).filter_by(scene_id=scene_id).count() == 0
+        assert session.query(DutyItem).filter_by(scene_id=scene_id).count() == 0
+        assert session.query(AuditReview).filter_by(scene_id=scene_id).count() == 0
+        assert session.query(ReviewRule).filter_by(scene_id=scene_id).count() == 0
+        assert session.query(RuleSuggestion).filter_by(scene_id=scene_id).count() == 0
+        assert session.query(FeedbackEvent).filter_by(scene_id=scene_id).count() == 0
+        assert session.query(WorkTopic).filter_by(scene_id=scene_id).count() == 0
+        assert session.query(KnowledgeBase).filter_by(scene_id=scene_id).count() == 0
+        assert session.query(Finding).filter_by(audit_review_id=review_id).count() == 0
+        assert session.query(AuditEvent).filter_by(audit_review_id=review_id).count() == 0

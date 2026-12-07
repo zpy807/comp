@@ -314,7 +314,7 @@ td {
   border-color: #b7d2c7;
 }
 
-/* —— 组织名录：结构图 + 树 + 详情 —— */
+/* —— 组织结构管理：结构图 + 树 + 详情 —— */
 .od {
   display: flex;
   flex-direction: column;
@@ -1376,6 +1376,59 @@ td {
   color: var(--warn);
 }
 
+.du-severity-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f7f3ec;
+  border: 1px solid #e8e1d4;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: #5c5346;
+}
+
+.du-severity-legend strong {
+  color: #2f2a24;
+  font-size: 0.8rem;
+}
+
+.du-severity-legend span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.du-severity-legend .du-severity {
+  flex: 0 0 auto;
+  font-style: normal;
+}
+
+.du-severity-legend__tip {
+  color: #7a7164;
+}
+
+.du-severity-reason {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f6f2ea;
+  border: 1px solid #e8e1d4;
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+.du-severity-reason p {
+  margin: 6px 0 0;
+}
+
+.du-severity-reason__hint {
+  color: #5c5346;
+}
+
 .du-evidence {
   display: flex;
   flex-direction: column;
@@ -1749,6 +1802,15 @@ td {
   font-family: "IBM Plex Serif", "Songti SC", serif;
   color: var(--ink);
   line-height: 1.35;
+}
+.rw-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed #ddd5c7;
 }
 .rw-rule__tags {
   display: flex;

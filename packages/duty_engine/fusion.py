@@ -6,7 +6,7 @@ from collections import defaultdict
 from typing import Iterable
 
 from duty_engine.provenance import enrich_evidence
-from duty_engine.severity import assign_severity, build_review_hint
+from duty_engine.severity import build_review_hint, explain_severity, pick_severity
 from duty_engine.types import FusedFinding, StrategyHit
 
 CHANNEL_WEIGHT = {
@@ -107,6 +107,37 @@ def fuse_hits(hits: Iterable[StrategyHit]) -> list[FusedFinding]:
             for h in sorted(judge, key=lambda x: -CHANNEL_WEIGHT.get(x.channel, 0))
         ]
 
+        # 风险等级只认大模型（agent/llm）给出的判定；没有则黄，绝不按问题类型映射
+        agent_severities = [
+            h.severity
+            for h in judge
+            if h.channel in {"agent", "llm"} and (h.severity or "").strip()
+        ]
+        other_severities = [
+            h.severity for h in judge if (h.severity or "").strip()
+        ]
+        severity = pick_severity(agent_severities or other_severities)
+        model_reason = next(
+            (
+                str(getattr(h, "severity_reason", "") or "").strip()
+                for h in judge
+                if h.channel in {"agent", "llm"}
+                and str(getattr(h, "severity_reason", "") or "").strip()
+            ),
+            "",
+        )
+        if not model_reason:
+            model_reason = next(
+                (
+                    str(getattr(h, "severity_reason", "") or "").strip()
+                    for h in judge
+                    if str(getattr(h, "severity_reason", "") or "").strip()
+                ),
+                "",
+            )
+        evidence_blob = "；".join(
+            str((e or {}).get("text") or "") for e in evidence if isinstance(e, dict)
+        )
         ff = FusedFinding(
             finding_key=primary.finding_key,
             category=primary.category,
@@ -121,8 +152,16 @@ def fuse_hits(hits: Iterable[StrategyHit]) -> list[FusedFinding]:
             strategy_trace=strategy_trace,
             channels=channels,
             score=round(score, 3),
+            severity=severity,
+            severity_reason=explain_severity(
+                severity=severity,
+                confidence=confidence,
+                departments=depts,
+                evidence_text=evidence_blob,
+                model_reason=model_reason,
+                category=primary.category,
+            ),
         )
-        ff.severity = assign_severity(ff)
         ff.needs_human = _needs_human(ff, soft_only=soft_only)
         ff.review_hint = build_review_hint(ff)
         fused.append(ff)

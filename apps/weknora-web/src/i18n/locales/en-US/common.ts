@@ -49,7 +49,7 @@ export default {
     sessionUnread: 'New reply',
     knowledgeBase: 'Knowledge Base',
     dutyAudit: 'Duty Review',
-    dutyScenes: 'Org Scenes',
+    dutyScenes: 'Org Structure',
     dutyBatches: 'Review',
     dutyImprove: 'Rule Management',
     dutyWorkbench: 'Review',

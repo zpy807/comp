@@ -349,7 +349,7 @@ export function makeApi(authHeader) {
       URL.revokeObjectURL(url);
     },
 
-    // 问题类型字典
+    // 内置分类只读（已取消配置页；增删改接口返回 410）
     listRuleCheckTypes: (enabledOnly = false) =>
       req(`/api/rule-check-types?enabled_only=${enabledOnly}`),
     createRuleCheckType: (body) =>

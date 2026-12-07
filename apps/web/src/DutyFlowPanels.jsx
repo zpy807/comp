@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   CATEGORIES,
   CATEGORY_LABEL,
+  EVIDENCE_CHANNEL_LABEL,
+  SEVERITY_BAND,
   SOURCE_KIND_LABEL,
   DutyEmpty,
   DutyHero,
@@ -14,6 +16,7 @@ import {
   DutyToolbar,
   MarkdownReport,
   confidenceLabel,
+  severityBandLabel,
   statusLabel,
 } from "./dutyUi.jsx";
 import { RulesWorkspace } from "./RulesWorkspace.jsx";
@@ -546,17 +549,30 @@ export function WorkbenchPanel({
                   type="button"
                   className={severityFilter === "red" ? "is-on" : ""}
                   onClick={() => setSeverityFilter(severityFilter === "red" ? "" : "red")}
+                  title={SEVERITY_BAND.red.meaning}
                 >
-                  红 {redCount}
+                  红档 {redCount}
                 </button>
                 <button
                   type="button"
                   className={severityFilter === "yellow" ? "is-on" : ""}
                   onClick={() => setSeverityFilter(severityFilter === "yellow" ? "" : "yellow")}
+                  title={SEVERITY_BAND.yellow.meaning}
                 >
-                  黄 {yellowCount}
+                  黄档 {yellowCount}
                 </button>
               </div>
+            </div>
+            <div className="du-severity-legend" role="note">
+              <strong>分档含义</strong>
+              <span>
+                <em className="du-severity du-severity--red">红档</em>
+                {SEVERITY_BAND.red.meaning}
+              </span>
+              <span>
+                <em className="du-severity du-severity--yellow">黄档</em>
+                {SEVERITY_BAND.yellow.meaning}
+              </span>
             </div>
 
             {!filtered.length ? (
@@ -573,7 +589,7 @@ export function WorkbenchPanel({
                     onClick={() => setSelected(f)}
                   >
                     <span className={`du-severity du-severity--${f.severity === "red" ? "red" : "yellow"}`}>
-                      {f.severity === "red" ? "红" : "黄"}
+                      {severityBandLabel(f.severity).short}
                     </span>
                     <div className="du-finding-row__main">
                       <div className="du-finding-row__title">{f.matter || "未命名事项"}</div>
@@ -612,32 +628,84 @@ export function WorkbenchPanel({
                 <h3>{selected.matter}</h3>
                 <div className="du-side-badges">
                   <span className={`du-severity du-severity--${selected.severity === "red" ? "red" : "yellow"}`}>
-                    {selected.severity === "red" ? "红档" : "黄档"}
+                    {severityBandLabel(selected.severity).short}
                   </span>
                   <DutyStatus value={selected.human_status} />
                   {selected.needs_human ? <DutyPill tone="warn">须人审</DutyPill> : null}
                 </div>
                 <div className="du-meta-line">部门：{(selected.departments || []).join("、") || "—"}</div>
+                <div className="du-meta-line">
+                  把握：{confidenceLabel(selected.confidence)}
+                </div>
+
+                <div className="du-severity-reason">
+                  <div className="od-kicker">风险分档</div>
+                  <p>
+                    <span className="rw-k">本条依据</span>
+                    {" "}
+                    {(() => {
+                      const band = severityBandLabel(selected.severity);
+                      const raw = String(selected.severity_reason || "").trim();
+                      // 旧数据/旧接口可能把「黄档含义」又拼进了依据里，这里剥掉只留真正理由
+                      const m = raw.match(/本条依据[：:]\s*([\s\S]+)$/);
+                      let reason = (m ? m[1] : raw).trim();
+                      reason = reason
+                        .replace(
+                          /^(红档|黄档|绿档)(?:（[^）]*）)?\s*[—\-：:]\s*(?:牵涉面大[^。]*。|需要改写[^。]*。|仅作提示[^。]*。)?\s*/u,
+                          ""
+                        )
+                        .replace(band.meaning, "")
+                        .replace(band.title, "")
+                        .replace(/^[\s—\-：:]+/, "")
+                        .trim();
+                      if (
+                        !reason ||
+                        reason === band.meaning ||
+                        reason === band.title
+                      ) {
+                        return "按本条实际影响判定；重新跑审后会写入更具体说明。";
+                      }
+                      return reason;
+                    })()}
+                  </p>
+                  {selected.review_hint ? (
+                    <p className="du-severity-reason__hint">
+                      <span className="rw-k">处理建议</span> {selected.review_hint}
+                    </p>
+                  ) : null}
+                </div>
 
                 <div className="du-evidence">
-                  {(selected.evidence || []).map((ev, i) => (
-                    <div key={i} className="du-evidence-item">
-                      <strong>
-                        {ev.from_channel ? `[${ev.from_channel}] ` : ""}
-                        {ev.department} · {ev.role}
-                      </strong>
-                      <div>{ev.text}</div>
-                      {ev.source_ref && (
-                        <button
-                          type="button"
-                          className="ghost"
-                          onClick={() => setEvidenceFocus(ev)}
-                        >
-                          出处：{ev.source_ref}
-                        </button>
-                      )}
-                    </div>
-                  ))}
+                  <div className="od-kicker">依据原文</div>
+                  {(selected.evidence || []).length ? (
+                    (selected.evidence || []).map((ev, i) => {
+                      const channelLabel =
+                        EVIDENCE_CHANNEL_LABEL[ev.from_channel] ||
+                        ev.source_display ||
+                        "材料原文";
+                      const head = [channelLabel, ev.department, ev.role]
+                        .map((x) => String(x || "").trim())
+                        .filter(Boolean)
+                        .join(" · ");
+                      return (
+                        <div key={i} className="du-evidence-item">
+                          {head ? <strong>{head}</strong> : null}
+                          <div>{ev.text}</div>
+                          {ev.source_ref && (
+                            <button
+                              type="button"
+                              className="ghost"
+                              onClick={() => setEvidenceFocus(ev)}
+                            >
+                              出处：{ev.source_ref}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <p className="du-meta-line">暂无摘录到材料原文。</p>
+                  )}
                 </div>
 
                 <label className="du-field">
@@ -754,11 +822,28 @@ export function ReportsPanel({
 }) {
   const finalized = review?.status === "finalized";
   const pendingHuman = Number(review?.pending_human || 0);
-  const canGenerate = Boolean(reviewId) && !finalized && pendingHuman === 0;
+  const canGenerate = Boolean(reviewId) && pendingHuman === 0;
+  const [reportMeta, setReportMeta] = useState({ verified: false, stale: false, message: "" });
+
+  const doGenerate = () =>
+    wrap(async () => {
+      const r = await api.finalizeReview(reviewId);
+      setMsg(`${finalized ? "报告已重新生成" : "报告已生成"} · ${r.manifest_sha256?.slice(0, 12) || ""}…`);
+      await refreshReviews();
+      await loadReview(reviewId);
+      const rep = await api.reviewReport(reviewId);
+      setReport(rep.markdown || "");
+      setReportMeta({
+        verified: Boolean(rep.verified),
+        stale: Boolean(rep.stale),
+        message: rep.message || "",
+      });
+    });
 
   useEffect(() => {
     if (!reviewId) {
       setReport("");
+      setReportMeta({ verified: false, stale: false, message: "" });
       return;
     }
     let cancelled = false;
@@ -766,7 +851,14 @@ export function ReportsPanel({
       const r = await api.reviewReport(reviewId);
       if (cancelled) return;
       setReport(r.markdown || "");
-      if (r.finalized) setMsg("已加载正式报告");
+      setReportMeta({
+        verified: Boolean(r.verified),
+        stale: Boolean(r.stale),
+        message: r.message || "",
+      });
+      if (r.stale) setMsg(r.message || "报告校验未通过，请重新生成后再下载");
+      else if (r.finalized && r.verified) setMsg("已加载正式报告");
+      else if (!r.finalized) setMsg("当前为预览报告");
     });
     return () => {
       cancelled = true;
@@ -788,32 +880,29 @@ export function ReportsPanel({
         <button
           type="button"
           className={canGenerate ? "primary" : "ghost"}
-          disabled={!reviewId || finalized || pendingHuman > 0}
+          disabled={!reviewId || pendingHuman > 0}
           title={
-            finalized
-              ? "报告已生成"
-              : pendingHuman > 0
-                ? `还有 ${pendingHuman} 条未人审`
+            pendingHuman > 0
+              ? `还有 ${pendingHuman} 条未人审`
+              : finalized
+                ? "按当前人审结论重新生成并覆盖下载件"
                 : "按人审结论生成正式报告"
           }
-          onClick={() =>
-            wrap(async () => {
-              const r = await api.finalizeReview(reviewId);
-              setMsg(`报告已生成 · ${r.manifest_sha256?.slice(0, 12) || ""}…`);
-              await refreshReviews();
-              await loadReview(reviewId);
-              const rep = await api.reviewReport(reviewId);
-              setReport(rep.markdown || "");
-            })
-          }
+          onClick={doGenerate}
         >
-          {finalized ? "报告已生成" : "生成报告"}
+          {finalized ? "重新生成报告" : "生成报告"}
         </button>
         <button
           type="button"
           className="ghost"
-          disabled={!reviewId || !finalized}
-          title={finalized ? "下载 Word" : "请先生成报告"}
+          disabled={!reviewId || !finalized || reportMeta.stale}
+          title={
+            reportMeta.stale
+              ? "校验未通过，请先重新生成"
+              : finalized
+                ? "下载 Word"
+                : "请先生成报告"
+          }
           onClick={() =>
             wrap(async () => {
               await api.downloadReviewReport(reviewId, "docx");
@@ -826,8 +915,14 @@ export function ReportsPanel({
         <button
           type="button"
           className="ghost"
-          disabled={!reviewId || !finalized}
-          title={finalized ? "下载 Markdown" : "请先生成报告"}
+          disabled={!reviewId || !finalized || reportMeta.stale}
+          title={
+            reportMeta.stale
+              ? "校验未通过，请先重新生成"
+              : finalized
+                ? "下载 Markdown"
+                : "请先生成报告"
+          }
           onClick={() =>
             wrap(async () => {
               await api.downloadReviewReport(reviewId, "md");
@@ -856,16 +951,7 @@ export function ReportsPanel({
                 type="button"
                 className="primary"
                 disabled={!canGenerate}
-                onClick={() =>
-                  wrap(async () => {
-                    const r = await api.finalizeReview(reviewId);
-                    setMsg(`报告已生成 · ${r.manifest_sha256?.slice(0, 12) || ""}…`);
-                    await refreshReviews();
-                    await loadReview(reviewId);
-                    const rep = await api.reviewReport(reviewId);
-                    setReport(rep.markdown || "");
-                  })
-                }
+                onClick={doGenerate}
               >
                 生成报告
               </button>
@@ -878,6 +964,11 @@ export function ReportsPanel({
             <div className="du-report__watermark">仅内部使用 · 不进正式发文</div>
             {!finalized ? (
               <p className="du-meta-line">当前为预览；点「生成报告」后才能下载正式文件。</p>
+            ) : null}
+            {reportMeta.stale ? (
+              <p className="du-meta-line">
+                {reportMeta.message || "报告校验未通过，请点「重新生成报告」后再下载。"}
+              </p>
             ) : null}
             <MarkdownReport source={report} />
           </article>

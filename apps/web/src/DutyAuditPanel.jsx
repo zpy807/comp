@@ -133,7 +133,6 @@ export default function DutyAuditPanel({ api, wrap, setMsg, page: pageProp }) {
   const [diffView, setDiffView] = useState(null);
   const [suggestions, setSuggestions] = useState([]);
   const [rules, setRules] = useState([]);
-  const [checkTypes, setCheckTypes] = useState([]);
   const [loading, setLoading] = useState(false);
 
   function setSceneCode(code) {
@@ -162,7 +161,9 @@ export default function DutyAuditPanel({ api, wrap, setMsg, page: pageProp }) {
     if (!list.some((s) => s.code === code)) {
       code = list[0].code;
       setSceneCodeState(code);
-      saveCtx({ sceneCode: code });
+      // 旧组织已不在：审核单编号一并丢掉，交给 refreshReviews 按新组织重选
+      setReviewIdState(null);
+      saveCtx({ sceneCode: code, reviewId: null });
     }
     return code;
   }
@@ -260,26 +261,35 @@ export default function DutyAuditPanel({ api, wrap, setMsg, page: pageProp }) {
   }
 
   async function refreshReviews(code = sceneCode) {
-    if (!code) return;
+    if (!code) {
+      setReviews([]);
+      setReviewIdState(null);
+      saveCtx({ reviewId: null });
+      setReview(null);
+      setFindings([]);
+      setSelected(null);
+      return null;
+    }
     const list = (await api.listReviews(code).catch(() => [])) || [];
     setReviews(list);
-    // 审核单必须属于当前组织；切组织后绝不能沿用别的组织的 reviewId
-    setReviewIdState((prev) => {
-      if (prev && list.some((r) => r.id === prev)) {
-        saveCtx({ reviewId: prev });
-        return prev;
-      }
-      if (!list.length) {
-        saveCtx({ reviewId: null });
-        setReview(null);
-        setFindings([]);
-        setSelected(null);
-        return null;
-      }
-      const next = list[0].id;
-      saveCtx({ reviewId: next });
-      return next;
-    });
+    // 审核单必须属于当前组织；切组织 / 删组织后绝不能沿用旧 reviewId
+    // 注意：要同步算出 next 并立刻写入 localStorage，不能只靠 setState 回调
+    // （否则后面立刻 loadCtx().reviewId 还会读到已删组织的旧编号 → review not found）
+    const prev = loadCtx().reviewId;
+    let next = null;
+    if (prev && list.some((r) => r.id === prev)) {
+      next = prev;
+    } else if (list.length) {
+      next = list[0].id;
+    }
+    setReviewIdState(next);
+    saveCtx({ reviewId: next });
+    if (!next) {
+      setReview(null);
+      setFindings([]);
+      setSelected(null);
+    }
+    return next;
   }
 
   async function loadReview(id = reviewId) {
@@ -290,7 +300,25 @@ export default function DutyAuditPanel({ api, wrap, setMsg, page: pageProp }) {
       return;
     }
     // 直接按编号拉详情；用返回的组织编码校验，避免「列表还没刷完」时误清空结果
-    const r = await api.getReview(id);
+    let r;
+    try {
+      r = await api.getReview(id);
+    } catch (err) {
+      const msg = String(err?.message || err || "");
+      // 组织删掉后审核单一并没了：清掉本地记忆，不要弹「review not found」
+      if (/review not found|未找到审核/i.test(msg)) {
+        setReview(null);
+        setFindings([]);
+        setReport("");
+        setSelected(null);
+        if (loadCtx().reviewId === id) {
+          setReviewIdState(null);
+          saveCtx({ reviewId: null });
+        }
+        return;
+      }
+      throw err;
+    }
     if (r?.scene_code && sceneCode && r.scene_code !== sceneCode) {
       setReview(null);
       setFindings([]);
@@ -299,20 +327,18 @@ export default function DutyAuditPanel({ api, wrap, setMsg, page: pageProp }) {
     }
     setReview(r);
     // 全量拉回；类型/档位过滤在结果页本地做，避免点页签却不刷新
-    const fs = await api.reviewFindings(id);
+    const fs = await api.reviewFindings(id).catch(() => []);
     setFindings(Array.isArray(fs) ? fs : []);
   }
 
   async function refreshImprove(code = sceneCode) {
     if (!code) return;
-    const [sugs, ruleRows, types] = await Promise.all([
+    const [sugs, ruleRows] = await Promise.all([
       api.listRuleSuggestions(code, "").catch(() => []),
       api.listRules(code).catch(() => []),
-      api.listRuleCheckTypes(false).catch(() => []),
     ]);
     setSuggestions(sugs);
     setRules(ruleRows);
-    setCheckTypes(Array.isArray(types) ? types : []);
   }
 
   useEffect(() => {
@@ -332,11 +358,10 @@ export default function DutyAuditPanel({ api, wrap, setMsg, page: pageProp }) {
         if (cancelled) return;
         await refreshMaterials(code);
         if (cancelled) return;
-        await refreshReviews(code);
+        const nextReviewId = await refreshReviews(code);
         if (cancelled) return;
-        // 列表就绪后再拉当前审核单，避免空窗
-        const ctxId = loadCtx().reviewId;
-        if (ctxId && code) await loadReview(ctxId);
+        // 用 refreshReviews 同步返回的编号，不要再读可能滞后的 localStorage
+        if (nextReviewId && code) await loadReview(nextReviewId);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -347,7 +372,7 @@ export default function DutyAuditPanel({ api, wrap, setMsg, page: pageProp }) {
   }, [sceneCode]);
 
   useEffect(() => {
-    // 组织名录 / 规则管理不拉审核结果；审核页内嵌「审核结果」也要拉
+    // 组织结构管理 / 规则管理不拉审核结果；审核页内嵌「审核结果」也要拉
     if (page === "scenes" || page === "improve") return;
     if (!reviewId) {
       setReview(null);
@@ -489,7 +514,6 @@ export default function DutyAuditPanel({ api, wrap, setMsg, page: pageProp }) {
           deptNodes={deptNodes}
           rules={rules}
           suggestions={suggestions}
-          checkTypes={checkTypes}
           refreshImprove={refreshImprove}
           refreshOrg={refreshOrg}
         />

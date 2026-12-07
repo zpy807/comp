@@ -80,12 +80,12 @@ def test_agentic_gold_no_regression(tmp_path):
             f for f in findings if f.category == "suspended" and f.matter in vague_matters
         ]
         assert suspended_dup == []
-        # 多通道痕迹
+        # 多通道痕迹；风险等级由大模型/案情判定，不再按「重叠」类型强制为红
         overlap = [f for f in findings if f.category == "overlap"]
         assert overlap
         assert overlap[0].channels and len(overlap[0].channels) >= 2
         assert overlap[0].strategy_trace
-        assert overlap[0].severity == "red"
+        assert overlap[0].severity in {"red", "yellow"}
         assert overlap[0].needs_human
         assert overlap[0].review_hint
         # 预检与编排轨迹
@@ -127,11 +127,23 @@ def test_dual_channel_raises_confidence(tmp_path):
             score=0.95,
             strategy="graph_multi_lead",
         ),
+        StrategyHit(
+            finding_key="overlap:训练计划",
+            category="overlap",
+            matter="训练计划",
+            summary="智能体：双主，影响大",
+            departments=["A", "B"],
+            channel="agent",
+            confidence="high",
+            severity="red",
+            score=0.96,
+            strategy="audit_agent",
+        ),
     ]
     fused = fuse_hits(hits)
     assert len(fused) == 1
     assert fused[0].confidence == "high"
-    assert set(fused[0].channels) == {"structural", "graph"}
+    assert "agent" in set(fused[0].channels)
     assert fused[0].severity == "red"
 
 
@@ -159,6 +171,46 @@ def test_soft_only_forces_human():
     assert len(fused) == 1
     assert fused[0].needs_human is True
     assert fused[0].confidence in {"medium", "low"}
+    # 没有大模型给出的风险等级时，不按问题类型抬成红
+    assert fused[0].severity == "yellow"
+
+
+def test_severity_follows_llm_not_category():
+    """同一问题类型也可被模型判黄或判红，融合只认模型给出的等级。"""
+    import sys
+
+    sys.path.insert(0, str(ROOT / "packages"))
+    from duty_engine.fusion import fuse_hits
+    from duty_engine.types import StrategyHit
+
+    yellow_hit = StrategyHit(
+        finding_key="conflict:口径",
+        category="conflict",
+        matter="口径",
+        summary="表述略有出入，影响有限",
+        departments=["A"],
+        channel="agent",
+        confidence="high",
+        severity="yellow",
+        score=0.9,
+        strategy="audit_agent",
+    )
+    red_hit = StrategyHit(
+        finding_key="vague:空话",
+        category="vague",
+        matter="空话",
+        summary="多部门都写空话，出事难追责",
+        departments=["A", "B", "C"],
+        channel="agent",
+        confidence="high",
+        severity="red",
+        score=0.9,
+        strategy="audit_agent",
+    )
+    fused = fuse_hits([yellow_hit, red_hit])
+    by_cat = {f.category: f.severity for f in fused}
+    assert by_cat["conflict"] == "yellow"
+    assert by_cat["vague"] == "red"
 
 
 def test_drop_low_soft_overlap_and_vague_suspended_dup():

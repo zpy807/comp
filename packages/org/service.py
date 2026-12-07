@@ -697,12 +697,32 @@ class OrgService:
                 )
                 for ev in feedback:
                     self.session.delete(ev)
+                for event in (
+                    self.session.query(AuditEvent)
+                    .filter_by(audit_review_id=review.id)
+                    .all()
+                ):
+                    self.session.delete(event)
                 self.session.delete(review)
                 removed_reviews += 1
             elif kept != mids:
                 review.material_ids = kept
         self.session.flush()
         return removed_reviews
+
+    def _purge_scene_storage_dir(self, scene_id: int) -> bool:
+        """删掉 data/files/scene_{id} 整目录（权责清单、上传材料等）。"""
+        root = Path(__file__).resolve().parents[2]
+        folder = root / "data" / "files" / f"scene_{scene_id}"
+        if not folder.exists() or not folder.is_dir():
+            return False
+        try:
+            import shutil
+
+            shutil.rmtree(folder, ignore_errors=True)
+            return not folder.exists()
+        except OSError:
+            return False
 
     def _scrub_rules_for_nodes(self, scene_id: int, node_ids: set[int]) -> int:
         touched = 0
@@ -858,17 +878,30 @@ class OrgService:
         return self._delete_scene_row(scene)
 
     def _delete_scene_row(self, scene: OrgScene) -> dict[str, Any]:
-        roots = (
-            self.session.query(OrgNode)
-            .filter_by(scene_id=scene.id, parent_id=None)
-            .order_by(OrgNode.id)
-            .all()
-        )
+        """按依赖顺序清空该组织下全部业务数据，再删组织本身。"""
+        scene_id = scene.id
+        nodes = self.session.query(OrgNode).filter_by(scene_id=scene_id).all()
+        node_ids = {n.id for n in nodes}
+        # 子先于父，便于删除
+        ordered_node_ids: list[int] = []
+        for root in [n for n in nodes if n.parent_id is None]:
+            ordered_node_ids.extend(self._subtree_ids(root.id))
+        for n in nodes:
+            if n.id not in ordered_node_ids:
+                ordered_node_ids.append(n.id)
+
+        reviews = self.session.query(AuditReview).filter_by(scene_id=scene_id).all()
+        review_ids = [r.id for r in reviews]
+        batches = self.session.query(AuditBatch).filter_by(scene_id=scene_id).all()
+        batch_ids = [b.id for b in batches]
+        materials = self.session.query(Material).filter_by(scene_id=scene_id).all()
+        material_ids = {m.id for m in materials}
+
         summary = {
-            "scene_id": scene.id,
+            "scene_id": scene_id,
             "scene_code": scene.code,
             "scene_name": scene.name,
-            "deleted_node_ids": [],
+            "deleted_node_ids": list(ordered_node_ids),
             "deleted_materials": 0,
             "deleted_reviews": 0,
             "deleted_kb_documents": 0,
@@ -876,98 +909,99 @@ class OrgService:
             "deleted_suggestions": 0,
             "deleted_batches": 0,
             "deleted_duty_items": 0,
+            "deleted_feedback": 0,
+            "deleted_findings": 0,
+            "deleted_events": 0,
+            "deleted_topics": 0,
+            "deleted_storage_dir": False,
         }
-        for root in roots:
-            # 拆整套组织时允许连带下级
-            part = self.delete_node(root.id, allow_with_children=True)
-            summary["deleted_node_ids"].extend(part["deleted_node_ids"])
-            summary["deleted_materials"] += part["deleted_materials"]
-            summary["deleted_reviews"] += part["deleted_reviews"]
-            summary["deleted_kb_documents"] += part["deleted_kb_documents"]
 
-        # 无树节点时仍清知识库与场景附属数据
-        leftover_nodes = self.session.query(OrgNode).filter_by(scene_id=scene.id).all()
-        if leftover_nodes:
-            ids = {n.id for n in leftover_nodes}
-            material_info = self._purge_materials_for_nodes(ids)
-            summary["deleted_materials"] += material_info["deleted_materials"]
-            summary["deleted_reviews"] += self._purge_reviews_for_materials(
-                scene.id, material_info["material_ids"], ids
-            )
-            self._scrub_rules_for_nodes(scene.id, ids)
-            summary["deleted_kb_documents"] += self._purge_kb_for_nodes(
-                scene.id,
-                node_ids=ids,
-                material_filenames=material_info["filenames"],
-                wipe_all=True,
-            )
-            for n in leftover_nodes:
-                self.session.delete(n)
-        else:
-            summary["deleted_kb_documents"] += self._purge_kb_for_nodes(
-                scene.id,
-                node_ids=set(),
-                material_filenames=set(),
-                wipe_all=True,
-            )
-
-        rules = self.session.query(ReviewRule).filter_by(scene_id=scene.id).all()
-        summary["deleted_rules"] = len(rules)
-        for rule in rules:
-            self.session.delete(rule)
-        sugs = self.session.query(RuleSuggestion).filter_by(scene_id=scene.id).all()
-        summary["deleted_suggestions"] = len(sugs)
-        for sug in sugs:
-            self.session.delete(sug)
-        for topic in self.session.query(WorkTopic).filter_by(scene_id=scene.id).all():
-            self.session.delete(topic)
-        for ev in self.session.query(FeedbackEvent).filter_by(scene_id=scene.id).all():
-            self.session.delete(ev)
-        for review in self.session.query(AuditReview).filter_by(scene_id=scene.id).all():
-            review_id = review.id
-            for finding in (
-                self.session.query(Finding).filter_by(audit_review_id=review_id).all()
-            ):
+        # 1) 审核发现问题 / 操作记录（必须先于审核单、批次）
+        for rid in review_ids:
+            for finding in self.session.query(Finding).filter_by(audit_review_id=rid).all():
                 self.session.delete(finding)
-            for event in (
-                self.session.query(AuditEvent).filter_by(audit_review_id=review_id).all()
-            ):
+                summary["deleted_findings"] += 1
+            for event in self.session.query(AuditEvent).filter_by(audit_review_id=rid).all():
                 self.session.delete(event)
+                summary["deleted_events"] += 1
+        for bid in batch_ids:
+            for finding in self.session.query(Finding).filter_by(batch_id=bid).all():
+                self.session.delete(finding)
+                summary["deleted_findings"] += 1
+            for event in self.session.query(AuditEvent).filter_by(batch_id=bid).all():
+                self.session.delete(event)
+                summary["deleted_events"] += 1
+
+        # 2) 飞轮 / 待审反馈
+        for ev in self.session.query(FeedbackEvent).filter_by(scene_id=scene_id).all():
+            self.session.delete(ev)
+            summary["deleted_feedback"] += 1
+
+        # 3) 审核单、旧批次
+        for review in reviews:
             self.session.delete(review)
             summary["deleted_reviews"] += 1
-
-        # 旧批次及其发现、事件
-        batches = self.session.query(AuditBatch).filter_by(scene_id=scene.id).all()
         for batch in batches:
-            batch_id = batch.id
-            for finding in self.session.query(Finding).filter_by(batch_id=batch_id).all():
-                self.session.delete(finding)
-            for event in self.session.query(AuditEvent).filter_by(batch_id=batch_id).all():
-                self.session.delete(event)
             self.session.delete(batch)
             summary["deleted_batches"] += 1
 
-        for dept in self.session.query(Department).filter_by(scene_id=scene.id).all():
-            self.session.delete(dept)
-        for mat in self.session.query(Material).filter_by(scene_id=scene.id).all():
-            versions = self.session.query(MaterialVersion).filter_by(material_id=mat.id).all()
-            for ver in versions:
+        # 4) 规则、待审草稿、工作主题
+        rules = self.session.query(ReviewRule).filter_by(scene_id=scene_id).all()
+        summary["deleted_rules"] = len(rules)
+        for rule in rules:
+            self.session.delete(rule)
+        sugs = self.session.query(RuleSuggestion).filter_by(scene_id=scene_id).all()
+        summary["deleted_suggestions"] = len(sugs)
+        for sug in sugs:
+            self.session.delete(sug)
+        topics = self.session.query(WorkTopic).filter_by(scene_id=scene_id).all()
+        summary["deleted_topics"] = len(topics)
+        for topic in topics:
+            self.session.delete(topic)
+
+        # 5) 材料、版本、职责条目（含文件）
+        filenames = {m.filename for m in materials if m.filename}
+        for mid in material_ids:
+            for ver in self.session.query(MaterialVersion).filter_by(material_id=mid).all():
                 self._unlink_storage(ver.storage_path)
                 self.session.delete(ver)
-            for item in self.session.query(DutyItem).filter_by(material_id=mat.id).all():
+            for item in self.session.query(DutyItem).filter_by(material_id=mid).all():
                 self.session.delete(item)
                 summary["deleted_duty_items"] += 1
+        for mat in materials:
             self._unlink_storage(mat.storage_path)
             self.session.delete(mat)
             summary["deleted_materials"] += 1
-
-        # 兜底：仍挂在本组织下的职责条目
-        for item in self.session.query(DutyItem).filter_by(scene_id=scene.id).all():
+        for item in self.session.query(DutyItem).filter_by(scene_id=scene_id).all():
             self.session.delete(item)
             summary["deleted_duty_items"] += 1
+        if node_ids:
+            for item in (
+                self.session.query(DutyItem).filter(DutyItem.org_node_id.in_(node_ids)).all()
+            ):
+                self.session.delete(item)
+                summary["deleted_duty_items"] += 1
 
+        # 6) 知识库（文档、分块、任务、库本身）
+        summary["deleted_kb_documents"] = self._purge_kb_for_nodes(
+            scene_id,
+            node_ids=node_ids,
+            material_filenames=filenames,
+            wipe_all=True,
+        )
+
+        # 7) 组织树与旧部门表
+        for nid in ordered_node_ids:
+            row = self.session.get(OrgNode, nid)
+            if row is not None:
+                self.session.delete(row)
+        for dept in self.session.query(Department).filter_by(scene_id=scene_id).all():
+            self.session.delete(dept)
+
+        # 8) 组织记录 + 磁盘目录
         self.session.delete(scene)
         self.session.flush()
+        summary["deleted_storage_dir"] = self._purge_scene_storage_dir(scene_id)
         return summary
 
     def get_org_tree(self, scene_code: str, *, only_enabled: bool = False) -> list[dict[str, Any]]:

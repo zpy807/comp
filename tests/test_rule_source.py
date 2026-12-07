@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""规则来源三入口：归一与展示文案。"""
+"""规则来源四入口：归一与展示文案。"""
 
 from __future__ import annotations
 
@@ -20,19 +20,38 @@ def rule_source():
     return rs
 
 
-def test_canonicalize_three_buckets(rule_source):
+def test_canonicalize_four_buckets(rule_source):
     rs = rule_source
     assert rs.canonicalize_rule_source("manual") == "manual"
+    assert rs.canonicalize_rule_source("power_list") == "power_list"
     assert rs.canonicalize_rule_source("knowledge_base") == "knowledge_extract"
-    assert rs.canonicalize_rule_source("power_list") == "knowledge_extract"
     assert rs.canonicalize_rule_source("feedback_flywheel") == "feedback"
-    assert rs.rule_source_label("power_list") == "知识库/清单抽取"
-    assert rs.rule_source_label("feedback_flywheel") == "联审反馈提炼"
-    assert "待审台" in rs.rule_source_hint("knowledge_base")
-    assert "不自动生效" in rs.rule_source_hint("feedback")
+    assert rs.rule_source_label("power_list") == "清单导入"
+    assert rs.rule_source_label("knowledge_base") == "知识库抽取"
+    assert rs.rule_source_label("feedback_flywheel") == "飞轮"
+    assert rs.rule_source_label("manual") == "人工维护"
+    assert "权责清单" in rs.rule_source_hint("power_list")
+    assert "知识库" in rs.rule_source_hint("knowledge_base")
+    assert "人审反馈" in rs.rule_source_hint("feedback")
 
 
-def test_resolve_prefers_provenance_over_default_manual(rule_source):
+def test_resolve_prefers_entry_raw_power_list(rule_source):
+    rs = rule_source
+    # 旧数据：列上收成 knowledge_extract，但 provenance 留着 power_list
+    got = rs.resolve_rule_source(
+        source="knowledge_extract",
+        definition={
+            "provenance": {
+                "entry": "knowledge_extract",
+                "entry_raw": "power_list",
+            }
+        },
+    )
+    assert got == "power_list"
+    assert rs.rule_source_label(got) == "清单导入"
+
+
+def test_resolve_knowledge_when_no_raw(rule_source):
     rs = rule_source
     got = rs.resolve_rule_source(
         source="manual",
@@ -79,7 +98,6 @@ def test_accept_writes_source_on_rule(tmp_path, monkeypatch):
         headers=h,
     ).json()
 
-    # 人工直接新建正式规则
     created = client.post(
         "/api/scenes/src-sc/rules",
         json={
@@ -100,10 +118,8 @@ def test_accept_writes_source_on_rule(tmp_path, monkeypatch):
     assert created.status_code == 200, created.text
     rule = created.json()
     assert rule["source"] == "manual"
-    assert rule["source_label"] == "人工"
-    assert "直接生效" in rule["source_hint"]
+    assert rule["source_label"] == "人工维护"
 
-    # 待审草稿接受后继承来源
     from common.models import make_session_factory
     from duty_engine.rule_propose import create_suggestion, decide_suggestion
 
@@ -138,8 +154,44 @@ def test_accept_writes_source_on_rule(tmp_path, monkeypatch):
         session.commit()
         accepted_id = sug.accepted_rule_id
 
+        # 清单导入接受后应保留 power_list，不再收成 knowledge_extract
+        sug2 = create_suggestion(
+            session,
+            scene_id=scene.id,
+            source="power_list",
+            check_type="coverage",
+            proposed_scope_level="department",
+            proposed_scope_dept_ids=[dept["id"]],
+            proposed_scope_all_in_level=False,
+            definition={
+                "intent": "检查覆盖",
+                "decide": "无人主责则命中",
+                "look_for": ["覆盖"],
+                "pass_example": "有主责",
+                "fail_example": "无主责",
+                "evidence_need": "条目",
+                "coverage_matters": ["训练计划"],
+            },
+            source_refs=[
+                {
+                    "span_id": "旌德县县级权责清单.xlsx#sheet=旌德县&row=1",
+                    "quote": "参谋部|其他职权|训练计划",
+                }
+            ],
+            support_stats={"display_name": "清单覆盖规则"},
+            proposed_owner_dept_id=dept["id"],
+            proposed_rule_key="清单覆盖规则",
+        )
+        session.flush()
+        decide_suggestion(session, sug2.id, action="accept", actor="admin")
+        session.commit()
+        power_id = sug2.accepted_rule_id
+
     listed = client.get("/api/scenes/src-sc/rules", headers=h).json()
     accepted = next(r for r in listed if r["id"] == accepted_id)
     assert accepted["source"] == "feedback"
-    assert accepted["source_label"] == "联审反馈提炼"
-    assert "不自动生效" in accepted["source_hint"]
+    assert accepted["source_label"] == "飞轮"
+
+    power = next(r for r in listed if r["id"] == power_id)
+    assert power["source"] == "power_list"
+    assert power["source_label"] == "清单导入"

@@ -45,11 +45,47 @@ export const SOURCE_KIND_LABEL = {
   cross_check: "交叉检查",
 };
 
+/** 证据条上来源通道（材料原文旁的小标签） */
+export const EVIDENCE_CHANNEL_LABEL = {
+  agent: "材料原文",
+  llm: "材料原文",
+  structural: "结构规则",
+  graph: "关系图",
+  coverage: "覆盖检查",
+  kb: "知识库",
+};
+
 export const CONFIDENCE_LABEL = {
   high: "高",
   medium: "中",
   low: "低",
 };
+
+/** 风险分档：含义与判定口径（给人看） */
+export const SEVERITY_BAND = {
+  red: {
+    short: "红档",
+    title: "红档（高风险）",
+    meaning: "牵涉面大、易出事难追责、表述直接打架，或多部门主责冲突，应优先处理。",
+  },
+  yellow: {
+    short: "黄档",
+    title: "黄档（需复核）",
+    meaning: "需要改写或人工再看，但暂不至于立刻造成重大定责风险。",
+  },
+  green: {
+    short: "绿档",
+    title: "绿档（提示）",
+    meaning: "仅作提示，一般可关闭或确认例外。",
+  },
+};
+
+export function severityBandLabel(value) {
+  const v = String(value || "").trim().toLowerCase();
+  if (v === "red" || v === "红" || v === "红档") return SEVERITY_BAND.red;
+  if (v === "green" || v === "绿" || v === "绿档") return SEVERITY_BAND.green;
+  return SEVERITY_BAND.yellow;
+}
 
 export const STAGE_LABEL = {
   audit_agent: "智能体审核",

@@ -307,12 +307,12 @@ class ReviewService:
         return review
 
     def finalize_review(self, review_id: int, actor: str = "approver") -> AuditReview:
-        """生成报告门禁：每条问题都必须已人审（采纳 / 不采纳 / 改写采纳 / 例外）。"""
+        """生成报告门禁：每条问题都必须已人审（采纳 / 不采纳 / 改写采纳 / 例外）。
+        已定稿时允许重新生成（覆盖制品与哈希），便于报告模板升级后刷新下载件。
+        """
         review = self.session.get(AuditReview, review_id)
         if review is None:
             raise ValueError("review not found")
-        if review.status == "finalized":
-            raise ValueError("报告已生成并定稿")
         total = (
             self.session.query(Finding).filter_by(audit_review_id=review_id).count()
         )

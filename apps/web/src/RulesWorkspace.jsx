@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   DutyEmpty,
   DutyHero,
@@ -9,17 +9,22 @@ import {
   DutyToolbar,
 } from "./dutyUi.jsx";
 
-/** 内置兜底（接口未返回时用）；正式以服务端问题类型为准。 */
-const FALLBACK_TYPES = [
-  { code: "omission", label: "遗漏", hint: "未指定责任人", severity_default: "minor" },
-  { code: "vague", label: "模糊", hint: "不明确，无法定责", severity_default: "minor" },
-  { code: "broken_handoff", label: "流程不完整", hint: "业务流程不完整，没有端对端", severity_default: "minor" },
-  { code: "conflict", label: "冲突", hint: "责任描述冲突", severity_default: "major" },
-  { code: "coverage", label: "应管未管", hint: "该管的事项没人认领主责", severity_default: "minor" },
-  { code: "overlap", label: "重叠", hint: "同一事项多个主责", severity_default: "major" },
+/** 内置固定分类（与联审智能体口径一致；不再提供「问题类型」配置页）。 */
+const BUILTIN_CHECK_TYPES = [
+  { code: "omission", label: "遗漏", hint: "未指定责任人" },
+  { code: "vague", label: "模糊", hint: "不明确，无法定责" },
+  { code: "broken_handoff", label: "流程不完整", hint: "业务流程不完整，没有端对端" },
+  { code: "conflict", label: "冲突", hint: "责任描述冲突" },
+  { code: "coverage", label: "应管未管", hint: "该管的事项没人认领主责" },
+  { code: "overlap", label: "重叠", hint: "同一事项多个主责" },
+  { code: "hard_to_assign", label: "难定责", hint: "共同负责却未点名主责" },
+  { code: "suspended", label: "悬空职责", hint: "只有配合没有主责" },
 ];
 
-/** 新建规则时的内容模板（名称/查什么等）；问题类型来自配置。 */
+/** 待审队列分页：三千多条一次渲染会卡死页面 */
+const INBOX_PAGE_SIZE = 50;
+
+/** 新建规则时的内容模板；选模板会带上内置分类，表单不再强制选手填类型。 */
 export const RULE_PRESETS = [
   {
     name: "职责表述模糊",
@@ -77,17 +82,24 @@ export const RULE_PRESETS = [
   },
 ];
 
-/** 三入口来源：与后端 duty_engine.rule_source 对齐 */
+/** 四入口来源：与后端 duty_engine.rule_source 对齐 */
 const SOURCE_LABEL = {
-  manual: "人工",
-  knowledge_extract: "知识库/清单抽取",
-  knowledge_base: "知识库/清单抽取",
-  power_list: "知识库/清单抽取",
-  feedback: "联审反馈提炼",
-  feedback_flywheel: "联审反馈提炼",
+  manual: "人工维护",
+  power_list: "清单导入",
+  knowledge_extract: "知识库抽取",
+  knowledge_base: "知识库抽取",
+  feedback: "飞轮",
+  feedback_flywheel: "飞轮",
 };
 
-const SOURCE_HINT = {};
+const SOURCE_HINT = {
+  manual: "规则管理里手工新建或编辑",
+  power_list: "从权责清单文件抽出",
+  knowledge_extract: "从知识库文档抽出",
+  knowledge_base: "从知识库文档抽出",
+  feedback: "从人审反馈提炼",
+  feedback_flywheel: "从人审反馈提炼",
+};
 
 const SEVERITY_LABEL = {
   major: "较重",
@@ -109,48 +121,45 @@ function quoteFromRefs(refs) {
   return quotes[0] || "";
 }
 
-/** 规则卡片标题：优先短名；避免整段正文当标题且显示不全。 */
-function ruleDisplayTitle(name, checkType, intent, decide, typeLabelFn) {
-  const type = typeLabelFn(checkType) || "规则";
-  const n = String(name || "").trim();
-  const looksLikeDump =
-    !n ||
-    n.startsWith("文档抽取") ||
-    n.length > 36 ||
-    n === String(intent || "").trim() ||
-    n === String(decide || "").trim();
-  if (!looksLikeDump) return n;
-  const raw = String(decide || intent || "")
-    .replace(/^检查[^：:]*[：:]/, "")
-    .replace(/^根据人审反馈沉淀口径[：:]/, "")
-    .trim();
-  const snippet = raw.slice(0, 22);
-  if (!snippet) return `${type}`;
-  return `${type}：${snippet}${raw.length > 22 ? "…" : ""}`;
+/** 从出处里抽出清单/文档文件名，例如 旌德县县级权责清单.xlsx#sheet=... */
+function fileFromRefs(refs) {
+  const list = Array.isArray(refs) ? refs : [];
+  for (const r of list) {
+    const span = String((r && (r.span_id || r.ref || r.doc_id)) || "").trim();
+    if (!span) continue;
+    const base = span.split("#")[0].trim();
+    if (base && /\.[A-Za-z0-9]+$/.test(base)) return base;
+  }
+  return "";
 }
 
 function sourceSummary(ruleOrSug, { isSuggestion = false } = {}) {
+  const prov = ruleOrSug.provenance || (ruleOrSug.definition || {}).provenance || {};
   const key =
     ruleOrSug.source_canon ||
+    (prov.entry_raw || "") ||
     ruleOrSug.source ||
-    (ruleOrSug.provenance || {}).entry ||
-    ((ruleOrSug.definition || {}).provenance || {}).entry ||
+    prov.entry ||
     "";
   const entry =
     ruleOrSug.source_label ||
     SOURCE_LABEL[key] ||
-    (isSuggestion ? key || "未知" : ruleOrSug.created_by ? `人工（${ruleOrSug.created_by}）` : "人工");
-  const hint = ruleOrSug.source_hint || SOURCE_HINT[key] || SOURCE_HINT[ruleOrSug.source] || "";
-  const quote = isSuggestion
-    ? quoteFromRefs(ruleOrSug.source_refs)
-    : quoteFromRefs(
-        (ruleOrSug.provenance || (ruleOrSug.definition || {}).provenance || {}).source_refs || []
-      );
+    (isSuggestion ? key || "未知" : ruleOrSug.created_by ? `人工维护（${ruleOrSug.created_by}）` : "人工维护");
+  const refs = isSuggestion
+    ? ruleOrSug.source_refs
+    : prov.source_refs || [];
+  const file = fileFromRefs(refs);
+  const hint =
+    file ||
+    ruleOrSug.source_hint ||
+    SOURCE_HINT[key] ||
+    SOURCE_HINT[ruleOrSug.source] ||
+    "";
+  const quote = quoteFromRefs(refs);
   return { entry, hint, quote };
 }
 
 function RuleCard({
-  title,
   typeLabel,
   statusLabel,
   statusTone,
@@ -172,7 +181,6 @@ function RuleCard({
     <article className="rw-rule">
       <header className="rw-rule__head">
         <div className="rw-rule__titles">
-          <h3 className="rw-rule__title">{title}</h3>
           <div className="rw-rule__tags">
             <DutyPill tone={statusTone}>{statusLabel}</DutyPill>
             <DutyPill>{typeLabel}</DutyPill>
@@ -246,14 +254,6 @@ const emptyForm = {
   evidence_need: "必须引用职责原文短句",
 };
 
-const emptyTypeForm = {
-  code: "",
-  label: "",
-  hint: "",
-  severity_default: "minor",
-  sort_order: 100,
-};
-
 export function RulesWorkspace({
   api,
   wrap,
@@ -262,7 +262,6 @@ export function RulesWorkspace({
   deptNodes,
   rules,
   suggestions,
-  checkTypes,
   refreshImprove,
   refreshOrg,
 }) {
@@ -272,10 +271,9 @@ export function RulesWorkspace({
   const [batchIncludeChildren, setBatchIncludeChildren] = useState(true);
   const [inboxDeptFilter, setInboxDeptFilter] = useState("");
   const [inboxIncludeChildren, setInboxIncludeChildren] = useState(true);
+  const [inboxPage, setInboxPage] = useState(1);
   const [form, setForm] = useState(emptyForm);
   const [manualForm, setManualForm] = useState({ ...emptyForm, source_ref: "人工维护" });
-  const [typeForm, setTypeForm] = useState(emptyTypeForm);
-  const [editingTypeId, setEditingTypeId] = useState(null);
   const [selectedSug, setSelectedSug] = useState(null);
   const [rejectNote, setRejectNote] = useState("范围或表述不当");
   const [powerExtractRules, setPowerExtractRules] = useState(true);
@@ -284,17 +282,8 @@ export function RulesWorkspace({
   const powerFileRef = useRef(null);
 
   const nodes = deptNodes || [];
-  const typeRows = useMemo(() => {
-    const rows = Array.isArray(checkTypes) && checkTypes.length ? checkTypes : FALLBACK_TYPES;
-    return [...rows].sort((a, b) => (a.sort_order || 100) - (b.sort_order || 100) || (a.id || 0) - (b.id || 0));
-  }, [checkTypes]);
-  const enabledTypes = useMemo(() => typeRows.filter((t) => t.enabled !== false), [typeRows]);
-
   const typeLabel = (code) =>
-    typeRows.find((t) => t.code === code)?.label || code || "未分类";
-  const typeHint = (code) => typeRows.find((t) => t.code === code)?.hint || "";
-  const typeSeverity = (code) =>
-    typeRows.find((t) => t.code === code)?.severity_default || "minor";
+    BUILTIN_CHECK_TYPES.find((t) => t.code === code)?.label || code || "未分类";
 
   const enabledCount = (rules || []).filter((r) => r.enabled).length;
   const pendingCount = (suggestions || []).filter((s) => s.status === "pending").length;
@@ -399,6 +388,18 @@ export function RulesWorkspace({
     });
   }, [pendingSugs, inboxDeptFilter, inboxChildIdSet]);
 
+  const inboxPageCount = Math.max(1, Math.ceil(visiblePendingSugs.length / INBOX_PAGE_SIZE) || 1);
+  const pagedPendingSugs = useMemo(() => {
+    const page = Math.min(Math.max(inboxPage, 1), inboxPageCount);
+    const start = (page - 1) * INBOX_PAGE_SIZE;
+    return visiblePendingSugs.slice(start, start + INBOX_PAGE_SIZE);
+  }, [visiblePendingSugs, inboxPage, inboxPageCount]);
+
+  // 筛选变化时回到第一页，避免停在空白页
+  useEffect(() => {
+    setInboxPage(1);
+  }, [inboxDeptFilter, inboxIncludeChildren, pendingSugs.length]);
+
   function setField(key, value) {
     setForm((prev) => ({ ...prev, [key]: value }));
   }
@@ -414,12 +415,11 @@ export function RulesWorkspace({
       setter((prev) => ({ ...prev, preset: "" }));
       return;
     }
-    const hasType = enabledTypes.some((t) => t.code === p.check_type);
     setter((prev) => ({
       ...prev,
       preset: name,
       name: p.name,
-      check_type: hasType ? p.check_type : enabledTypes[0]?.code || p.check_type,
+      check_type: p.check_type || "vague",
       intent: p.intent,
       decide: p.decide,
       look_for: p.look_for,
@@ -428,12 +428,17 @@ export function RulesWorkspace({
     }));
   }
 
+  function resolveCheckType(from = form) {
+    const code = String(from.check_type || "").trim();
+    if (BUILTIN_CHECK_TYPES.some((t) => t.code === code)) return code;
+    return "vague";
+  }
+
   function buildDefinition(from = form, sourceRef = "人工新建") {
     const look = String(from.look_for || "")
       .split(/[,，、\n]/)
       .map((x) => x.trim())
       .filter(Boolean);
-    const severity = typeSeverity(from.check_type);
     return {
       intent: from.intent.trim() || from.name.trim(),
       applies_when: ["材料出现相关职责表述时"],
@@ -446,7 +451,8 @@ export function RulesWorkspace({
       fail_example: from.fail_example.trim() || "",
       exceptions: [],
       decide: from.decide.trim() || `若违反「${from.name}」则记为${typeLabel(from.check_type)}`,
-      severity,
+      // 发现问题后的风险等级由审核大模型逐条判定，规则本身不再套类型严重度
+      severity: "minor",
       evidence_need: from.evidence_need.trim() || "必须引用职责原文短句",
       detectors:
         from.check_type === "vague"
@@ -470,11 +476,10 @@ export function RulesWorkspace({
     if (!manualForm.owner_dept_id) throw new Error("请选择归属部门");
     if (!manualForm.intent.trim()) throw new Error("请填写「查什么」");
     if (!manualForm.decide.trim()) throw new Error("请填写「怎样算违规」");
-    if (!manualForm.check_type) throw new Error("请选择问题类型");
     const owner = Number(manualForm.owner_dept_id);
     const r = await api.createManualRuleSuggestion(sceneCode, {
       name: manualForm.name.trim(),
-      check_type: manualForm.check_type,
+      check_type: resolveCheckType(manualForm),
       owner_dept_id: owner,
       intent: manualForm.intent.trim(),
       decide: manualForm.decide.trim(),
@@ -482,7 +487,7 @@ export function RulesWorkspace({
       pass_example: manualForm.pass_example.trim(),
       fail_example: manualForm.fail_example.trim(),
       evidence_need: manualForm.evidence_need.trim() || "必须引用职责原文短句",
-      severity: typeSeverity(manualForm.check_type),
+      severity: "minor",
       source_ref: (manualForm.source_ref || "").trim() || "人工维护",
     });
     if (r.status && r.status !== "pending") {
@@ -491,7 +496,6 @@ export function RulesWorkspace({
     setMsg(`已提交待审：${manualForm.name.trim()}`);
     setManualForm({
       ...emptyForm,
-      check_type: enabledTypes[0]?.code || "vague",
       source_ref: "人工维护",
     });
     await refreshImprove();
@@ -571,22 +575,6 @@ export function RulesWorkspace({
     return parts.join(" · ");
   }
 
-  function resetTypeEditor() {
-    setEditingTypeId(null);
-    setTypeForm(emptyTypeForm);
-  }
-
-  function startEditType(t) {
-    setEditingTypeId(t.id);
-    setTypeForm({
-      code: t.code,
-      label: t.label || "",
-      hint: t.hint || "",
-      severity_default: t.severity_default || "minor",
-      sort_order: t.sort_order ?? 100,
-    });
-  }
-
   return (
     <DutyPage>
       <DutyHero
@@ -594,7 +582,6 @@ export function RulesWorkspace({
         stats={[
           { value: enabledCount, label: "生效中" },
           { value: pendingCount, label: "待审" },
-          { value: enabledTypes.length, label: "问题类型" },
         ]}
       />
 
@@ -602,11 +589,10 @@ export function RulesWorkspace({
         left={
           <DutySeg
             value={tab}
-            onChange={setTab}
+            onChange={(id) => setTab(id === "types" ? "library" : id)}
             options={[
               { id: "library", label: "正式规则库" },
               { id: "inbox", label: `待审队列${pendingCount ? ` · ${pendingCount}` : ""}` },
-              { id: "types", label: "问题类型" },
               { id: "manual", label: "手工维护" },
               { id: "extract", label: "知识库抽取" },
               { id: "power", label: "从权责清单导入" },
@@ -680,7 +666,6 @@ export function RulesWorkspace({
                   return (
                     <RuleCard
                       key={r.id}
-                      title={ruleDisplayTitle(r.name || r.rule_key, r.check_type, d.intent, d.decide, typeLabel)}
                       typeLabel={typeLabel(r.check_type)}
                       statusLabel={r.enabled ? "生效中" : "已失效"}
                       statusTone={r.enabled ? "ok" : "danger"}
@@ -741,21 +726,15 @@ export function RulesWorkspace({
                 placeholder="例如：职责表述模糊"
               />
             </label>
-
-            <label>
-              问题类型
-              <select value={form.check_type} onChange={(e) => setField("check_type", e.target.value)}>
-                {enabledTypes.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.label}
-                    {c.hint ? ` — ${c.hint}` : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {typeHint(form.check_type) ? (
-              <p className="rw-field-tip">{typeHint(form.check_type)}</p>
-            ) : null}
+            {form.preset ? (
+              <p className="rw-field-tip">
+                选用模板后按内置分类「{typeLabel(resolveCheckType(form))}」归档；联审具体报什么问题仍由大模型判定。
+              </p>
+            ) : (
+              <p className="rw-field-tip">
+                不必选手填问题类型；未选模板时默认按「模糊」归档，联审分类由大模型按材料判定。
+              </p>
+            )}
 
             <label>
               归属部门
@@ -829,177 +808,30 @@ export function RulesWorkspace({
                   if (!form.owner_dept_id) throw new Error("请选择归属部门");
                   if (!form.intent.trim()) throw new Error("请填写「查什么」");
                   if (!form.decide.trim()) throw new Error("请填写「怎样算违规」");
-                  if (!form.check_type) throw new Error("请选择问题类型");
                   const owner = Number(form.owner_dept_id);
                   const name = form.name.trim();
+                  const checkType = resolveCheckType(form);
                   await api.createRule(sceneCode, {
                     // 覆盖代号默认=名称；始终下级覆盖上级
                     rule_key: name,
                     name,
-                    check_type: form.check_type,
+                    check_type: checkType,
                     owner_dept_id: owner,
                     scope_level: "department",
                     scope_dept_ids: [owner],
                     scope_all_in_level: false,
                     overrides_parent: true,
                     enabled: true,
-                    definition: buildDefinition(form, "人工新建"),
+                    definition: buildDefinition({ ...form, check_type: checkType }, "人工新建"),
                   });
                   setMsg("规则已创建并生效");
-                  setForm({
-                    ...emptyForm,
-                    check_type: enabledTypes[0]?.code || "vague",
-                  });
+                  setForm({ ...emptyForm });
                   await refreshImprove();
                 })
               }
             >
               创建并生效
             </button>
-          </aside>
-        </div>
-      )}
-
-      {tab === "types" && (
-        <div className="du-body has-side rw-layout">
-          <DutyPanel className="du-stage">
-            {!typeRows.length ? (
-              <DutyEmpty title="还没有问题类型" />
-            ) : (
-              <div className="rw-rule-list">
-                {typeRows.map((t) => (
-                  <article key={t.id || t.code} className="rw-rule">
-                    <header className="rw-rule__head">
-                      <div className="rw-rule__titles">
-                        <h3 className="rw-rule__title">{t.label}</h3>
-                        <div className="rw-rule__tags">
-                          <DutyPill tone={t.enabled === false ? "danger" : "ok"}>
-                            {t.enabled === false ? "已停用" : "启用"}
-                          </DutyPill>
-                          <DutyPill tone="muted">{t.code}</DutyPill>
-                          <DutyPill>
-                            {SEVERITY_LABEL[t.severity_default] || t.severity_default || "一般"}
-                          </DutyPill>
-                          {t.is_builtin ? <DutyPill tone="muted">内置</DutyPill> : null}
-                        </div>
-                      </div>
-                      <div className="rw-rule__actions">
-                        <button type="button" className="ghost" onClick={() => startEditType(t)}>
-                          编辑
-                        </button>
-                        <button
-                          type="button"
-                          className="ghost"
-                          onClick={() =>
-                            wrap(async () => {
-                              await api.patchRuleCheckType(t.id, { enabled: !t.enabled });
-                              setMsg(t.enabled ? `已停用「${t.label}」` : `已启用「${t.label}」`);
-                              await refreshImprove();
-                            })
-                          }
-                        >
-                          {t.enabled === false ? "启用" : "停用"}
-                        </button>
-                        <button
-                          type="button"
-                          className="ghost"
-                          onClick={() =>
-                            wrap(async () => {
-                              if (!window.confirm(`确定删除问题类型「${t.label}」？`)) return;
-                              await api.deleteRuleCheckType(t.id);
-                              setMsg(`已删除「${t.label}」`);
-                              if (editingTypeId === t.id) resetTypeEditor();
-                              await refreshImprove();
-                            })
-                          }
-                        >
-                          删除
-                        </button>
-                      </div>
-                    </header>
-                    <p className="rw-rule__intent">{t.hint || "（无说明）"}</p>
-                  </article>
-                ))}
-              </div>
-            )}
-          </DutyPanel>
-
-          <aside className="card du-side rw-side">
-            <div className="od-kicker">{editingTypeId ? "编辑" : "新增"}</div>
-            <h3>{editingTypeId ? "编辑问题类型" : "新增问题类型"}</h3>
-            <label>
-              编码
-              <input
-                value={typeForm.code}
-                disabled={!!editingTypeId}
-                onChange={(e) => setTypeForm((p) => ({ ...p, code: e.target.value }))}
-                placeholder="英文，如 delay_handoff"
-              />
-            </label>
-            <label>
-              名称
-              <input
-                value={typeForm.label}
-                onChange={(e) => setTypeForm((p) => ({ ...p, label: e.target.value }))}
-                placeholder="中文名，如 交接延误"
-              />
-            </label>
-            <label>
-              说明
-              <input
-                value={typeForm.hint}
-                onChange={(e) => setTypeForm((p) => ({ ...p, hint: e.target.value }))}
-                placeholder="一句话解释这类问题"
-              />
-            </label>
-            <label>
-              默认严重度
-              <select
-                value={typeForm.severity_default}
-                onChange={(e) => setTypeForm((p) => ({ ...p, severity_default: e.target.value }))}
-              >
-                <option value="minor">一般</option>
-                <option value="major">较重</option>
-              </select>
-            </label>
-            <button
-              type="button"
-              className="primary"
-              onClick={() =>
-                wrap(async () => {
-                  if (!typeForm.label.trim()) throw new Error("请填写名称");
-                  if (editingTypeId) {
-                    await api.patchRuleCheckType(editingTypeId, {
-                      label: typeForm.label.trim(),
-                      hint: typeForm.hint.trim(),
-                      severity_default: typeForm.severity_default,
-                      sort_order: Number(typeForm.sort_order) || 100,
-                    });
-                    setMsg("问题类型已更新");
-                  } else {
-                    if (!typeForm.code.trim()) throw new Error("请填写编码");
-                    await api.createRuleCheckType({
-                      code: typeForm.code.trim(),
-                      label: typeForm.label.trim(),
-                      hint: typeForm.hint.trim(),
-                      severity_default: typeForm.severity_default,
-                      sort_order: Number(typeForm.sort_order) || 100,
-                      enabled: true,
-                    });
-                    setMsg("问题类型已创建");
-                  }
-                  resetTypeEditor();
-                  await refreshImprove();
-                })
-              }
-            >
-              {editingTypeId ? "保存修改" : "创建"}
-            </button>
-            {editingTypeId ? (
-              <button type="button" className="ghost" onClick={resetTypeEditor}>
-                取消编辑
-              </button>
-            ) : null}
           </aside>
         </div>
       )}
@@ -1012,7 +844,10 @@ export function RulesWorkspace({
                 按组织
                 <select
                   value={inboxDeptFilter}
-                  onChange={(e) => setInboxDeptFilter(e.target.value)}
+                  onChange={(e) => {
+                    setInboxDeptFilter(e.target.value);
+                    setInboxPage(1);
+                  }}
                 >
                   <option value="">全部组织节点</option>
                   {nodes.map((n) => (
@@ -1042,7 +877,7 @@ export function RulesWorkspace({
                   type="button"
                   className="primary"
                   disabled={visiblePendingSugs.length === 0}
-                  title={`将当前列表 ${visiblePendingSugs.length} 条接受生效`}
+                  title={`将当前筛选下全部 ${visiblePendingSugs.length} 条接受生效（不只是本页）`}
                   onClick={() => wrap(() => batchDecideVisiblePending("accept"))}
                 >
                   批量生效（{visiblePendingSugs.length}）
@@ -1051,7 +886,7 @@ export function RulesWorkspace({
                   type="button"
                   className="ghost"
                   disabled={visiblePendingSugs.length === 0}
-                  title={`将当前列表 ${visiblePendingSugs.length} 条拒绝`}
+                  title={`将当前筛选下全部 ${visiblePendingSugs.length} 条拒绝（不只是本页）`}
                   onClick={() => wrap(() => batchDecideVisiblePending("reject"))}
                 >
                   批量拒绝（{visiblePendingSugs.length}）
@@ -1064,14 +899,16 @@ export function RulesWorkspace({
               <DutyEmpty title="该组织下没有待审规则" />
             ) : (
               <div className="rw-rule-list">
-                {visiblePendingSugs.map((s) => {
+                {pagedPendingSugs.map((s) => {
                   const d = s.definition || {};
                   const src = sourceSummary(s, { isSuggestion: true });
-                  const title = ruleDisplayTitle(s.name, s.check_type, d.intent, d.decide, typeLabel);
+                  const shortLabel =
+                    String(d.intent || s.name || typeLabel(s.check_type) || "规则")
+                      .trim()
+                      .slice(0, 40) || "规则";
                   return (
                     <RuleCard
                       key={s.id}
-                      title={title}
                       typeLabel={typeLabel(s.check_type)}
                       statusLabel="待审"
                       statusTone="warn"
@@ -1098,7 +935,7 @@ export function RulesWorkspace({
                             onClick={() =>
                               wrap(async () => {
                                 await api.decideRuleSuggestion(s.id, "accept");
-                                setMsg(`已接受并生效：${title}`);
+                                setMsg(`已接受并生效：${shortLabel}`);
                                 await refreshImprove();
                               })
                             }
@@ -1129,6 +966,31 @@ export function RulesWorkspace({
                 })}
               </div>
             )}
+
+            {visiblePendingSugs.length > INBOX_PAGE_SIZE ? (
+              <div className="rw-pager">
+                <button
+                  type="button"
+                  className="ghost"
+                  disabled={inboxPage <= 1}
+                  onClick={() => setInboxPage((p) => Math.max(1, p - 1))}
+                >
+                  上一页
+                </button>
+                <span className="rw-field-tip" style={{ margin: 0 }}>
+                  第 {inboxPage} / {inboxPageCount} 页（每页 {INBOX_PAGE_SIZE} 条，共 {visiblePendingSugs.length} 条）
+                </span>
+                <button
+                  type="button"
+                  className="ghost"
+                  disabled={inboxPage >= inboxPageCount}
+                  onClick={() => setInboxPage((p) => Math.min(inboxPageCount, p + 1))}
+                >
+                  下一页
+                </button>
+              </div>
+            ) : null}
+
             {selectedSug ? (
               <div className="rw-reject-bar">
                 <span>拒绝待审稿</span>
@@ -1156,6 +1018,7 @@ export function RulesWorkspace({
           </DutyPanel>
         </div>
       )}
+
 
       {tab === "manual" && (
         <div className="du-body rw-layout">
@@ -1186,24 +1049,15 @@ export function RulesWorkspace({
                 placeholder="例如：职责表述模糊"
               />
             </label>
-
-            <label>
-              问题类型
-              <select
-                value={manualForm.check_type}
-                onChange={(e) => setManualField("check_type", e.target.value)}
-              >
-                {enabledTypes.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.label}
-                    {c.hint ? ` — ${c.hint}` : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {typeHint(manualForm.check_type) ? (
-              <p className="rw-field-tip">{typeHint(manualForm.check_type)}</p>
-            ) : null}
+            {manualForm.preset ? (
+              <p className="rw-field-tip">
+                选用模板后按内置分类「{typeLabel(resolveCheckType(manualForm))}」归档；联审具体报什么问题仍由大模型判定。
+              </p>
+            ) : (
+              <p className="rw-field-tip">
+                不必选手填问题类型；未选模板时默认按「模糊」归档，联审分类由大模型按材料判定。
+              </p>
+            )}
 
             <label>
               归属部门

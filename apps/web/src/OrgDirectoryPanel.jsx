@@ -1,7 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
 
-const SAMPLE_ORG = "docs/samples/army-military-region/org/organization-directory.csv";
-
 const LEVEL_LABEL = {
   root: "根",
   department: "部门",
@@ -273,7 +271,7 @@ export default function OrgDirectoryPanel({
   const [childCode, setChildCode] = useState("");
   const [childLevel, setChildLevel] = useState("department");
   const [showChildForm, setShowChildForm] = useState(false);
-  const [sheet, setSheet] = useState(null); // import | outline | scene
+  const [sheet, setSheet] = useState(null); // outline | scene
   const [outlineText, setOutlineText] = useState(OUTLINE_HINT);
   const [outlineReplace, setOutlineReplace] = useState(false);
   const [chartScale, setChartScale] = useState(1);
@@ -446,6 +444,19 @@ export default function OrgDirectoryPanel({
     if (!ok) return;
     // 按编号删，避免空编码/编码冲突时删错或请求打空
     const result = await api.deleteSceneById(scene.id);
+    // 删的是当前正在看的组织时，先清掉本地记住的审核单，
+    // 避免切到别的组织还去拉已删的 review → 报 review not found
+    try {
+      const raw = JSON.parse(localStorage.getItem("duty-audit-context") || "{}") || {};
+      if (raw.sceneCode === scene.code || raw.sceneCode === result.scene_code) {
+        localStorage.setItem(
+          "duty-audit-context",
+          JSON.stringify({ ...raw, sceneCode: "", reviewId: null })
+        );
+      }
+    } catch {
+      /* ignore */
+    }
     await refreshScenes?.();
     const next = (await api.listScenes().catch(() => [])) || [];
     const removedCode = result.scene_code ?? scene.code;
@@ -460,7 +471,13 @@ export default function OrgDirectoryPanel({
     }
     setSheet(null);
     setMsg(
-      `已删除组织「${label}」：节点 ${result.deleted_node_ids?.length || 0}，材料 ${result.deleted_materials || 0}，规则 ${result.deleted_rules || 0}，知识库文档 ${result.deleted_kb_documents || 0}`
+      `已删除组织「${label}」及其全部关联数据：` +
+        `节点 ${result.deleted_node_ids?.length || 0}，` +
+        `材料 ${result.deleted_materials || 0}，` +
+        `审核单 ${result.deleted_reviews || 0}，` +
+        `规则 ${result.deleted_rules || 0}，` +
+        `待审草稿 ${result.deleted_suggestions || 0}，` +
+        `知识库文档 ${result.deleted_kb_documents || 0}`
     );
   }
 
@@ -479,7 +496,7 @@ export default function OrgDirectoryPanel({
       <header className="od-hero">
         <div className="od-hero__text">
           <div className="od-kicker">组织结构</div>
-          <h2 className="od-title">组织名录</h2>
+          <h2 className="od-title">组织结构管理</h2>
         </div>
         <div className="od-stats">
           <div className="od-stat">
@@ -527,9 +544,6 @@ export default function OrgDirectoryPanel({
           <button type="button" className="ghost" onClick={expandAll}>
             全部展开
           </button>
-          <button type="button" className="ghost" onClick={() => setSheet("import")}>
-            导入
-          </button>
           <button type="button" className="ghost" onClick={() => setSheet("outline")}>
             整树录入
           </button>
@@ -555,26 +569,9 @@ export default function OrgDirectoryPanel({
           {!orgTree.length && (
             <div className="od-empty">
               <div className="od-empty__title">还没有组织结构</div>
-              <p>可以导入样例、上传 CSV、粘贴缩进大纲；权责清单建部门请到「规则管理」。</p>
+              <p>可粘贴缩进大纲整树录入，或从空根开始手工维护；权责清单补部门请到「规则管理」。</p>
               <div className="actions">
-                <button
-                  type="button"
-                  className="primary"
-                  onClick={() =>
-                    wrap(async () => {
-                      const code = await ensureScene("army-military-region", "示例·某陆军军区");
-                      await api.importOrg(code, SAMPLE_ORG);
-                      await refreshOrg(code);
-                      setMsg("已导入样例组织名录");
-                    })
-                  }
-                >
-                  导入样例
-                </button>
-                <button type="button" className="ghost" onClick={() => setSheet("import")}>
-                  上传 CSV
-                </button>
-                <button type="button" className="ghost" onClick={() => setSheet("outline")}>
+                <button type="button" className="primary" onClick={() => setSheet("outline")}>
                   粘贴大纲
                 </button>
                 <button
@@ -801,51 +798,6 @@ export default function OrgDirectoryPanel({
         <div className="od-sheet" role="dialog" aria-modal="true">
           <button type="button" className="od-sheet__mask" aria-label="关闭" onClick={() => setSheet(null)} />
           <div className="od-sheet__panel card">
-            {sheet === "import" && (
-              <>
-                <h3>导入组织名录</h3>
-                <div className="actions">
-                  <button
-                    type="button"
-                    className="primary"
-                    onClick={() =>
-                      wrap(async () => {
-                        const code = await ensureScene("army-military-region", "示例·某陆军军区");
-                        await api.importOrg(code, SAMPLE_ORG);
-                        await refreshOrg(code);
-                        setSheet(null);
-                        setMsg("已导入样例组织名录");
-                      })
-                    }
-                  >
-                    导入样例
-                  </button>
-                  <label className="ghost od-file-btn">
-                    选择 CSV 文件
-                    <input
-                      type="file"
-                      accept=".csv,text/csv,text/plain"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        e.target.value = "";
-                        if (!file) return;
-                        wrap(async () => {
-                          const code = await ensureScene();
-                          const r = await api.importOrgFile(code, file);
-                          await refreshOrg(code);
-                          setSheet(null);
-                          setMsg(`已导入 ${r.imported} 条`);
-                        });
-                      }}
-                    />
-                  </label>
-                  <button type="button" className="ghost" onClick={() => setSheet(null)}>
-                    取消
-                  </button>
-                </div>
-              </>
-            )}
-
             {sheet === "outline" && (
               <>
                 <h3>整树录入</h3>

@@ -178,6 +178,7 @@ export function makeApi(authHeader) {
       {
         extractRules = true,
         forceCreateOrg = false,
+        inferOrgHierarchy = true,
       } = {}
     ) => {
       const fd = new FormData();
@@ -185,6 +186,7 @@ export function makeApi(authHeader) {
       // 权责清单只补组织、抽规则，不进材料库
       fd.append("extract_rules", String(extractRules));
       fd.append("force_create_org", String(forceCreateOrg));
+      fd.append("infer_org_hierarchy", String(inferOrgHierarchy));
       const r = await fetch(
         `/api/scenes/${encodeURIComponent(sceneCode)}/bootstrap-from-power-list-file`,
         {
@@ -200,7 +202,10 @@ export function makeApi(authHeader) {
       req(`/api/scenes/${encodeURIComponent(sceneCode)}/bootstrap-from-power-list`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({
+          infer_org_hierarchy: true,
+          ...body,
+        }),
       }),
     createOrgNode: (sceneCode, body) =>
       req(`/api/scenes/${encodeURIComponent(sceneCode)}/org-nodes`, {

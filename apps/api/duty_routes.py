@@ -186,6 +186,8 @@ class PowerListBootstrapIn(BaseModel):
     extract_rules: bool = True
     force_create_org: bool = False
     replace_materials: bool = False
+    # 默认开启：用大模型推断部门上下级并改挂
+    infer_org_hierarchy: bool = True
 
 
 class RuleSuggestionDecideIn(BaseModel):
@@ -401,6 +403,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
                     extract_rules=body.extract_rules,
                     force_create_org=body.force_create_org,
                     replace_materials=body.replace_materials,
+                    infer_org_hierarchy=body.infer_org_hierarchy,
                 )
             except Exception as exc:
                 raise HTTPException(400, f"权责清单冷启动失败：{exc}") from exc
@@ -412,6 +415,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
         scene_code: str,
         extract_rules: Annotated[bool, Form()] = True,
         force_create_org: Annotated[bool, Form()] = False,
+        infer_org_hierarchy: Annotated[bool, Form()] = True,
         file: UploadFile = File(...),
         authorization: Annotated[str | None, Header()] = None,
         x_api_key: Annotated[str | None, Header()] = None,
@@ -444,6 +448,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
                         extract_rules=extract_rules,
                         force_create_org=force_create_org,
                         replace_materials=False,
+                        infer_org_hierarchy=infer_org_hierarchy,
                     )
                 except Exception as exc:
                     raise HTTPException(400, f"权责清单冷启动失败：{exc}") from exc
@@ -484,6 +489,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
                     extract_rules=True,
                     force_create_org=body.force_create_org,
                     replace_materials=False,
+                    infer_org_hierarchy=body.infer_org_hierarchy,
                 )
             except Exception as exc:
                 raise HTTPException(400, f"权责清单抽规则失败：{exc}") from exc

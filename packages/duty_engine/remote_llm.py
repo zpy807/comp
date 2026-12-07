@@ -40,27 +40,34 @@ def audit_agent_mode() -> str:
 
 
 def resolve_runtime_config() -> RuntimeConfig | None:
-    """优先环境变量；没有密钥则返回 None。"""
-    api_key = (
-        os.getenv("DUTY_LLM_API_KEY")
-        or os.getenv("DEEPSEEK_API_KEY")
-        or os.getenv("SILICONFLOW_API_KEY")
-        or ""
-    ).strip()
-    if not api_key:
+    """优先环境变量；没有密钥则返回 None。两家都配时用 DeepSeek，地址跟所选厂家走。"""
+    duty_key = (os.getenv("DUTY_LLM_API_KEY") or "").strip()
+    deepseek_key = (os.getenv("DEEPSEEK_API_KEY") or "").strip()
+    silicon_key = (os.getenv("SILICONFLOW_API_KEY") or "").strip()
+    if duty_key:
+        api_key = duty_key
+        base = (
+            os.getenv("DUTY_LLM_BASE_URL")
+            or os.getenv("DEEPSEEK_BASE_URL")
+            or "https://api.deepseek.com/v1"
+        )
+        model = os.getenv("DUTY_LLM_MODEL") or "deepseek-chat"
+    elif deepseek_key:
+        api_key = deepseek_key
+        base = os.getenv("DEEPSEEK_BASE_URL") or "https://api.deepseek.com/v1"
+        model = os.getenv("DUTY_LLM_MODEL") or "deepseek-chat"
+    elif silicon_key:
+        api_key = silicon_key
+        base = os.getenv("SILICONFLOW_BASE_URL") or "https://api.siliconflow.cn/v1"
+        model = os.getenv("SILICONFLOW_MODEL") or "deepseek-ai/DeepSeek-V3"
+    else:
         return None
-    base = (
-        os.getenv("DUTY_LLM_BASE_URL")
-        or os.getenv("DEEPSEEK_BASE_URL")
-        or "https://api.deepseek.com/v1"
-    ).rstrip("/")
-    model = os.getenv("DUTY_LLM_MODEL") or "deepseek-chat"
     return RuntimeConfig(
         model_id="duty-remote",
         model_name=model,
         model_type="KnowledgeQA",
         source="remote",
-        base_url=base,
+        base_url=base.rstrip("/"),
         api_key=api_key,
         provider=os.getenv("DUTY_LLM_PROVIDER") or "openai-compatible",
     )

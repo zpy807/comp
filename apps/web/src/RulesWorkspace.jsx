@@ -279,6 +279,7 @@ export function RulesWorkspace({
   const [selectedSug, setSelectedSug] = useState(null);
   const [rejectNote, setRejectNote] = useState("范围或表述不当");
   const [powerExtractRules, setPowerExtractRules] = useState(true);
+  const [powerInferHierarchy, setPowerInferHierarchy] = useState(true);
   const [powerBusy, setPowerBusy] = useState(false);
   const powerFileRef = useRef(null);
 
@@ -1341,6 +1342,14 @@ export function RulesWorkspace({
               />
               生成覆盖/重叠规则草稿（待审，不直接启用）
             </label>
+            <label className="od-check">
+              <input
+                type="checkbox"
+                checked={powerInferHierarchy}
+                onChange={(e) => setPowerInferHierarchy(e.target.checked)}
+              />
+              智能推断组织层级（大模型识别上下级；失败时仍按扁平挂根）
+            </label>
             <div className="actions" style={{ marginTop: 16 }}>
               <input
                 ref={powerFileRef}
@@ -1358,14 +1367,23 @@ export function RulesWorkspace({
                       const r = await api.bootstrapFromPowerListFile(sceneCode, file, {
                         extractRules: powerExtractRules,
                         forceCreateOrg: true,
+                        inferOrgHierarchy: powerInferHierarchy,
                       });
                       if (typeof refreshOrg === "function") await refreshOrg(sceneCode);
                       await refreshImprove();
                       const orgCreated = r?.org?.created ?? 0;
                       const parents = r?.parse?.parent_count ?? 0;
                       const pending = r?.rules?.pending ?? 0;
+                      const hier = r?.org?.hierarchy;
+                      const hierNote =
+                        hier?.applied
+                          ? `，已推断层级${hier.reparented ? `（改挂 ${hier.reparented}）` : ""}`
+                          : powerInferHierarchy
+                            ? "，层级推断未生效（已扁平挂根）"
+                            : "";
                       setMsg(
                         `权责清单已导入：新建/补齐组织 ${orgCreated} 个节点，解析主项 ${parents} 条` +
+                          hierNote +
                           (powerExtractRules ? `，待审规则 ${pending} 条` : "") +
                           "（未写入材料库）"
                       );

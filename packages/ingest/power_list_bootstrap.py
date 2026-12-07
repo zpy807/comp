@@ -40,11 +40,12 @@ def bootstrap_from_power_list(
     extract_rules: bool = True,
     force_create_org: bool = False,
     replace_materials: bool = False,
+    infer_org_hierarchy: bool = True,
 ) -> dict[str, Any]:
     """
     从权责/职责清单冷启动（xlsx / docx / pdf / csv / 目录）。
     - 无组织时建部门节点（挂牌进 aliases；富表科室进处室）
-    - 有组织时按主名/别名对齐
+    - 有组织时按主名/别名对齐；可选大模型推断上下级并改挂
     - 默认只抽规则草稿；ingest_items=True 时才按部门写材料（供脚本/联调，规则管理页不用）
     - 可选：生成 coverage/overlap 规则建议
     """
@@ -89,10 +90,44 @@ def bootstrap_from_power_list(
         if merged:
             sec["offices"] = merged
 
+    hierarchy_rows = None
+    hierarchy_meta: dict[str, Any] = {"applied": False, "requested": bool(infer_org_hierarchy)}
+    if infer_org_hierarchy and sections:
+        try:
+            from duty_engine.power_list_org_hierarchy import infer_org_hierarchy as _infer_org
+
+            dept_names = [
+                (sec.get("primary") or "").strip()
+                for sec in sections
+                if (sec.get("primary") or "").strip()
+            ]
+            inferred = _infer_org(dept_names, path=path)
+            if inferred and inferred.get("rows"):
+                hierarchy_rows = list(inferred["rows"])
+                hierarchy_meta = {
+                    "applied": True,
+                    "requested": True,
+                    "source": inferred.get("source") or "llm",
+                    "row_count": len(hierarchy_rows),
+                }
+            else:
+                hierarchy_meta["reason"] = "empty_or_unavailable"
+        except Exception as exc:
+            hierarchy_meta["error"] = str(exc)
+
     org = OrgService(session)
     org_result = org.ensure_org_from_power_sections(
-        scene, sections, force_create=force_create_org
+        scene,
+        sections,
+        force_create=force_create_org,
+        hierarchy_rows=hierarchy_rows,
     )
+    # 汇总推断摘要（写入失败时 ensure 仍可能扁平成功）
+    org_hier = dict(org_result.get("hierarchy") or {})
+    org_hier.update(hierarchy_meta)
+    if hierarchy_rows is None:
+        org_hier["applied"] = False
+    org_result["hierarchy"] = org_hier
     dept_node_ids: dict[str, int] = dict(org_result.get("dept_node_ids") or {})
 
     # 条目部门名 → 节点（含别名回写主名）

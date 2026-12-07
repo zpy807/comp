@@ -1066,32 +1066,90 @@ class OrgService:
         sections: list[dict[str, Any]],
         *,
         force_create: bool = False,
+        hierarchy_rows: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """
         从权责清单部门段对齐/补齐组织树。
-        清单里有、树里没有的部门（及处室）一律自动新建；已有的只对齐别名。
+        清单里有、树里没有的部门（及处室）一律自动新建；已有的合并别名。
+        hierarchy_rows 可选：[{name, parent_name, level_type}]，用于按推断层级挂接/改挂。
         force_create 保留兼容，行为与「缺则建」一致。
         """
         root = self.ensure_root(scene)
         created = 0
         matched = 0
         updated_aliases = 0
+        reparented = 0
         unmatched: list[str] = []
         mapping: dict[str, int] = {}
 
-        build = force_create or not self.has_department_nodes(scene)
-        for i, sec in enumerate(sections):
+        # name -> section
+        sec_by_name: dict[str, dict[str, Any]] = {}
+        for sec in sections:
             primary = (sec.get("primary") or "").strip()
-            if not primary:
+            if primary:
+                sec_by_name[primary] = sec
+
+        parent_by_name: dict[str, str] = {}
+        level_by_name: dict[str, str] = {}
+        for row in hierarchy_rows or []:
+            name = str(row.get("name") or "").strip()
+            if not name or name not in sec_by_name:
                 continue
+            parent_by_name[name] = str(row.get("parent_name") or "").strip()
+            lv = str(row.get("level_type") or "department").strip() or "department"
+            if lv not in {"department", "office"}:
+                lv = "department"
+            level_by_name[name] = lv
+
+        # 处理顺序：有层级表时按父先于子；否则保持 sections 原序
+        if hierarchy_rows:
+            ordered_names: list[str] = []
+            seen_names: set[str] = set()
+
+            def _place(n: str) -> None:
+                if n in seen_names or n not in sec_by_name:
+                    return
+                p = parent_by_name.get(n) or ""
+                if p:
+                    _place(p)
+                if n not in seen_names:
+                    seen_names.add(n)
+                    ordered_names.append(n)
+
+            for n in sec_by_name:
+                _place(n)
+            for n in sec_by_name:
+                if n not in seen_names:
+                    ordered_names.append(n)
+        else:
+            ordered_names = list(sec_by_name.keys())
+
+        build = force_create or not self.has_department_nodes(scene)
+        name_to_node: dict[str, OrgNode] = {root.name: root}
+
+        def _resolve_parent(primary: str) -> OrgNode:
+            parent_name = parent_by_name.get(primary) or ""
+            if not parent_name:
+                return root
+            parent = name_to_node.get(parent_name)
+            if parent is None:
+                parent = self.find_node_by_name_or_alias(scene, parent_name)
+            if parent is None:
+                return root
+            return parent
+
+        for i, primary in enumerate(ordered_names):
+            sec = sec_by_name[primary]
             aliases = [a for a in list(sec.get("aliases") or []) if a and a != primary]
+            desired_level = level_by_name.get(primary) or "department"
+            parent = _resolve_parent(primary)
+
             node = self.find_node_by_name_or_alias(scene, primary)
             if node is None:
                 for a in aliases:
                     node = self.find_node_by_name_or_alias(scene, a)
                     if node is not None:
                         break
-            # 树里没有就建在根下，不因「已有别的部门」而跳过
             if node is None:
                 code = _auto_code(primary, i + 1)
                 while (
@@ -1101,23 +1159,23 @@ class OrgService:
                     is not None
                 ):
                     code = _auto_code(primary, i + 1000 + created)
+                path = f"{parent.path_cache}/{primary}" if parent.path_cache else primary
                 node = OrgNode(
                     scene_id=scene.id,
-                    parent_id=root.id,
+                    parent_id=parent.id,
                     code=code,
                     name=primary,
-                    level_type="department",
+                    level_type=desired_level,
                     aliases=aliases,
                     enabled=True,
                     sort_order=i,
-                    path_cache=f"{root.path_cache}/{primary}" if root.path_cache else primary,
+                    path_cache=path,
                 )
                 self.session.add(node)
                 self.session.flush()
                 created += 1
             else:
                 matched += 1
-                # 合并挂牌别名
                 existing = list(node.aliases or [])
                 merged = list(existing)
                 for a in aliases:
@@ -1129,11 +1187,29 @@ class OrgService:
                     node.aliases = merged
                     updated_aliases += 1
                     self.session.flush()
+                # 已有节点：按推断改挂（防环失败则保持原样）
+                need_move = node.parent_id != parent.id and node.id != root.id
+                need_level = (node.level_type or "") != desired_level
+                if need_move or need_level:
+                    try:
+                        self.update_node(
+                            node.id,
+                            parent_id=parent.id if need_move else None,
+                            move_parent=need_move,
+                            level_type=desired_level if need_level else None,
+                        )
+                        if need_move:
+                            reparented += 1
+                        node = self.session.get(OrgNode, node.id) or node
+                    except ValueError:
+                        unmatched.append(primary)
+
+            name_to_node[primary] = node
             mapping[primary] = node.id
             for a in aliases:
                 mapping.setdefault(a, node.id)
 
-            # 责任科室 → 处室节点（挂在部门下）；没有就建
+            # 责任科室 → 处室节点（挂在部门下）
             for oi, office_name in enumerate(sec.get("offices") or []):
                 office_name = (office_name or "").strip()
                 if not office_name or office_name == node.name:
@@ -1143,6 +1219,21 @@ class OrgService:
                     .filter_by(scene_id=scene.id, parent_id=node.id, name=office_name)
                     .one_or_none()
                 )
+                if office is None:
+                    # 可能已挂在别处：按名查找后改挂到本部门下
+                    office = self.find_node_by_name_or_alias(scene, office_name)
+                    if office is not None and office.id != root.id:
+                        try:
+                            self.update_node(
+                                office.id,
+                                parent_id=node.id,
+                                move_parent=True,
+                                level_type="office",
+                            )
+                            reparented += 1
+                            office = self.session.get(OrgNode, office.id) or office
+                        except ValueError:
+                            office = None
                 if office is None:
                     ocode = _auto_code(office_name, created + oi + 1)
                     while (
@@ -1170,6 +1261,7 @@ class OrgService:
                     created += 1
                 if office is not None:
                     mapping[office_name] = office.id
+                    name_to_node[office_name] = office
 
         self.session.flush()
         return {
@@ -1177,9 +1269,15 @@ class OrgService:
             "created": created,
             "matched": matched,
             "updated_aliases": updated_aliases,
+            "reparented": reparented,
             "unmatched": unmatched,
             "dept_node_ids": mapping,
             "root_id": root.id,
+            "hierarchy": {
+                "applied": bool(hierarchy_rows),
+                "reparented": reparented,
+                "row_count": len(hierarchy_rows or []),
+            },
         }
 
 

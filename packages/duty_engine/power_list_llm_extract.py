@@ -67,6 +67,22 @@ def _read_plaintext(path: Path, limit: int = 12000) -> str:
             text = "\n".join((page.extract_text() or "") for page in reader.pages)
         except Exception:
             text = path.read_bytes()[:limit].decode("utf-8", errors="ignore")
+    elif suffix in {".xlsx", ".xlsm"}:
+        try:
+            import openpyxl
+
+            wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
+            lines: list[str] = []
+            for ws in wb.worksheets:
+                for row in ws.iter_rows(values_only=True):
+                    cells = [str(c).strip() for c in row if c is not None and str(c).strip()]
+                    if cells:
+                        lines.append(" | ".join(cells))
+                    if sum(len(x) for x in lines) >= limit:
+                        break
+            text = "\n".join(lines)
+        except Exception:
+            text = ""
     else:
         text = path.read_text(encoding="utf-8", errors="ignore")
     return text[:limit]

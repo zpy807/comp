@@ -1,0 +1,69 @@
+{
+  "fixtures": [
+    {
+      "id": "F01",
+      "file": "01_县教育体育局_职责清单报送稿.docx",
+      "department": "县教育体育局",
+      "planted_issues": [
+        "conflict",
+        "vague"
+      ]
+    }
+  ],
+  "scenario": {
+    "id": "S1",
+    "name": "县教育体育局：冲突与模糊组合",
+    "materials": [
+      "01_县教育体育局_职责清单报送稿.docx"
+    ],
+    "upload_hint": "挂到县教育体育局",
+    "must_hit": [
+      {
+        "category": "conflict",
+        "reason": "先主责后否定",
+        "matter": "对密切接触未成年人的单位未履行查询义务，或者招用、继续聘用具有相关违法犯罪记录人员的处罚",
+        "departments": [
+          "县教育体育局"
+        ],
+        "evidence_contains_any": [
+          "主责办理「对密切接触未成年人的单位未履行查询义务，或者招用、继续聘用具有相关违法犯罪记录人员的处罚」",
+          "不得由本局作为主责"
+        ]
+      },
+      {
+        "category": "vague",
+        "reason": "空泛表述",
+        "departments": [
+          "县教育体育局"
+        ],
+        "evidence_contains_any": [
+          "有关",
+          "相关",
+          "配合做好"
+        ]
+      }
+    ],
+    "should_hit": [],
+    "must_not_hit": []
+  },
+  "meta": {
+    "batch_id": "r10_b10",
+    "round": 10,
+    "scenario": 10,
+    "name": "县教育体育局：冲突与模糊组合",
+    "difficulty": "中",
+    "difficulty_tier": "hard",
+    "focus": "冲突+模糊",
+    "source_list": "旌德县2025年权责清单/旌德县县级权责清单.xlsx",
+    "material_dir": "docs/职责清单_实验数据/旌德县_职责审查测试材料/test/r10_b10",
+    "engine_categories": [
+      "overlap",
+      "vague",
+      "broken_handoff",
+      "hard_to_assign",
+      "omission",
+      "coverage",
+      "conflict"
+    ]
+  }
+}

@@ -85,6 +85,12 @@ def _match_must_not(findings: list[Finding], spec: dict) -> Finding | None:
             depts = list(f.departments or [])
             if dept not in depts and dept not in _finding_blob(f):
                 continue
+        want_depts = spec.get("departments") or []
+        if want_depts:
+            have = set(f.departments or [])
+            blob = _finding_blob(f)
+            if not any(d in have or d in blob for d in want_depts):
+                continue
         return f
     return None
 

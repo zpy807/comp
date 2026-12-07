@@ -14,8 +14,10 @@ const DUTY_PAGES = new Set([
 ])
 
 const page = computed(() => {
-  const raw = String(route.params.page || 'workbench')
-  return DUTY_PAGES.has(raw) ? raw : 'workbench'
+  const raw = String(route.params.page || 'batches')
+  // 旧「工作台 / 难定责」入口并入审核页
+  if (raw === 'workbench' || raw === 'assign') return 'batches'
+  return DUTY_PAGES.has(raw) ? raw : 'batches'
 })
 
 const dutyUrl = computed(() => {

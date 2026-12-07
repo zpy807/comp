@@ -72,9 +72,11 @@ def wrap_generation(
                 model=model,
                 duration=duration,
                 sections=[
-                    RecordSection("Input", str(input_payload)[:8000]),
-                    RecordSection("Output", (str(output) if output is not None else "")[:8000]),
+                    RecordSection("Purpose", call_purpose or name),
+                    RecordSection("Input", str(input_payload)),
+                    RecordSection("Output", str(output) if output is not None else ""),
                 ],
                 error=error,
+                purpose=call_purpose or name,
             ),
         )

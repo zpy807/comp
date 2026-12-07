@@ -1,0 +1,59 @@
+{
+  "fixtures": [
+    {
+      "id": "F01",
+      "file": "01_清河县农业农村局_职责清单报送稿.docx",
+      "department": "清河县农业农村局",
+      "planted_issues": [
+        "conflict"
+      ]
+    }
+  ],
+  "scenario": {
+    "id": "S1",
+    "name": "农业：先主责后否定",
+    "materials": [
+      "01_清河县农业农村局_职责清单报送稿.docx"
+    ],
+    "upload_hint": "挂清河县农业农村局",
+    "must_hit": [
+      {
+        "category": "conflict",
+        "reason": "前后冲突",
+        "matter": "对销售不合格食用农产品行为的处罚",
+        "departments": [
+          "清河县农业农村局"
+        ],
+        "evidence_contains_any": [
+          "主责对「对销售不合格食用农产品行为的处罚」",
+          "不得作为本局主责"
+        ]
+      }
+    ],
+    "should_hit": [],
+    "must_not_hit": []
+  },
+  "meta": {
+    "batch_id": "web_b05",
+    "name": "农业：先主责后否定",
+    "difficulty": "易",
+    "focus": "冲突",
+    "source_list": "web-freestyle（非旌德权责清单）",
+    "style_refs": [
+      "东平县市场监管局与县直部门职责边界公告（公开网页写法）",
+      "苍溪县市场监督管理局责任清单（三定条目口吻）",
+      "冠县住房和城乡建设局主要职责（公开网页）",
+      "贡觉县/拉萨市应急管理局三定职责分工表述"
+    ],
+    "material_dir": "docs/职责清单_实验数据/旌德县_职责审查测试材料/test/web_b05",
+    "engine_categories": [
+      "overlap",
+      "vague",
+      "broken_handoff",
+      "hard_to_assign",
+      "omission",
+      "coverage",
+      "conflict"
+    ]
+  }
+}

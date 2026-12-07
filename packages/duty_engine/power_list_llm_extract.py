@@ -146,6 +146,7 @@ def llm_extract_power_list_items(
             ],
             temperature=0.1,
             max_tokens=4096,
+            purpose="power_list_llm_extract",
         )
         rows = _parse_json_array(message_content(resp))
 

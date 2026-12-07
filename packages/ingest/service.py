@@ -1,14 +1,42 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from pathlib import Path
 
 from sqlalchemy.orm import Session
 
 from common.adapters import FileStore, Parser
-from common.models import AuditBatch, AuditEvent, DutyItem, Material, MaterialVersion, OrgNode
+from common.models import AuditBatch, AuditEvent, DutyItem, Material, MaterialVersion, OrgNode, OrgScene
 from ingest.diff import diff_item_snapshots
 from org.service import OrgService
+
+
+def guess_department_from_filename(filename: str) -> str:
+    """从常见报送文件名里抽出部门名，例如 01_县卫生健康委员会_职责清单报送稿.docx。"""
+    stem = Path(filename or "").stem
+    stem = re.sub(r"^[\d]+[_\-．.\s]+", "", stem)
+    for suf in (
+        "_职责清单报送稿",
+        "-职责清单报送稿",
+        "_职责清单",
+        "-职责清单",
+        "职责清单报送稿",
+        "职责清单",
+    ):
+        if stem.endswith(suf):
+            stem = stem[: -len(suf)]
+            break
+    stem = stem.strip(" _-")
+    try:
+        from ingest.power_list_universal import guess_department_name
+
+        hinted = guess_department_name(filename=filename or "")
+        if hinted:
+            return hinted
+    except Exception:
+        pass
+    return stem
 
 
 def _snapshot(items: list[DutyItem]) -> list[dict]:
@@ -34,6 +62,87 @@ class IngestService:
         self.parser = parser
         self.file_store = file_store
         self.org = OrgService(session)
+
+    def resolve_org_node_for_upload(
+        self,
+        *,
+        scene: OrgScene,
+        filename: str,
+        preferred_org_node_id: int | None = None,
+    ) -> tuple[int, list[str]]:
+        """按文件名找/建部门节点，避免选错归属或覆盖成「看不见新增」。"""
+        notes: list[str] = []
+        guessed = guess_department_from_filename(filename)
+        nodes = (
+            self.session.query(OrgNode)
+            .filter_by(scene_id=scene.id, enabled=True)
+            .order_by(OrgNode.id.asc())
+            .all()
+        )
+        by_name = {n.name: n for n in nodes}
+
+        def _root() -> OrgNode:
+            root = next((n for n in nodes if n.level_type == "root"), None)
+            if root is None:
+                root = next((n for n in nodes if n.parent_id is None), None)
+            if root is None:
+                root = self.org.create_node(
+                    scene.code,
+                    code="root",
+                    name=scene.name or "组织根",
+                    level_type="root",
+                )
+                self.session.flush()
+                nodes.append(root)
+            return root
+
+        target: OrgNode | None = None
+        if guessed and guessed in by_name:
+            target = by_name[guessed]
+            notes.append(f"已按文件名归到「{guessed}」")
+        elif guessed:
+            # 模糊：文件名包含节点名，或节点名包含文件名
+            for n in nodes:
+                if n.level_type == "root":
+                    continue
+                if guessed in n.name or n.name in guessed:
+                    target = n
+                    notes.append(f"已按文件名匹配到「{n.name}」")
+                    break
+            if target is None:
+                root = _root()
+                code = f"n-{abs(hash(guessed)) % 10_000_000}"
+                # 编码冲突时换一个
+                while any(n.code == code for n in nodes):
+                    code = f"n-{abs(hash(code + guessed)) % 10_000_000}"
+                target = self.org.create_node(
+                    scene.code,
+                    code=code,
+                    name=guessed,
+                    level_type="department",
+                    parent_id=root.id,
+                )
+                self.session.flush()
+                notes.append(f"组织树里没有「{guessed}」，已自动新建并入库")
+        elif preferred_org_node_id is not None:
+            target = self.session.get(OrgNode, preferred_org_node_id)
+            if target is None or target.scene_id != scene.id:
+                raise ValueError("所选归属部门不存在")
+            notes.append(f"已按所选归属「{target.name}」入库")
+        else:
+            raise ValueError("请选择归属部门，或使用带部门名的文件名（如：县市场监督管理局_职责清单.docx）")
+
+        if (
+            preferred_org_node_id is not None
+            and target is not None
+            and int(preferred_org_node_id) != int(target.id)
+        ):
+            pref = self.session.get(OrgNode, preferred_org_node_id)
+            pref_name = pref.name if pref is not None else str(preferred_org_node_id)
+            notes.append(f"所选「{pref_name}」与文件不符，已改归「{target.name}」")
+
+        assert target is not None
+        return int(target.id), notes
 
     def ingest_file(
         self,

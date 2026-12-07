@@ -1,0 +1,64 @@
+{
+  "fixtures": [
+    {
+      "id": "F01",
+      "file": "01_清河县审计局_职责清单报送稿.docx",
+      "department": "清河县审计局",
+      "planted_issues": []
+    },
+    {
+      "id": "F02",
+      "file": "02_清河县司法局_职责清单报送稿.docx",
+      "department": "清河县司法局",
+      "planted_issues": []
+    }
+  ],
+  "scenario": {
+    "id": "S1",
+    "name": "审计+司法：双干净",
+    "materials": [
+      "01_清河县审计局_职责清单报送稿.docx",
+      "02_清河县司法局_职责清单报送稿.docx"
+    ],
+    "upload_hint": "分别挂清河县审计局、清河县司法局",
+    "must_hit": [],
+    "should_hit": [],
+    "must_not_hit": [
+      {
+        "category": "overlap",
+        "reason": "无共用主责"
+      },
+      {
+        "category": "vague",
+        "reason": "条目清晰"
+      },
+      {
+        "category": "conflict",
+        "reason": "无矛盾"
+      }
+    ]
+  },
+  "meta": {
+    "batch_id": "web_b12",
+    "name": "审计+司法：双干净",
+    "difficulty": "易",
+    "focus": "双干净对照",
+    "source_list": "web-freestyle（非旌德权责清单）",
+    "style_refs": [
+      "东平县市场监管局与县直部门职责边界公告（公开网页写法）",
+      "苍溪县市场监督管理局责任清单（三定条目口吻）",
+      "冠县住房和城乡建设局主要职责（公开网页）",
+      "贡觉县/拉萨市应急管理局三定职责分工表述"
+    ],
+    "material_dir": "docs/职责清单_实验数据/旌德县_职责审查测试材料/test/web_b12",
+    "engine_categories": [
+      "overlap",
+      "vague",
+      "broken_handoff",
+      "hard_to_assign",
+      "omission",
+      "coverage",
+      "conflict"
+    ]
+  }
+}

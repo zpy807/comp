@@ -1,4 +1,0 @@
-[    1767ms] [INFO] Autofocus processing was blocked because a document already has a focused element. @ http://127.0.0.1:5174/platform/creatChat:1
-[    5252ms] [LOG] [Mention] loadMentionItems called with query:  append: false @ http://127.0.0.1:5174/src/components/Input-field.vue?t=1796279006823:1224
-[    5289ms] [LOG] [Mention] searchKnowledge response: {success: true, data: Array(4), total: 4, has_more: false, $httpStatus: 200} @ http://127.0.0.1:5174/src/components/Input-field.vue?t=1796279006823:1408
-[    5292ms] [LOG] [Mention] Total items: 7 {kbItems: 3, fileItems: 4, tagItems: 0, mcpItems: 0, skillItems: 0} @ http://127.0.0.1:5174/src/components/Input-field.vue?t=1796279006823:1469

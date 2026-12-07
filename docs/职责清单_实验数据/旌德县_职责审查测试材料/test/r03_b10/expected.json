@@ -1,0 +1,69 @@
+{
+  "fixtures": [
+    {
+      "id": "F01",
+      "file": "01_县市场监督管理局_职责清单报送稿.docx",
+      "department": "县市场监督管理局",
+      "planted_issues": [
+        "conflict",
+        "vague"
+      ]
+    }
+  ],
+  "scenario": {
+    "id": "S1",
+    "name": "县市场监督管理局：冲突与模糊组合",
+    "materials": [
+      "01_县市场监督管理局_职责清单报送稿.docx"
+    ],
+    "upload_hint": "挂到县市场监督管理局",
+    "must_hit": [
+      {
+        "category": "conflict",
+        "reason": "先主责后否定",
+        "matter": "对未经许可，擅自设立文物商店、经营文物拍卖的拍卖企业，或者擅自从事文物的商业经营活动的处罚",
+        "departments": [
+          "县市场监督管理局"
+        ],
+        "evidence_contains_any": [
+          "主责办理「对未经许可，擅自设立文物商店、经营文物拍卖的拍卖企业，或者擅自从事文物的商业经营活动的处罚」",
+          "不得由本局作为主责"
+        ]
+      },
+      {
+        "category": "vague",
+        "reason": "空泛表述",
+        "departments": [
+          "县市场监督管理局"
+        ],
+        "evidence_contains_any": [
+          "有关",
+          "相关",
+          "配合做好"
+        ]
+      }
+    ],
+    "should_hit": [],
+    "must_not_hit": []
+  },
+  "meta": {
+    "batch_id": "r03_b10",
+    "round": 3,
+    "scenario": 10,
+    "name": "县市场监督管理局：冲突与模糊组合",
+    "difficulty": "中",
+    "difficulty_tier": "easy",
+    "focus": "冲突+模糊",
+    "source_list": "旌德县2025年权责清单/旌德县县级权责清单.xlsx",
+    "material_dir": "docs/职责清单_实验数据/旌德县_职责审查测试材料/test/r03_b10",
+    "engine_categories": [
+      "overlap",
+      "vague",
+      "broken_handoff",
+      "hard_to_assign",
+      "omission",
+      "coverage",
+      "conflict"
+    ]
+  }
+}

@@ -85,6 +85,16 @@
                     <AssistantButton data-guide="assistant-entry" class="assistant-sidebar-entry" icon-only :icon-size="18"
                         :label="assistantName" :active="assistantStore.visible" @click="assistantStore.toggle()" />
                 </t-tooltip>
+                <t-tooltip :content="t('menu.chatHistory')" placement="right">
+                    <div class="menu_item" :class="{ menu_item_active: historyDialogVisible }"
+                        @click="openHistoryDialog" :aria-label="t('menu.chatHistory')">
+                        <div class="menu_item-box">
+                            <div class="menu_icon">
+                                <t-icon name="history" size="18px" />
+                            </div>
+                        </div>
+                    </div>
+                </t-tooltip>
             </div>
             <div class="menu_box" :class="{ 'menu_box--sticky': item.children && !uiStore.sidebarCollapsed }"
                 v-for="(item, index) in topMenuItems" :key="index">
@@ -100,6 +110,12 @@
                             </div>
                             <template v-if="!uiStore.sidebarCollapsed">
                                 <span class="menu_title" :title="item.title">{{ item.title }}</span>
+                                <t-icon
+                                    v-if="item.path === 'duty-audit'"
+                                    class="menu-duty-caret"
+                                    :name="dutyMenuExpanded ? 'chevron-down' : 'chevron-right'"
+                                    size="14px"
+                                />
                                 <span v-if="item.path === 'organizations' && orgStore.totalPendingJoinRequestCount > 0"
                                     class="menu-pending-badge"
                                     :title="t('organization.settings.pendingJoinRequestsBadge')">{{
@@ -120,20 +136,15 @@
                         </div>
                     </div>
                 </t-tooltip>
-            </div>
-
-            <!-- 职责审核子菜单 / 历史会话 -->
-            <div class="submenu" v-if="!uiStore.sidebarCollapsed">
-                <template v-if="isDutySection">
-                    <div class="timeline_header session-list-row session-list-row--flat">
-                        <span class="session-list-row__body">
-                            <span class="timeline_header-label">{{ t('menu.dutyAudit') }}</span>
-                        </span>
-                    </div>
+                <!-- 职责审核的子项：紧挨父菜单下方缩进挂着，不甩到侧栏底部 -->
+                <div
+                    v-if="item.path === 'duty-audit' && dutyMenuExpanded && !uiStore.sidebarCollapsed"
+                    class="submenu submenu--duty-nested"
+                >
                     <div
                         v-for="child in dutyMenuChildren"
                         :key="child.path"
-                        class="submenu_item_p session-chat-row"
+                        class="submenu_item_p session-chat-row duty-submenu-item"
                         :class="{ 'session-chat-row--active': isDutyChildActive(child.path) }"
                         @click="gotopage(child.path)"
                     >
@@ -143,97 +154,181 @@
                             </div>
                         </div>
                     </div>
-                </template>
-                <template v-else>
-                <!-- Stable, always-mounted source filter: reserving its row here
-                     (instead of embedding it in the first date group, which
-                     appears/disappears while a bucket loads) prevents the
-                     top-right control from jumping when switching session type. -->
-                <div v-if="showSessionSourceFilter && !batchMode" class="session-list-scope-header">
-                    <SessionSourceFilter inline :emphasized="sessionScopeFilterPinned" :sources="sessionSourceOptions"
-                        :current="activeSessionBucketKey" @select="switchSessionBucket" />
                 </div>
-                <template v-if="sessionListBooting && !hasAnySession">
-                    <div v-for="n in 4" :key="'skel-' + n" class="submenu_item_p session-chat-row">
-                        <div class="session-list-row session-list-row--flat">
-                            <t-skeleton animation="gradient" class="session-list-row__body"
-                                :row-col="[{ width: '100%', height: '14px' }]" />
+            </div>
+
+            <!-- 非职责页：侧栏只留历史入口，长列表挪到对话框 -->
+            <div class="submenu" v-if="!uiStore.sidebarCollapsed && !isDutySection">
+                <div
+                    class="submenu_item_p session-chat-row history-entry-row"
+                    :class="{ 'session-chat-row--active': historyDialogVisible || isChatRoute }"
+                    @click="openHistoryDialog"
+                >
+                    <div class="session-list-row session-list-row--flat">
+                        <div class="session-list-row__body history-entry-row__body">
+                            <t-icon name="history" class="history-entry-row__icon" />
+                            <div class="history-entry-row__text">
+                                <span class="submenu_title">{{ t('menu.chatHistory') }}</span>
+                                <span v-if="currentSessionTitle" class="history-entry-row__meta" :title="currentSessionTitle">
+                                    {{ currentSessionTitle }}
+                                </span>
+                                <span v-else-if="hasAnySession" class="history-entry-row__meta">
+                                    {{ t('menu.chatHistoryHint') }}
+                                </span>
+                            </div>
                         </div>
                     </div>
-                </template>
+                </div>
+            </div>
+        </div>
 
-                <div v-else class="session-filtered-list">
-                    <template
-                        v-if="activeBucket?.loading && !activeBucket.loaded && filteredGroupedSessions.length === 0">
-                        <div v-for="n in 4" :key="'bucket-skel-' + n" class="submenu_item_p session-chat-row">
+        <!-- 历史对话对话框：搜索 + 按天分组 + 翻页 -->
+        <t-dialog
+            v-model:visible="historyDialogVisible"
+            :header="t('menu.chatHistory')"
+            :footer="false"
+            width="480px"
+            placement="center"
+            attach="body"
+            :close-on-overlay-click="true"
+            :close-on-esc-keydown="true"
+            class="session-history-dialog"
+            @closed="onHistoryDialogClosed"
+        >
+            <div class="session-history-panel">
+                <div class="session-history-panel__toolbar">
+                    <t-input
+                        v-model="sessionTitleQuery"
+                        clearable
+                        :placeholder="t('menu.chatHistorySearch')"
+                        class="session-history-panel__search"
+                    >
+                        <template #prefix-icon>
+                            <t-icon name="search" />
+                        </template>
+                    </t-input>
+                    <div v-if="showSessionSourceFilter && !batchMode" class="session-history-panel__filter">
+                        <SessionSourceFilter
+                            inline
+                            :emphasized="sessionScopeFilterPinned"
+                            :sources="sessionSourceOptions"
+                            :current="activeSessionBucketKey"
+                            @select="switchSessionBucket"
+                        />
+                    </div>
+                </div>
+
+                <div
+                    ref="historyScrollContainer"
+                    class="session-history-panel__list"
+                    @scroll="handleHistoryScroll"
+                >
+                    <template v-if="sessionListBooting && !hasAnySession">
+                        <div v-for="n in 5" :key="'hist-skel-' + n" class="submenu_item_p session-chat-row">
                             <div class="session-list-row session-list-row--flat">
-                                <t-skeleton animation="gradient" class="session-list-row__body"
-                                    :row-col="[{ width: '100%', height: '14px' }]" />
+                                <t-skeleton
+                                    animation="gradient"
+                                    class="session-list-row__body"
+                                    :row-col="[{ width: '100%', height: '14px' }]"
+                                />
                             </div>
                         </div>
                     </template>
-                    <template v-else-if="activeBucket?.loaded && filteredGroupedSessions.length === 0">
-                        <div class="submenu_empty">{{ t('menu.noSessions') }}</div>
+                    <template v-else-if="activeBucket?.loading && !activeBucket.loaded && displayGroupedSessions.length === 0">
+                        <div v-for="n in 5" :key="'hist-bucket-skel-' + n" class="submenu_item_p session-chat-row">
+                            <div class="session-list-row session-list-row--flat">
+                                <t-skeleton
+                                    animation="gradient"
+                                    class="session-list-row__body"
+                                    :row-col="[{ width: '100%', height: '14px' }]"
+                                />
+                            </div>
+                        </div>
+                    </template>
+                    <template v-else-if="displayGroupedSessions.length === 0">
+                        <div class="submenu_empty">
+                            {{ sessionTitleQuery.trim() ? t('menu.chatHistoryNoMatch') : t('menu.noSessions') }}
+                        </div>
                     </template>
                     <template v-else>
-                        <template v-for="group in filteredGroupedSessions" :key="group.key">
+                        <template v-for="group in displayGroupedSessions" :key="group.key">
                             <div v-if="group.label" class="timeline_header session-list-row session-list-row--flat">
                                 <span class="session-list-row__body">
                                     <span class="timeline_header-label">{{ group.label }}</span>
                                 </span>
                             </div>
-                            <div v-for="subitem in group.items" :key="subitem.id"
-                                class="submenu_item_p session-chat-row" :data-session-id="subitem.id" :class="{
+                            <div
+                                v-for="subitem in group.items"
+                                :key="subitem.id"
+                                class="submenu_item_p session-chat-row"
+                                :data-session-id="subitem.id"
+                                :class="{
                                     'session-chat-row--active': !batchMode && subitem.path === currentSecondpath,
                                     'session-chat-row--selected': batchMode && batchSelectedIds.includes(subitem.id),
                                     'session-chat-row--revealed': revealedSessionId === subitem.id,
-                                }">
+                                }"
+                            >
                                 <div class="session-list-row session-list-row--flat">
                                     <div class="session-list-row__body">
-                                        <SessionSidebarRow :item="subitem" :batch-mode="batchMode"
+                                        <SessionSidebarRow
+                                            :item="subitem"
+                                            :batch-mode="batchMode"
                                             :running="Boolean(sessionActivityEntries[subitem.id])"
                                             :unread="Boolean(sessionUnread[subitem.id])"
-                                            :active-path="currentSecondpath" :selected-ids="batchSelectedIds"
+                                            :active-path="currentSecondpath"
+                                            :selected-ids="batchSelectedIds"
                                             :menu-options="buildSessionMenuOptions(subitem)"
-                                            @navigate="gotopage(subitem.path)"
+                                            @navigate="openSessionFromHistory(subitem.path)"
                                             @toggle-select="toggleBatchSelect(subitem.id)"
                                             @menu-click="handleSessionMenuClick($event, subitem)"
                                             @rename-submit="renameSessionTitle(subitem, $event.title)"
-                                            @hover-in="mouseenteBotDownr(subitem.id)" @hover-out="mouseleaveBotDown" />
+                                            @hover-in="mouseenteBotDownr(subitem.id)"
+                                            @hover-out="mouseleaveBotDown"
+                                        />
                                     </div>
                                 </div>
                             </div>
                         </template>
-                        <div v-if="activeBucket?.loading && filteredGroupedSessions.length > 0"
-                            class="session-list-loading session-list-row session-list-row--flat">
+                        <div
+                            v-if="activeBucket?.loading && displayGroupedSessions.length > 0"
+                            class="session-list-loading session-list-row session-list-row--flat"
+                        >
                             <span class="session-list-row__body">
                                 <t-loading size="small" />
                             </span>
                         </div>
                     </template>
                 </div>
-                </template>
-            </div>
-        </div>
 
-        <!-- 批量管理底部操作条：固定在侧栏底部、用户头像上方 -->
-        <div v-if="batchMode && !isDutySection && !uiStore.sidebarCollapsed" class="batch-inline-footer">
-            <div class="batch-footer-left">
-                <t-checkbox :checked="isAllBatchSelected" :indeterminate="isBatchIndeterminate"
-                    :disabled="batchDeleting" @change="toggleBatchSelectAll">
-                    {{ t('batchManage.selectAll') }}
-                </t-checkbox>
+                <div v-if="batchMode" class="session-history-panel__batch">
+                    <div class="batch-footer-left">
+                        <t-checkbox
+                            :checked="isAllBatchSelected"
+                            :indeterminate="isBatchIndeterminate"
+                            :disabled="batchDeleting"
+                            @change="toggleBatchSelectAll"
+                        >
+                            {{ t('batchManage.selectAll') }}
+                        </t-checkbox>
+                    </div>
+                    <div class="batch-footer-right">
+                        <t-button size="small" variant="text" :disabled="batchDeleting" @click="exitBatchMode">
+                            {{ t('batchManage.cancel') }}
+                        </t-button>
+                        <t-button
+                            size="small"
+                            theme="danger"
+                            variant="base"
+                            :disabled="batchDeleting || batchSelectedIds.length === 0"
+                            :loading="batchDeleting"
+                            @click="handleInlineBatchDelete"
+                        >
+                            {{ t('batchManage.delete') }}{{ batchSelectedIds.length > 0 ? `(${batchDisplayCount})` : '' }}
+                        </t-button>
+                    </div>
+                </div>
             </div>
-            <div class="batch-footer-right">
-                <t-button size="small" variant="text" :disabled="batchDeleting" @click="exitBatchMode">
-                    {{ t('batchManage.cancel') }}
-                </t-button>
-                <t-button size="small" theme="danger" variant="base" :disabled="batchDeleting || batchSelectedIds.length === 0"
-                    :loading="batchDeleting" @click="handleInlineBatchDelete">
-                    {{ t('batchManage.delete') }}{{ batchSelectedIds.length > 0 ? `(${batchDisplayCount})` : '' }}
-                </t-button>
-            </div>
-        </div>
+        </t-dialog>
 
         <!-- 下半部分：用户菜单 -->
         <div class="menu_bottom">
@@ -384,6 +479,9 @@ let bucketRequestToken = 0;
 const sessionListBooting = ref(false);
 const currentSecondpath = ref('');
 const scrollContainer = ref<HTMLElement | null>(null);
+const historyScrollContainer = ref<HTMLElement | null>(null);
+const historyDialogVisible = ref(false);
+const sessionTitleQuery = ref('');
 const imPlatforms = ref<string[]>([]);
 const embedChannelNames = ref<Record<string, string>>({});
 const activeSessionBucketKey = ref(DEFAULT_SESSION_BUCKET_KEY);
@@ -422,6 +520,12 @@ const isLiteEdition = ref(false);
 const isDutySection = computed(() =>
     route.name === 'dutyAudit' || String(route.path || '').includes('/duty-audit'),
 );
+
+/** 职责审核子菜单展开：进入职责页默认展开，也可点父菜单切换 */
+const dutyMenuExpanded = ref(isDutySection.value);
+watch(isDutySection, (on) => {
+    if (on) dutyMenuExpanded.value = true;
+});
 
 const dutyMenuChildren = computed(() => {
     const dutyMenu = (menuArr.value as unknown as MenuItem[]).find((item: MenuItem) => item.path === 'duty-audit');
@@ -533,7 +637,7 @@ const getIconActiveState = (itemPath: string) => {
 };
 
 // 分离上下两部分菜单（使用 visibleMenuArr 以便 lite 模式过滤 logout）
-const TOP_MENU_PATHS = new Set(['creatChat', 'knowledge-bases', 'duty-audit', 'artifacts', 'agents', 'automations', 'toolbox', 'organizations']);
+const TOP_MENU_PATHS = new Set(['creatChat', 'knowledge-bases', 'duty-audit', 'artifacts', 'agents', 'organizations']);
 
 const topMenuItems = computed<MenuItem[]>(() => {
     return (visibleMenuArr.value as unknown as MenuItem[]).filter((item: MenuItem) => TOP_MENU_PATHS.has(item.path));
@@ -575,6 +679,47 @@ const filteredGroupedSessions = computed(() => {
     );
 });
 
+const displayGroupedSessions = computed(() => {
+    const q = sessionTitleQuery.value.trim().toLowerCase();
+    if (!q) return filteredGroupedSessions.value;
+    return filteredGroupedSessions.value
+        .map((group) => ({
+            ...group,
+            items: group.items.filter((item) => String(item.title || '').toLowerCase().includes(q)),
+        }))
+        .filter((group) => group.items.length > 0);
+});
+
+const isChatRoute = computed(() => String(route.name || '') === 'chat' || String(currentSecondpath.value || '').startsWith('chat/'));
+
+const currentSessionTitle = computed(() => {
+    const path = currentSecondpath.value;
+    if (!path?.startsWith('chat/')) return '';
+    const id = path.slice('chat/'.length);
+    for (const group of filteredGroupedSessions.value) {
+        const hit = group.items.find((item) => item.id === id);
+        if (hit?.title) return String(hit.title);
+    }
+    return '';
+});
+
+const openHistoryDialog = async () => {
+    historyDialogVisible.value = true;
+    await nextTick();
+    await ensureBucketFillsViewport(activeSessionBucketKey.value);
+    await refreshSessionListScrollability();
+};
+
+const onHistoryDialogClosed = () => {
+    sessionTitleQuery.value = '';
+    if (batchMode.value) exitBatchMode();
+};
+
+const openSessionFromHistory = async (path: string) => {
+    historyDialogVisible.value = false;
+    await gotopage(path);
+};
+
 // Only a locally created fork requests attention; loading history and switching
 // between existing sessions must not replay the entrance animation.
 const pendingForkRevealId = ref('');
@@ -589,18 +734,18 @@ usemenuStore.$onAction(({ name, args, after }) => {
 watch(
     () => {
         const id = pendingForkRevealId.value;
-        return id && !uiStore.sidebarCollapsed && currentSecondpath.value === `chat/${id}`
-            && filteredGroupedSessions.value.some((group) => group.items.some((item) => item.id === id))
+        return id && historyDialogVisible.value && currentSecondpath.value === `chat/${id}`
+            && displayGroupedSessions.value.some((group) => group.items.some((item) => item.id === id))
             ? id : '';
     },
     (id) => {
         if (!id) return;
-        const container = scrollContainer.value;
+        const container = historyScrollContainer.value;
         const row = Array.from(container?.querySelectorAll<HTMLElement>('[data-session-id]') ?? [])
             .find((element) => element.dataset.sessionId === id);
         if (!container || !row) return;
 
-        // Reveal within the sidebar only, without moving the conversation pane.
+        // 只在历史对话框里滚到新分叉会话，不动主聊天区
         const bounds = container.getBoundingClientRect();
         const rowBounds = row.getBoundingClientRect();
         if (rowBounds.top < bounds.top) container.scrollTop += rowBounds.top - bounds.top;
@@ -616,7 +761,7 @@ watch(
 
 const refreshSessionListScrollability = async () => {
     await nextTick();
-    const container = scrollContainer.value;
+    const container = historyDialogVisible.value ? historyScrollContainer.value : scrollContainer.value;
     sessionListCanScroll.value = !!container && container.scrollHeight > container.clientHeight + 1;
 };
 
@@ -626,7 +771,9 @@ const ensureBucketFillsViewport = async (key: string) => {
     for (let i = 0; i < MAX_ITERATIONS; i++) {
         await nextTick();
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-        const container = scrollContainer.value;
+        const container = historyDialogVisible.value
+            ? historyScrollContainer.value
+            : scrollContainer.value;
         const bucket = sessionBuckets.value[key];
         if (!container || !bucket || !bucketHasMore(bucket) || bucket.loading) break;
 
@@ -1043,9 +1190,11 @@ const getMessageList = async () => {
     await initSessionBuckets();
 };
 
-// 滚动到底时为当前筛选来源加载下一页
-const checkScrollBottom = async () => {
-    const container = scrollContainer.value;
+// 滚动到底时为当前筛选来源加载下一页（历史对话框优先）
+const checkScrollBottom = async (preferHistory = false) => {
+    const container = (preferHistory || historyDialogVisible.value)
+        ? historyScrollContainer.value
+        : scrollContainer.value;
     const key = activeSessionBucketKey.value;
     const bucket = sessionBuckets.value[key];
     if (!container || !bucket || !bucketHasMore(bucket) || bucket.loading) return;
@@ -1063,7 +1212,8 @@ const checkScrollBottom = async () => {
     await loadBucketPage(key);
 };
 
-const handleScroll = debounce(checkScrollBottom, 200);
+const handleScroll = debounce(() => checkScrollBottom(false), 200);
+const handleHistoryScroll = debounce(() => checkScrollBottom(true), 200);
 
 async function loadCurrentKbInfo(kbId: string) {
     if (!kbId || !isInKnowledgeBase.value) {
@@ -1242,7 +1392,13 @@ const handleMenuClick = async (path: string) => {
             router.push('/platform/knowledge-bases')
         }
     } else if (path === 'duty-audit') {
-        router.push('/platform/duty-audit/workbench')
+        // 点父菜单：展开/收起子项；并进入「审核」页
+        if (isDutySection.value) {
+            dutyMenuExpanded.value = !dutyMenuExpanded.value
+        } else {
+            dutyMenuExpanded.value = true
+            router.push('/platform/duty-audit/batches')
+        }
         getIcon('duty-audit')
     } else if (path === 'agents') {
         router.push('/platform/agents')
@@ -1584,6 +1740,12 @@ const resizeSidebar = (delta: number, keyboard: boolean) => {
         }
     }
 
+    .menu-duty-caret {
+        margin-left: auto;
+        color: var(--td-text-color-placeholder);
+        flex: 0 0 auto;
+    }
+
     .menu_icon {
         display: flex;
         align-items: center;
@@ -1630,6 +1792,22 @@ const resizeSidebar = (delta: number, keyboard: boolean) => {
         font-style: normal;
         min-width: 0;
         padding-top: 3px;
+    }
+
+    /* 挂在「职责审核」正下方，比父标题再往右缩一档，一眼能看出是下级 */
+    .submenu--duty-nested {
+        padding: 2px 0 6px;
+        margin: 0;
+    }
+
+    .duty-submenu-item.session-chat-row .session-list-row--flat {
+        padding-left: calc(var(--sidebar-text-inset) + 14px);
+    }
+
+    .duty-submenu-item .submenu_title {
+        color: var(--td-text-color-secondary);
+        font-weight: 400;
+        font-size: var(--app-text-sm);
     }
 
     :deep(.submenu_pin_icon) {
@@ -1713,6 +1891,46 @@ const resizeSidebar = (delta: number, keyboard: boolean) => {
 
     .timeline_header-label {
         white-space: nowrap;
+    }
+
+    .history-entry-row {
+        cursor: pointer;
+
+        .history-entry-row__body {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            min-width: 0;
+        }
+
+        .history-entry-row__icon {
+            flex: 0 0 auto;
+            color: var(--td-text-color-secondary);
+        }
+
+        .history-entry-row__text {
+            display: flex;
+            flex-direction: column;
+            gap: 1px;
+            min-width: 0;
+            flex: 1;
+        }
+
+        .history-entry-row__meta {
+            font-size: 12px;
+            line-height: 16px;
+            color: var(--td-text-color-placeholder);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        &.session-chat-row .session-list-row {
+            height: auto;
+            min-height: 34px;
+            padding-top: 6px;
+            padding-bottom: 6px;
+        }
     }
 
     // Stable filter control: always mounted and absolutely pinned to the list's
@@ -2069,6 +2287,55 @@ const resizeSidebar = (delta: number, keyboard: boolean) => {
 }
 </style>
 <style lang="less">
+
+/* 历史对话挂到 body，样式不能写在 scoped 里 */
+.session-history-dialog {
+    .t-dialog__body {
+        padding: 0 0 12px;
+    }
+}
+
+.session-history-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 360px;
+    max-height: min(70vh, 640px);
+}
+
+.session-history-panel__toolbar {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 0 4px;
+}
+
+.session-history-panel__search {
+    width: 100%;
+}
+
+.session-history-panel__filter {
+    display: flex;
+    justify-content: flex-start;
+}
+
+.session-history-panel__list {
+    flex: 1;
+    min-height: 240px;
+    max-height: min(52vh, 520px);
+    overflow-y: auto;
+    padding: 0 4px 4px;
+    scrollbar-width: thin;
+}
+
+.session-history-panel__batch {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 4px 0;
+    border-top: 1px solid var(--td-component-border);
+}
 
 // Dark mode: 滚动条在深色背景下需要更亮的颜色才看得见
 html[theme-mode="dark"] .aside_box .menu_top:hover {

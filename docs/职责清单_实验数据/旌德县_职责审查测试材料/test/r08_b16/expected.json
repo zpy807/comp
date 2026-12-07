@@ -1,0 +1,100 @@
+{
+  "fixtures": [
+    {
+      "id": "F01",
+      "file": "01_县应急管理局_职责清单报送稿.docx",
+      "department": "县应急管理局",
+      "planted_issues": [
+        "vague",
+        "overlap"
+      ]
+    },
+    {
+      "id": "F02",
+      "file": "02_县消防救援局_职责清单报送稿.docx",
+      "department": "县消防救援局",
+      "planted_issues": [
+        "overlap"
+      ]
+    },
+    {
+      "id": "F03",
+      "file": "03_县生态环境分局_职责清单报送稿.docx",
+      "department": "县生态环境分局",
+      "planted_issues": [
+        "conflict"
+      ]
+    }
+  ],
+  "scenario": {
+    "id": "S1",
+    "name": "县应急管理局+县消防救援局+县生态环境分局：重叠+模糊+冲突组合",
+    "materials": [
+      "01_县应急管理局_职责清单报送稿.docx",
+      "02_县消防救援局_职责清单报送稿.docx",
+      "03_县生态环境分局_职责清单报送稿.docx"
+    ],
+    "upload_hint": "三部门联审",
+    "must_hit": [
+      {
+        "category": "overlap",
+        "reason": "双主责",
+        "matter": "对矿山企业未按照规定建立健全领导带班下井制度或者未制定领导带班下井月度计划的处罚",
+        "departments": [
+          "县应急管理局",
+          "县消防救援局"
+        ],
+        "evidence_contains_any": [
+          "主责对「对矿山企业未按照规定建立健全领导带班下井制度或者未制定领导带班下井月度计划的处罚」",
+          "双主责"
+        ]
+      },
+      {
+        "category": "vague",
+        "reason": "空泛",
+        "departments": [
+          "县应急管理局"
+        ],
+        "evidence_contains_any": [
+          "有关",
+          "相关",
+          "配合做好"
+        ]
+      },
+      {
+        "category": "conflict",
+        "reason": "前后冲突",
+        "matter": "核与辐射类建设项目环境影响评价审批",
+        "departments": [
+          "县生态环境分局"
+        ],
+        "evidence_contains_any": [
+          "主责对「核与辐射类建设项目环境影响评价审批」",
+          "不得作为本局主责"
+        ]
+      }
+    ],
+    "should_hit": [],
+    "must_not_hit": []
+  },
+  "meta": {
+    "batch_id": "r08_b16",
+    "round": 8,
+    "scenario": 16,
+    "name": "县应急管理局+县消防救援局+县生态环境分局：重叠+模糊+冲突组合",
+    "difficulty": "难",
+    "difficulty_tier": "hard",
+    "focus": "三类型三部门组合",
+    "source_list": "旌德县2025年权责清单/旌德县县级权责清单.xlsx",
+    "material_dir": "docs/职责清单_实验数据/旌德县_职责审查测试材料/test/r08_b16",
+    "engine_categories": [
+      "overlap",
+      "vague",
+      "broken_handoff",
+      "hard_to_assign",
+      "omission",
+      "coverage",
+      "conflict"
+    ]
+  }
+}

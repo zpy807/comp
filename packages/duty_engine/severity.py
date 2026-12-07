@@ -7,7 +7,7 @@ YELLOW_CATEGORIES = {"vague", "suspended", "omission"}
 
 
 def assign_severity(ff: FusedFinding) -> str:
-    """红：多主责/难落责/高影响；黄：近义疑似、写不清；绿：可关闭（此处机器侧很少直接绿）。"""
+    """红：多主责/难定责/高影响；黄：近义疑似、写不清；绿：可关闭（此处机器侧很少直接绿）。"""
     if ff.category in RED_CATEGORIES and ff.confidence == "high":
         return "red"
     if ff.category in RED_CATEGORIES:
@@ -34,12 +34,12 @@ def build_review_hint(ff: FusedFinding) -> str:
         if ff.conflict_type == "真空":
             parts.append("真空：事项无人写主责。请补写唯一主办，或确认是否应拆事项；系统不定谁该主责。")
         else:
-            parts.append("出事难落责：请人工指定唯一主责或拆分事项。")
+            parts.append("出事难定责：请人工指定唯一主责或拆分事项。")
     elif ff.category == "conflict":
         if ff.conflict_type == "一般要求与例外未写清":
             parts.append("一方写原则/例外，一方写绝对口径：请统一边界后再定主责。")
         else:
-            parts.append("说法打架：请对照双方原文，统一角色与流程口径。")
+            parts.append("表述冲突：请对照双方原文，统一角色与流程口径。")
 
     if "semantic" in ff.channels and "structural" not in ff.channels:
         parts.append("目前主要靠语义通道命中，建议人工复核近义是否确为同一事。")

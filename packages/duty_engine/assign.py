@@ -25,11 +25,11 @@ def _summarize(matched: list[DutyItem]) -> tuple[str, str, list[str], list[DutyI
         return "unique_lead", f"主责部门：{lead_depts[0]}", lead_depts, supports
     if len(lead_depts) > 1:
         return "contested", f"多家争主：{'、'.join(lead_depts)}", lead_depts, supports
-    return "vacuum", "相关条目无主责，难落责", lead_depts, supports
+    return "vacuum", "相关条目无主责，难定责", lead_depts, supports
 
 
 def query_accountability(session: Session, batch_id: int, keyword: str) -> dict:
-    """难落责查询（旧批次路径）：给定关键词，看主责是否唯一。"""
+    """难定责查询（旧批次路径）：给定关键词，看主责是否唯一。"""
     keyword = (keyword or "").strip()
     items = list(session.query(DutyItem).filter_by(batch_id=batch_id).all())
     matched = _matched_items(items, keyword)
@@ -97,7 +97,7 @@ def query_accountability_for_materials(
     keyword: str,
     audit_review_id: int | None = None,
 ) -> dict:
-    """难落责查询（新路径）：在勾选材料范围内看主责是否唯一。"""
+    """难定责查询（新路径）：在勾选材料范围内看主责是否唯一。"""
     keyword = (keyword or "").strip()
     if not material_ids:
         return {

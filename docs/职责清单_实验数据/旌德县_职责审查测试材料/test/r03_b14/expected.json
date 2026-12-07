@@ -1,0 +1,66 @@
+{
+  "fixtures": [
+    {
+      "id": "F01",
+      "file": "01_县交通运输局_职责清单报送稿.docx",
+      "department": "县交通运输局",
+      "planted_issues": [
+        "overlap"
+      ]
+    },
+    {
+      "id": "F02",
+      "file": "02_县市场监督管理局_职责清单报送稿.docx",
+      "department": "县市场监督管理局",
+      "planted_issues": [
+        "overlap"
+      ]
+    }
+  ],
+  "scenario": {
+    "id": "S1",
+    "name": "县交通运输局+县市场监督管理局：跨口双主责",
+    "materials": [
+      "01_县交通运输局_职责清单报送稿.docx",
+      "02_县市场监督管理局_职责清单报送稿.docx"
+    ],
+    "upload_hint": "分别挂县交通运输局、县市场监督管理局",
+    "must_hit": [
+      {
+        "category": "overlap",
+        "reason": "跨口双主责",
+        "matter": "对交通运输领域建设工程中不按招标文件和投标文件订立合同或订立背离合同实质性内容的协议行为的处罚",
+        "departments": [
+          "县交通运输局",
+          "县市场监督管理局"
+        ],
+        "evidence_contains_any": [
+          "主责办理「对交通运输领域建设工程中不按招标文件和投标文件订立合同或订立背离合同实质性内容的协议行为的处罚」",
+          "双主责"
+        ]
+      }
+    ],
+    "should_hit": [],
+    "must_not_hit": []
+  },
+  "meta": {
+    "batch_id": "r03_b14",
+    "round": 3,
+    "scenario": 14,
+    "name": "县交通运输局+县市场监督管理局：跨口双主责",
+    "difficulty": "难",
+    "difficulty_tier": "easy",
+    "focus": "跨口双主责",
+    "source_list": "旌德县2025年权责清单/旌德县县级权责清单.xlsx",
+    "material_dir": "docs/职责清单_实验数据/旌德县_职责审查测试材料/test/r03_b14",
+    "engine_categories": [
+      "overlap",
+      "vague",
+      "broken_handoff",
+      "hard_to_assign",
+      "omission",
+      "coverage",
+      "conflict"
+    ]
+  }
+}

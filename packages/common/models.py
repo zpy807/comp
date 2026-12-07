@@ -124,7 +124,7 @@ DEFAULT_RULE_CHECK_TYPES: list[dict[str, Any]] = [
     {"code": "coverage", "label": "工作覆盖", "hint": "常见事项应有主责", "severity_default": "minor", "sort_order": 60},
     {
         "code": "hard_to_assign",
-        "label": "难落责",
+        "label": "难定责",
         "hint": "写了也分不清谁干",
         "severity_default": "major",
         "sort_order": 70,

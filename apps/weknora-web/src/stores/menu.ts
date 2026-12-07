@@ -39,11 +39,9 @@ export const useMenuStore = defineStore('menuStore', () => {
       childrenPath: 'duty-audit',
       children: [
         { title: '', titleKey: 'menu.dutyScenes', path: 'duty-audit/scenes' },
-        { title: '', titleKey: 'menu.dutyBatches', path: 'duty-audit/batches' },
-        { title: '', titleKey: 'menu.dutyWorkbench', path: 'duty-audit/workbench' },
-        { title: '', titleKey: 'menu.dutyReports', path: 'duty-audit/reports' },
-        { title: '', titleKey: 'menu.dutyAssign', path: 'duty-audit/assign' },
         { title: '', titleKey: 'menu.dutyImprove', path: 'duty-audit/improve' },
+        { title: '', titleKey: 'menu.dutyBatches', path: 'duty-audit/batches' },
+        { title: '', titleKey: 'menu.dutyReports', path: 'duty-audit/reports' },
       ],
     },
     // Artifacts only exist where skills run in a sandbox.
@@ -93,6 +91,8 @@ export const useMenuStore = defineStore('menuStore', () => {
   )
 
   const liteHiddenPaths = new Set(['logout', 'organizations'])
+  // 产品侧先收起：自动化、工具箱不进主菜单
+  const productHiddenPaths = new Set(['automations', 'toolbox'])
 
   // 共享空间 (organizations) 仅对当前空间的 admin / owner 暴露入口。
   // viewer / contributor 即便在共享空间里拥有资源，也无需自行管理共享关系，
@@ -101,6 +101,9 @@ export const useMenuStore = defineStore('menuStore', () => {
     const authStore = useAuthStore()
     const deploymentCapabilities = useDeploymentCapabilitiesStore()
     return menuArr.filter(item => {
+      if (productHiddenPaths.has(item.path)) {
+        return false
+      }
       if (authStore.isLiteMode && liteHiddenPaths.has(item.path)) {
         return false
       }

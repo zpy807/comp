@@ -1,0 +1,68 @@
+{
+  "fixtures": [
+    {
+      "id": "F01",
+      "file": "01_县卫生健康委员会_职责清单报送稿.docx",
+      "department": "县卫生健康委员会",
+      "planted_issues": [
+        "hard_to_assign",
+        "vague"
+      ]
+    }
+  ],
+  "scenario": {
+    "id": "S1",
+    "name": "县卫生健康委员会：共同负责难定责",
+    "materials": [
+      "01_县卫生健康委员会_职责清单报送稿.docx"
+    ],
+    "upload_hint": "挂到县卫生健康委员会",
+    "must_hit": [
+      {
+        "category": "hard_to_assign",
+        "reason": "共同负责未分主次",
+        "departments": [
+          "县卫生健康委员会"
+        ],
+        "evidence_contains_any": [
+          "共同负责",
+          "相关部门"
+        ]
+      },
+      {
+        "category": "vague",
+        "reason": "空泛表述",
+        "departments": [
+          "县卫生健康委员会"
+        ],
+        "evidence_contains_any": [
+          "有关",
+          "相关",
+          "配合做好"
+        ]
+      }
+    ],
+    "should_hit": [],
+    "must_not_hit": []
+  },
+  "meta": {
+    "batch_id": "r06_b06",
+    "round": 6,
+    "scenario": 6,
+    "name": "县卫生健康委员会：共同负责难定责",
+    "difficulty": "易",
+    "difficulty_tier": "mid",
+    "focus": "难定责+模糊",
+    "source_list": "旌德县2025年权责清单/旌德县县级权责清单.xlsx",
+    "material_dir": "docs/职责清单_实验数据/旌德县_职责审查测试材料/test/r06_b06",
+    "engine_categories": [
+      "overlap",
+      "vague",
+      "broken_handoff",
+      "hard_to_assign",
+      "omission",
+      "coverage",
+      "conflict"
+    ]
+  }
+}

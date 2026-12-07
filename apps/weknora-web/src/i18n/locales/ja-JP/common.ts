@@ -84,7 +84,11 @@ export default {
     logoutSuccess: 'ログアウトしました',
     myChats: 'マイチャット',
     apiChats: 'APIセッション',
-    noSessions: '会話はまだありません'
+    noSessions: '会話はまだありません',
+    chatHistory: 'チャット履歴',
+    chatHistoryHint: 'タイトル検索・日付で表示',
+    chatHistorySearch: '会話タイトルを検索',
+    chatHistoryNoMatch: '一致する会話がありません'
   },
   assistantEntryGuide: {
     stepOf: 'v0.9.0 の新機能',

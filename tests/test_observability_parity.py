@@ -223,6 +223,7 @@ def test_langfuse_disabled_by_default(monkeypatch):
 def test_llm_debug_log_writes_file(tmp_path: Path, monkeypatch):
     dbg = tmp_path / "llm_debug"
     monkeypatch.setenv("LLM_DEBUG_LOG", str(dbg))
+    monkeypatch.setenv("LLM_LOG_PRINT", "0")
     configure_llm_debug_log()
     set_request_id("req-llm-1")
     LLMDebugLog(
@@ -238,6 +239,27 @@ def test_llm_debug_log_writes_file(tmp_path: Path, monkeypatch):
     text = files[0].read_text(encoding="utf-8")
     assert "Chat" in text
     assert "hello" in text
+
+
+def test_llm_exchange_prints_by_default(capsys, monkeypatch):
+    from weknora.logger.llm_logger import log_llm_exchange
+
+    monkeypatch.delenv("LLM_DEBUG_LOG", raising=False)
+    monkeypatch.setenv("LLM_LOG_PRINT", "1")
+    configure_llm_debug_log()
+    log_llm_exchange(
+        call_type="DutyChat",
+        model="test:m",
+        messages=[{"role": "user", "content": "ping-input"}],
+        response={
+            "choices": [{"message": {"role": "assistant", "content": "pong-output"}}]
+        },
+        purpose="unit_test",
+    )
+    err = capsys.readouterr().err
+    assert "DutyChat" in err
+    assert "ping-input" in err
+    assert "pong-output" in err
 
 
 def test_audit_retention_days_env(monkeypatch):

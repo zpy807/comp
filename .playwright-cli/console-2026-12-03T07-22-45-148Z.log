@@ -1,5 +1,0 @@
-[    1717ms] [INFO] Autofocus processing was blocked because a document already has a focused element. @ http://127.0.0.1:5174/platform/agents:1
-[    5331ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:5174/api/v1/sandbox-configs:1
-[    5349ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:5174/api/v1/tenants/kv/prompt-templates:1
-[    5350ms] [ERROR] Failed to load dependencies {status: 404, message: undefined, detail: Not Found, $httpStatus: 404} @ http://127.0.0.1:5174/src/views/agent/AgentEditorModal.vue:1881
-[    5429ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:5174/api/v1/skills/catalog:1

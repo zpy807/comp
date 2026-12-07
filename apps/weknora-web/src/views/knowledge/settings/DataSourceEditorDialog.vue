@@ -656,7 +656,7 @@ const connectorDefs = computed<ConnectorDef[]>(() => [
       'docx:document:readonly',
     ],
     fields: [
-      { key: 'app_id', labelKey: 'datasource.field.appId', placeholder: 'cli_xxxx' },
+      { key: 'app_id', labelKey: 'datasource.field.appId', placeholder: 'cli_weknora' },
       { key: 'app_secret', labelKey: 'datasource.field.appSecret', placeholder: '', secret: true },
       { key: 'base_url', labelKey: 'datasource.field.baseUrl', placeholder: 'https://open.feishu.cn', optional: true, hintKey: 'datasource.field.baseUrlHint' },
     ],
@@ -677,7 +677,7 @@ const connectorDefs = computed<ConnectorDef[]>(() => [
       'docx:document:readonly',
     ],
     fields: [
-      { key: 'app_id', labelKey: 'datasource.field.appId', placeholder: 'cli_xxxx' },
+      { key: 'app_id', labelKey: 'datasource.field.appId', placeholder: 'cli_weknora' },
       { key: 'app_secret', labelKey: 'datasource.field.appSecret', placeholder: '', secret: true },
       { key: 'base_url', labelKey: 'datasource.field.baseUrl', placeholder: 'https://open.feishu.cn', optional: true, hintKey: 'datasource.field.baseUrlHint' },
     ],
@@ -697,7 +697,7 @@ const connectorDefs = computed<ConnectorDef[]>(() => [
       'docx:document:readonly',
     ],
     fields: [
-      { key: 'app_id', labelKey: 'datasource.field.appId', placeholder: 'cli_xxxx' },
+      { key: 'app_id', labelKey: 'datasource.field.appId', placeholder: 'cli_weknora' },
       { key: 'app_secret', labelKey: 'datasource.field.appSecret', placeholder: '', secret: true },
       { key: 'base_url', labelKey: 'datasource.field.baseUrl', placeholder: 'https://open.feishu.cn', optional: true, hintKey: 'datasource.field.baseUrlHint' },
     ],
@@ -715,7 +715,7 @@ const connectorDefs = computed<ConnectorDef[]>(() => [
       'docx:document:readonly',
     ],
     fields: [
-      { key: 'app_id', labelKey: 'datasource.field.appId', placeholder: 'cli_xxxx' },
+      { key: 'app_id', labelKey: 'datasource.field.appId', placeholder: 'cli_weknora' },
       { key: 'app_secret', labelKey: 'datasource.field.appSecret', placeholder: '', secret: true },
       { key: 'base_url', labelKey: 'datasource.field.baseUrl', placeholder: 'https://open.larksuite.com', optional: true, hintKey: 'datasource.field.baseUrlHint' },
     ],
@@ -728,7 +728,7 @@ const connectorDefs = computed<ConnectorDef[]>(() => [
     permissionPageUrl: '',
     requiredPermissions: [],
     fields: [
-      { key: 'api_key', labelKey: 'datasource.field.integrationToken', placeholder: 'ntn_xxxx', secret: true },
+      { key: 'api_key', labelKey: 'datasource.field.integrationToken', placeholder: 'ntn_weknora', secret: true },
     ],
   },
   {

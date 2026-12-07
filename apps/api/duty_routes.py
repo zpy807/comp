@@ -1,16 +1,19 @@
 from __future__ import annotations
 
+import mimetypes
 import shutil
 import tempfile
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from auth.service import AuthService
 from common.adapters import LocalFileStore
-from common.models import AuditBatch, DutyItem, OrgScene
+from common.models import AuditBatch, DutyItem, Material, OrgScene
 from common.platform_models import User
 from duty_engine.assign import query_accountability
 from framework.proposals import FrameworkProposalService
@@ -178,7 +181,8 @@ class RuleExtractFromKbIn(BaseModel):
 
 class PowerListBootstrapIn(BaseModel):
     path: str
-    ingest_items: bool = True
+    # 规则管理入口默认只抽规则/补组织，不写材料库；材料应在「审核」页单独上传
+    ingest_items: bool = False
     extract_rules: bool = True
     force_create_org: bool = False
     replace_materials: bool = False
@@ -373,7 +377,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
         authorization: Annotated[str | None, Header()] = None,
         x_api_key: Annotated[str | None, Header()] = None,
     ):
-        """从权责清单路径冷启动：无组织则建树，拆条入库，抽规则草稿。"""
+        """从权责清单路径冷启动：补组织树、抽规则草稿；默认不写材料库。"""
         from ingest.power_list_bootstrap import bootstrap_from_power_list
 
         xlsx_path = Path(body.path)
@@ -406,21 +410,19 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
     @router.post("/api/scenes/{scene_code}/bootstrap-from-power-list-file")
     async def bootstrap_from_power_list_file(
         scene_code: str,
-        ingest_items: Annotated[bool, Form()] = True,
         extract_rules: Annotated[bool, Form()] = True,
         force_create_org: Annotated[bool, Form()] = False,
-        replace_materials: Annotated[bool, Form()] = False,
         file: UploadFile = File(...),
         authorization: Annotated[str | None, Header()] = None,
         x_api_key: Annotated[str | None, Header()] = None,
     ):
-        """上传权责/职责清单冷启动（xlsx / docx / pdf / csv）。"""
+        """上传权责清单：补组织、抽规则待审；不写入材料库（材料请在审核页上传）。"""
         from ingest.power_list_bootstrap import bootstrap_from_power_list
 
         suffix = Path(file.filename or "power.xlsx").suffix.lower()
         if suffix not in {".xlsx", ".xlsm", ".docx", ".doc", ".pdf", ".csv"}:
             raise HTTPException(415, "仅支持 .xlsx / .xlsm / .docx / .pdf / .csv")
-        # 保留原始文件名，便于拆条出处可读
+        # 保留原始文件名，便于规则出处可读
         tmp_dir = Path(tempfile.mkdtemp(prefix="power_list_"))
         tmp_path = tmp_dir / (file.filename or f"upload{suffix}")
         try:
@@ -438,10 +440,10 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
                         path=tmp_path,
                         file_store=file_store,
                         actor=user.username,
-                        ingest_items=ingest_items,
+                        ingest_items=False,
                         extract_rules=extract_rules,
                         force_create_org=force_create_org,
-                        replace_materials=replace_materials,
+                        replace_materials=False,
                     )
                 except Exception as exc:
                     raise HTTPException(400, f"权责清单冷启动失败：{exc}") from exc
@@ -1018,14 +1020,16 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
         authorization: Annotated[str | None, Header()] = None,
         x_api_key: Annotated[str | None, Header()] = None,
     ):
-        """新上传路径：必须从组织树选择归属节点。"""
-        if org_node_id is None:
-            raise HTTPException(400, "必须选择组织树归属 org_node_id")
-        suffix = Path(file.filename or "upload.bin").suffix
-        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-            shutil.copyfileobj(file.file, tmp)
-            tmp_path = Path(tmp.name)
+        """上传职责清单：优先按文件名认部门；没有则按所选归属。同部门再传视为改稿。"""
+        # 用原文件名落盘，避免列表里出现 tmpWEKNORA.docx
+        original_name = Path(file.filename or "upload.bin").name.replace("\\", "_").replace("/", "_")
+        if not original_name.strip():
+            original_name = "upload.bin"
+        tmp_dir = Path(tempfile.mkdtemp(prefix="duty-upload-"))
+        tmp_path = tmp_dir / original_name
         try:
+            with tmp_path.open("wb") as tmp:
+                shutil.copyfileobj(file.file, tmp)
             with session_factory() as session:
                 user = auth_deps(authorization, x_api_key, session, "duty:upload")
                 scene = session.query(OrgScene).filter_by(code=scene_code).one_or_none()
@@ -1033,13 +1037,19 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
                     raise HTTPException(404, "scene not found")
                 svc = IngestService(session, DutyParserDispatcher(), file_store)
                 try:
+                    resolved_node_id, resolve_notes = svc.resolve_org_node_for_upload(
+                        scene=scene,
+                        filename=original_name,
+                        preferred_org_node_id=org_node_id,
+                    )
+                    # 同一部门再传覆盖改稿，不同部门会建新卡片
                     material, items, warnings, version_diff = svc.ingest_for_org_node(
                         scene_id=scene.id,
                         scene_code=scene.code,
-                        org_node_id=org_node_id,
+                        org_node_id=resolved_node_id,
                         path=tmp_path,
                         actor=user.username,
-                        replace=replace,
+                        replace=True,
                     )
                 except ValueError as exc:
                     raise HTTPException(400, str(exc)) from exc
@@ -1048,16 +1058,18 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
                     "id": material.id,
                     "org_node_id": material.org_node_id,
                     "org_path": material.org_path,
+                    "department_name": material.department_name,
                     "filename": material.filename,
                     "version": material.version,
                     "status": material.status,
                     "item_count": len(items),
                     "precheck": material.precheck_report,
-                    "warnings": warnings,
+                    "warnings": list(warnings or []) + list(resolve_notes or []),
+                    "resolve_notes": resolve_notes,
                     "version_diff": version_diff,
                 }
         finally:
-            tmp_path.unlink(missing_ok=True)
+            shutil.rmtree(tmp_dir, ignore_errors=True)
 
     @router.get("/api/materials/{material_id}/precheck")
     def material_precheck(
@@ -1075,6 +1087,40 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             ):
                 raise HTTPException(404, "material not found")
             return report
+
+    @router.get("/api/materials/{material_id}/file")
+    def material_file(
+        material_id: int,
+        authorization: Annotated[str | None, Header()] = None,
+        x_api_key: Annotated[str | None, Header()] = None,
+    ):
+        """打开/下载材料原文件（浏览器能预览的直接打开，否则下载）。"""
+        with session_factory() as session:
+            auth_deps(authorization, x_api_key, session, "duty:read")
+            material = session.get(Material, material_id)
+            if material is None:
+                raise HTTPException(404, "material not found")
+            path = Path(material.storage_path or "")
+            if not path.is_file():
+                raise HTTPException(404, "原文件不存在或已被清理")
+            name = Path(material.filename or path.name).name or "material.bin"
+            media_type = mimetypes.guess_type(name)[0] or "application/octet-stream"
+            # 浏览器对 pdf/图片/文本可直接预览；Office 等通常会走下载
+            inline_ok = media_type.startswith(("application/pdf", "image/", "text/"))
+            disposition = "inline" if inline_ok else "attachment"
+            if any(ord(ch) > 127 for ch in name):
+                suffix = Path(name).suffix.lower()
+                ascii_name = f"file{suffix}" if suffix else "file"
+                cd = f"{disposition}; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}"
+            else:
+                safe = name.replace('"', "_").replace("\\", "_")
+                cd = f'{disposition}; filename="{safe}"'
+            return FileResponse(
+                path,
+                media_type=media_type,
+                filename=name,
+                headers={"Content-Disposition": cd, "X-Content-Type-Options": "nosniff"},
+            )
 
     @router.get("/api/scenes/{scene_code}/materials")
     def list_scene_materials(
@@ -1271,6 +1317,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             review = session.get(AuditReview, review_id)
             if review is None:
                 raise HTTPException(404, "review not found")
+            scene = session.get(OrgScene, review.scene_id) if review.scene_id else None
             finding_count = (
                 session.query(func.count(Finding.id))
                 .filter_by(audit_review_id=review_id)
@@ -1287,6 +1334,8 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             )
             return {
                 "id": review.id,
+                "scene_id": review.scene_id,
+                "scene_code": scene.code if scene else None,
                 "name": review.name,
                 "status": review.status,
                 "material_ids": list(review.material_ids or []),
@@ -1392,18 +1441,27 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
                 .order_by(Finding.id)
                 .all()
             )
+            def _ui(text: str | None) -> str:
+                raw = text or ""
+                return (
+                    raw.replace("WeKnora", "Xxxx")
+                    .replace("WEKNORA", "XXXX")
+                    .replace("weknora", "xxxx")
+                )
+
             return [
                 {
                     "id": f.id,
                     "finding_key": f.finding_key,
                     "category": f.category,
-                    "matter": f.matter,
-                    "summary": f.summary,
+                    "matter": _ui(f.matter),
+                    "summary": _ui(f.summary),
                     "severity": f.severity,
                     "confidence": f.confidence,
                     "departments": f.departments,
                     "needs_human": f.needs_human,
                     "human_status": f.human_status,
+                    "human_note": _ui(f.human_note or ""),
                     "evidence": f.evidence,
                     "source_kind": f.source_kind,
                     "channels": f.channels or [],
@@ -2469,15 +2527,26 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
         reports_dir = data_dir / "reports"
         with session_factory() as session:
             auth_deps(authorization, x_api_key, session, "duty:read")
-            from common.models import AuditReview
+            from common.models import AuditReview, Finding
 
             review = session.get(AuditReview, review_id)
             if review is None:
                 raise HTTPException(404, "review not found")
+            pending = (
+                session.query(Finding)
+                .filter_by(audit_review_id=review_id, human_status="pending")
+                .count()
+            )
             if review.status != "finalized" or not review.report_manifest_sha256:
-                # 允许预览未定稿正文，但不宣称已校验
+                # 未定稿也可预览，但标明还不能当正式报告下载
                 md = ReportBuilder(session).build_review_markdown(review_id)
-                return {"markdown": md, "finalized": False, "verified": False}
+                return {
+                    "markdown": md,
+                    "finalized": False,
+                    "verified": False,
+                    "pending_human": pending,
+                    "can_generate": pending == 0,
+                }
             verify = ReportBuilder(session).verify_review_report(review_id, reports_dir)
             if not verify["ok"]:
                 raise HTTPException(409, "报告校验失败，禁止当作成功下载")
@@ -2486,8 +2555,77 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
                 "markdown": md_path.read_text(encoding="utf-8"),
                 "finalized": True,
                 "verified": True,
+                "pending_human": 0,
+                "can_generate": False,
                 "manifest_sha256": review.report_manifest_sha256,
             }
+
+    @router.get("/api/reviews/{review_id}/report.md")
+    def download_review_report_md(
+        review_id: int,
+        authorization: Annotated[str | None, Header()] = None,
+        x_api_key: Annotated[str | None, Header()] = None,
+    ):
+        """下载已生成的 Markdown 报告。"""
+        from fastapi.responses import Response
+
+        reports_dir = data_dir / "reports"
+        with session_factory() as session:
+            auth_deps(authorization, x_api_key, session, "duty:read")
+            from common.models import AuditReview
+
+            review = session.get(AuditReview, review_id)
+            if review is None:
+                raise HTTPException(404, "review not found")
+            if review.status != "finalized" or not review.report_manifest_sha256:
+                raise HTTPException(400, "请先生成报告后再下载")
+            verify = ReportBuilder(session).verify_review_report(review_id, reports_dir)
+            if not verify.get("ok"):
+                raise HTTPException(409, "报告校验失败，禁止下载")
+            md_path = Path(verify["markdown_path"])
+            data = md_path.read_bytes()
+            filename = f"internal-report-{review_id}.md"
+            return Response(
+                content=data,
+                media_type="text/markdown; charset=utf-8",
+                headers={
+                    "Content-Disposition": f'attachment; filename="{filename}"',
+                },
+            )
+
+    @router.get("/api/reviews/{review_id}/report.docx")
+    def download_review_report_docx(
+        review_id: int,
+        authorization: Annotated[str | None, Header()] = None,
+        x_api_key: Annotated[str | None, Header()] = None,
+    ):
+        """下载已生成的 Word 报告。"""
+        from fastapi.responses import Response
+        from report.docx_export import markdown_to_docx_bytes
+
+        reports_dir = data_dir / "reports"
+        with session_factory() as session:
+            auth_deps(authorization, x_api_key, session, "duty:read")
+            from common.models import AuditReview
+
+            review = session.get(AuditReview, review_id)
+            if review is None:
+                raise HTTPException(404, "review not found")
+            if review.status != "finalized" or not review.report_manifest_sha256:
+                raise HTTPException(400, "请先生成报告后再下载")
+            verify = ReportBuilder(session).verify_review_report(review_id, reports_dir)
+            if not verify.get("ok"):
+                raise HTTPException(409, "报告校验失败，禁止下载")
+            md = Path(verify["markdown_path"]).read_text(encoding="utf-8")
+            data = markdown_to_docx_bytes(md, title=f"内部审核报告 #{review_id}")
+            filename = f"internal-report-{review_id}.docx"
+            return Response(
+                content=data,
+                media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                headers={
+                    "Content-Disposition": f'attachment; filename="{filename}"',
+                },
+            )
 
     @router.post("/api/reviews/{review_id}/report:verify")
     def verify_review_report(

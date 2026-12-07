@@ -381,7 +381,7 @@ def main():
                 "建议联审组合：",
                 f"  S1) 市监 + 住建  → 重叠「{overlap_matter}」+ 模糊 + 衔接断裂",
                 f"  S2) 市监 + 公安  → 公安对「{coop_matter}」规范配合，不应报重叠",
-                f"  S3) 农业农村    → 冲突「{conflict_matter}」+ 模糊/难落责 + 覆盖不足",
+                f"  S3) 农业农村    → 冲突「{conflict_matter}」+ 模糊/难定责 + 覆盖不足",
                 "  S4) 公安单独    → 干净对照，查误报",
                 "",
                 "详细预期见 expected_results.md / expected_results.json",

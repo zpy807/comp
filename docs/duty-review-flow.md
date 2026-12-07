@@ -167,7 +167,7 @@ sequenceDiagram
    - 提示中**不包含**任何密封标准答案。  
 3. **模型产出后的普适后处理**（对着条目事实，不读标准答案）  
    - **补漏**：结构检查发现的高置信 overlap / conflict / broken_handoff / hard_to_assign，模型未报则补上。  
-   - **校验丢掉误报**：例如「规范配合」却报 overlap（主责部门不足 2 家）；交办其他任务类套话报难落责等。  
+   - **校验丢掉误报**：例如「规范配合」却报 overlap（主责部门不足 2 家）；交办其他任务类套话报难定责等。  
 4. **硬规则兜底**（仅失败时）  
    - 开关：`DUTY_HARD_RULE_FALLBACK`（默认开）。  
    - 摘要加前缀 `【硬规则兜底】`，`source_kind=hard_rule_fallback`，前端显示「硬规则兜底」，`review_hint` 提示人工复核。  
@@ -186,7 +186,7 @@ sequenceDiagram
 | overlap | 同一事项两家及以上写主责/主办 |
 | vague | 空泛措辞（有关/相关、配合做好有关…）；「有关法规/规定」等除外 |
 | broken_handoff | 有呈报/申报，未见审批/批复/把关/审核 |
-| hard_to_assign | 共同负责难落责，或实质事项真空（交办其他任务套话除外） |
+| hard_to_assign | 共同负责难定责，或实质事项真空（交办其他任务套话除外） |
 | conflict | 同一事项既写本局主责又写不得作为主责 |
 | omission / coverage | 启用覆盖规则后，应有人管的事项未见主责 |
 | suspended | 只有配合、没有任何主责 |

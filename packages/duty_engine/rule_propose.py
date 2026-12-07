@@ -333,7 +333,7 @@ def decide_suggestion(
         "broken_handoff": "衔接断裂",
         "conflict": "冲突",
         "coverage": "工作覆盖",
-        "hard_to_assign": "难落责",
+        "hard_to_assign": "难定责",
     }.get(sug.check_type, sug.check_type)
     stats = sug.support_stats or {}
     display = (stats.get("display_name") or "").strip()

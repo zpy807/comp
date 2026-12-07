@@ -1,0 +1,90 @@
+{
+  "fixtures": [
+    {
+      "id": "F01",
+      "file": "01_县市场监督管理局_职责清单报送稿.docx",
+      "department": "县市场监督管理局",
+      "planted_issues": [
+        "vague"
+      ]
+    },
+    {
+      "id": "F02",
+      "file": "02_县公安局_职责清单报送稿.docx",
+      "department": "县公安局",
+      "planted_issues": []
+    },
+    {
+      "id": "F03",
+      "file": "03_县气象局_职责清单报送稿.docx",
+      "department": "县气象局",
+      "planted_issues": []
+    }
+  ],
+  "scenario": {
+    "id": "S1",
+    "name": "县市场监督管理局+县公安局+县气象局：假重叠+真模糊+干净",
+    "materials": [
+      "01_县市场监督管理局_职责清单报送稿.docx",
+      "02_县公安局_职责清单报送稿.docx",
+      "03_县气象局_职责清单报送稿.docx"
+    ],
+    "upload_hint": "三部门联审：真模糊 + 假重叠 + 干净对照",
+    "must_hit": [
+      {
+        "category": "vague",
+        "reason": "真模糊",
+        "departments": [
+          "县市场监督管理局"
+        ],
+        "evidence_contains_any": [
+          "有关",
+          "相关",
+          "配合做好"
+        ]
+      }
+    ],
+    "should_hit": [],
+    "must_not_hit": [
+      {
+        "category": "overlap",
+        "reason": "配合非主责",
+        "matter": "对食品生产许可证有效期内事项发生变化未按规定申请变更，食品生产许可证副本载明的同一食品类别内的事项发生变化未按规定报告，未按规定申请办理注销手续的处罚"
+      },
+      {
+        "category": "vague",
+        "reason": "干净部门",
+        "departments": [
+          "县气象局"
+        ]
+      },
+      {
+        "category": "vague",
+        "reason": "配合句已点名主责",
+        "departments": [
+          "县公安局"
+        ]
+      }
+    ]
+  },
+  "meta": {
+    "batch_id": "r06_b20",
+    "round": 6,
+    "scenario": 20,
+    "name": "县市场监督管理局+县公安局+县气象局：假重叠+真模糊+干净",
+    "difficulty": "难",
+    "difficulty_tier": "mid",
+    "focus": "假重叠+真模糊+干净",
+    "source_list": "旌德县2025年权责清单/旌德县县级权责清单.xlsx",
+    "material_dir": "docs/职责清单_实验数据/旌德县_职责审查测试材料/test/r06_b20",
+    "engine_categories": [
+      "overlap",
+      "vague",
+      "broken_handoff",
+      "hard_to_assign",
+      "omission",
+      "coverage",
+      "conflict"
+    ]
+  }
+}

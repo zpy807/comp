@@ -9,7 +9,7 @@ const PAGE_LABELS = {
   batches: "材料与联审",
   workbench: "审核工作台",
   reports: "报告中心",
-  assign: "难落责查询",
+  assign: "难定责查询",
   improve: "规则管理",
 };
 

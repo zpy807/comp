@@ -58,7 +58,7 @@ _CHECK_HINTS = (
     ("conflict", re.compile(r"(冲突|矛盾|不一致|口径)")),
     ("broken_handoff", re.compile(r"(上下游|衔接|申报.*审批|呈报.*批复)")),
     ("coverage", re.compile(r"(应当覆盖|应有人|必须明确主责|应纳入)")),
-    ("hard_to_assign", re.compile(r"(难落责|无法落责|责任不清)")),
+    ("hard_to_assign", re.compile(r"(难定责|无法落责|责任不清)")),
 )
 
 
@@ -301,7 +301,7 @@ _CHECK_TYPE_CN = {
     "broken_handoff": "衔接断裂",
     "conflict": "冲突",
     "coverage": "工作覆盖",
-    "hard_to_assign": "难落责",
+    "hard_to_assign": "难定责",
 }
 
 

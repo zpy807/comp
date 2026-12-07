@@ -21,7 +21,85 @@ def _sha256_text(text: str) -> str:
 def _evidence_has_source(ev: dict) -> bool:
     if "knowledge_hits" in ev:
         return True
-    return bool(ev.get("source_ref") or ev.get("source_display"))
+    return bool(ev.get("source_ref") or ev.get("source_display") or (ev.get("text") or "").strip())
+
+
+_CATEGORY_LABEL = {
+    "overlap": "职责重叠",
+    "conflict": "表述冲突",
+    "suspended": "悬空职责",
+    "vague": "表述笼统",
+    "broken_handoff": "衔接断裂",
+    "omission": "覆盖遗漏",
+    "hard_to_assign": "难定责",
+}
+
+_CONFIDENCE_LABEL = {"high": "高", "medium": "中", "low": "低"}
+
+_HUMAN_STATUS_LABEL = {
+    "pending": "待人审",
+    "accepted": "已采纳",
+    "rejected": "不采纳",
+    "revised": "改写后采纳",
+    "exception": "确认例外",
+    "returned": "已退回",
+}
+
+# 进报告正文的人审结论（不采纳的不进正文）
+_REPORT_INCLUDE_STATUSES = {"accepted", "revised", "exception"}
+
+
+def _brand_ui_text(text: str) -> str:
+    """页面/报告可见文案里的品牌名统一显示为 xxxx。"""
+    if not text:
+        return text
+    return (
+        str(text)
+        .replace("WeKnora", "Xxxx")
+        .replace("WEKNORA", "XXXX")
+        .replace("weknora", "xxxx")
+    )
+
+_STAGE_LABEL = {
+    "graph_check": "关系图检查",
+    "semantic_cluster": "语义聚类",
+    "structural_rules_primary": "结构规则主审",
+    "hard_rule_fallback": "硬规则兜底",
+    "coverage_check": "覆盖检查",
+    "kb_evidence": "知识库取证",
+}
+
+
+def _fmt_category(cat: str | None) -> str:
+    c = (cat or "").strip()
+    return _CATEGORY_LABEL.get(c, c or "未分类")
+
+
+def _fmt_stages(stages: list[str] | None) -> str:
+    if not stages:
+        return "无"
+    return "、".join(_STAGE_LABEL.get(s, s) for s in stages)
+
+
+def _fmt_evidence_line(ev: dict) -> str:
+    ch = ev.get("from_channel") or ""
+    ch_map = {"agent": "智能体", "semantic": "语义", "structural": "结构", "coverage": "覆盖"}
+    prefix = f"[{ch_map.get(ch, ch)}] " if ch else ""
+    bits: list[str] = []
+    dept = ev.get("department")
+    role = ev.get("role")
+    if dept and str(dept) not in ("None", "null"):
+        bits.append(str(dept))
+    if role and str(role) not in ("None", "null"):
+        bits.append(str(role))
+    text = (ev.get("text") or "").strip()
+    if text:
+        bits.append(text[:80] + ("…" if len(text) > 80 else ""))
+    src = ev.get("source_display") or ev.get("source_ref")
+    if src and str(src) not in ("None", "null"):
+        bits.append(str(src))
+    body = " · ".join(bits) if bits else "（无摘录）"
+    return f"  - {prefix}{body}"
 
 
 class ReportBuilder:
@@ -153,23 +231,28 @@ class ReportBuilder:
             .order_by(Finding.id)
             .all()
         )
-        red = sum(1 for f in findings if f.severity == "red")
-        yellow = sum(1 for f in findings if f.severity == "yellow")
+        included = [
+            f for f in findings if (f.human_status or "") in _REPORT_INCLUDE_STATUSES
+        ]
+        rejected = [f for f in findings if (f.human_status or "") == "rejected"]
+        pending = [f for f in findings if (f.human_status or "pending") == "pending"]
+        red = sum(1 for f in included if f.severity == "red")
+        yellow = sum(1 for f in included if f.severity == "yellow")
 
         lines = [
-            f"# 内部审核报告：{manifest['name']}",
+            f"# 内部审核报告：{_brand_ui_text(manifest['name'])}",
             "",
             "> 仅内部审核使用，不进正式发文附件，不当对外材料。",
-            "> 机器只提问、不定权；人确认后才进内部审核意见。",
+            "> 机器只提问、不定权；以下问题均已经人审处理。",
             "",
             "## 总览",
-            f"- 组织场景：{manifest['scene_name']}",
+            f"- 组织场景：{_brand_ui_text(manifest['scene_name'])}",
             f"- 材料数：{len(manifest['material_paths'])}",
             f"- 职责条目：{manifest['item_count']}",
-            f"- 发现问题：{len(findings)}（红 {red} / 黄 {yellow}）",
-            f"- 是否启用覆盖检查：{'是' if manifest['coverage_enabled'] else '否'}",
-            f"- 模型位：{manifest['model_version']}",
-            f"- 跳过阶段：{', '.join(manifest['skipped_stages']) or '无'}",
+            f"- 机审发现问题：{len(findings)}",
+            f"- 人审写入正文：{len(included)}（红 {red} / 黄 {yellow}）",
+            f"- 人审不采纳：{len(rejected)}",
+            f"- 尚未人审：{len(pending)}",
             "",
             "### 材料归属",
             "",
@@ -179,37 +262,24 @@ class ReportBuilder:
                 f"- `{m['org_path'] or m['org_node_id']}` · {m['filename']} · v{m['version']}"
             )
         lines.append("")
-        lines.append("### 本次规则范围")
-        lines.append("")
-        if not manifest["rules_used"]:
-            lines.append("- （未钉死规则表记录；硬检查使用默认结构规则包）")
-        else:
-            for r in manifest["rules_used"]:
-                lines.append(
-                    f"- `{r.get('rule_key')}` v{r.get('version')} · {r.get('check_type')} · "
-                    f"层级 {r.get('scope_level')}"
-                )
-        lines.append("")
 
-        reportable: list[Finding] = []
-        skipped_no_source: list[Finding] = []
-        for f in findings:
-            evs = [e for e in (f.evidence or []) if isinstance(e, dict)]
-            if any(_evidence_has_source(e) for e in evs):
-                reportable.append(f)
-            else:
-                skipped_no_source.append(f)
-
-        lines.extend(self._finding_sections(reportable, require_source=True))
-        if skipped_no_source:
+        # 人审已确认的条目进正文（采纳 / 改写采纳 / 例外）
+        lines.extend(self._finding_sections(included, require_source=False))
+        if rejected:
             lines.extend(
                 [
-                    "## 附录：未进正文的意见（缺出处）",
+                    "## 附录：人审不采纳（未写入正文）",
                     "",
-                    f"- 共 {len(skipped_no_source)} 条因无法点回原文，未写入问题正文。",
+                    f"- 共 {len(rejected)} 条，判定为误报或不纳入本次内部意见。",
                     "",
                 ]
             )
+            for f in rejected:
+                lines.append(
+                    f"- 【{_fmt_category(f.category)}】{_brand_ui_text(f.matter or f.finding_key)}"
+                    f"：{_brand_ui_text(f.human_note or f.summary or '')}"
+                )
+            lines.append("")
         return "\n".join(lines)
 
     def build_and_store_review_report(
@@ -265,18 +335,26 @@ class ReportBuilder:
             lines.append(f"### {label}")
             lines.append("")
             for f in group:
-                lines.append(f"#### [{f.category}] {f.matter or f.finding_key}")
-                lines.append(f"- 摘要：{f.summary}")
-                lines.append(f"- 部门：{', '.join(f.departments or [])}")
-                conflict = f"；冲突分型：{f.conflict_type}" if f.conflict_type else ""
                 lines.append(
-                    f"- 策略通道：{', '.join(f.channels or []) or f.strategy}；"
-                    f"把握：{f.confidence}；人审：{f.human_status}{conflict}"
+                    f"#### 【{_fmt_category(f.category)}】{_brand_ui_text(f.matter or f.finding_key)}"
                 )
+                lines.append(f"- 摘要：{_brand_ui_text(f.summary)}")
+                if f.human_note:
+                    lines.append(f"- 人审意见：{_brand_ui_text(f.human_note)}")
+                lines.append(f"- 部门：{', '.join(f.departments or []) or '—'}")
+                conflict = f"；冲突分型：{f.conflict_type}" if f.conflict_type else ""
+                channel = "、".join(f.channels or []) or (f.strategy or "—")
+                channel = channel.replace("agent", "智能体").replace("semantic", "语义").replace(
+                    "structural", "结构"
+                )
+                conf = _CONFIDENCE_LABEL.get(str(f.confidence or ""), f.confidence or "—")
+                human = _HUMAN_STATUS_LABEL.get(str(f.human_status or ""), f.human_status or "—")
+                lines.append(f"- 策略通道：{channel}；把握：{conf}；人审：{human}{conflict}")
                 if f.review_hint:
-                    lines.append(f"- 复核建议：{f.review_hint}")
+                    hint = str(f.review_hint).replace("说法打架", "表述冲突").replace("写不清", "表述笼统")
+                    lines.append(f"- 复核建议：{_brand_ui_text(hint)}")
                 if f.llm_suggestion:
-                    lines.append(f"- 改写/难例说明（不定权）：{f.llm_suggestion}")
+                    lines.append(f"- 改写/难例说明（不定权）：{_brand_ui_text(f.llm_suggestion)}")
                 if f.evidence:
                     lines.append("- 证据：")
                     for ev in f.evidence:
@@ -285,14 +363,11 @@ class ReportBuilder:
                         if require_source and not _evidence_has_source(ev):
                             continue
                         if "knowledge_hits" in ev:
-                            lines.append(f"  - 知识库补充（非裁判）：{ev['knowledge_hits']}")
-                        else:
-                            ch = ev.get("from_channel", "")
-                            prefix = f"[{ch}] " if ch else ""
                             lines.append(
-                                f"  - {prefix}{ev.get('department')} | {ev.get('role')} | "
-                                f"{(ev.get('text') or '')[:60]} | {ev.get('source_display') or ev.get('source_ref')}"
+                                f"  - 知识库补充（非裁判）：{_brand_ui_text(ev['knowledge_hits'])}"
                             )
+                        else:
+                            lines.append(_brand_ui_text(_fmt_evidence_line(ev)))
                 lines.append("")
         if not any_group:
             lines.append("本联审未检出。")

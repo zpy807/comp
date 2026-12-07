@@ -1,0 +1,100 @@
+{
+  "fixtures": [
+    {
+      "id": "F01",
+      "file": "01_县市场监督管理局_职责清单报送稿.docx",
+      "department": "县市场监督管理局",
+      "planted_issues": [
+        "vague",
+        "overlap"
+      ]
+    },
+    {
+      "id": "F02",
+      "file": "02_县公安局_职责清单报送稿.docx",
+      "department": "县公安局",
+      "planted_issues": [
+        "overlap"
+      ]
+    },
+    {
+      "id": "F03",
+      "file": "03_县农业农村局_职责清单报送稿.docx",
+      "department": "县农业农村局",
+      "planted_issues": [
+        "conflict"
+      ]
+    }
+  ],
+  "scenario": {
+    "id": "S1",
+    "name": "县市场监督管理局+县公安局+县农业农村局：重叠+模糊+冲突组合",
+    "materials": [
+      "01_县市场监督管理局_职责清单报送稿.docx",
+      "02_县公安局_职责清单报送稿.docx",
+      "03_县农业农村局_职责清单报送稿.docx"
+    ],
+    "upload_hint": "三部门联审",
+    "must_hit": [
+      {
+        "category": "overlap",
+        "reason": "双主责",
+        "matter": "对在产品或者产品包装及标签上标注含有“有机”、“ORGANIC”等字样且可能误导公众认为该产品为有机产品的文字表述和图案的处罚",
+        "departments": [
+          "县市场监督管理局",
+          "县公安局"
+        ],
+        "evidence_contains_any": [
+          "主责对「对在产品或者产品包装及标签上标注含有“有机”、“ORGANIC”等字样且可能误导公众认为该产品为有机产品的文字表述和图案的处罚」",
+          "双主责"
+        ]
+      },
+      {
+        "category": "vague",
+        "reason": "空泛",
+        "departments": [
+          "县市场监督管理局"
+        ],
+        "evidence_contains_any": [
+          "有关",
+          "相关",
+          "配合做好"
+        ]
+      },
+      {
+        "category": "conflict",
+        "reason": "前后冲突",
+        "matter": "对在河道及水工程管理范围内，未经批准，进行采砂、取土、淘金等四种情形的处罚对在河道及水工程管理范围内，未经批准，进行采砂、取土、淘金等四种情形的处罚",
+        "departments": [
+          "县农业农村局"
+        ],
+        "evidence_contains_any": [
+          "主责对「对在河道及水工程管理范围内，未经批准，进行采砂、取土、淘金等四种情形的处罚对在河道及水工程管理范围内，未经批准，进行采砂、取土、淘金等四种情形的处罚」",
+          "不得作为本局主责"
+        ]
+      }
+    ],
+    "should_hit": [],
+    "must_not_hit": []
+  },
+  "meta": {
+    "batch_id": "r10_b16",
+    "round": 10,
+    "scenario": 16,
+    "name": "县市场监督管理局+县公安局+县农业农村局：重叠+模糊+冲突组合",
+    "difficulty": "难",
+    "difficulty_tier": "hard",
+    "focus": "三类型三部门组合",
+    "source_list": "旌德县2025年权责清单/旌德县县级权责清单.xlsx",
+    "material_dir": "docs/职责清单_实验数据/旌德县_职责审查测试材料/test/r10_b16",
+    "engine_categories": [
+      "overlap",
+      "vague",
+      "broken_handoff",
+      "hard_to_assign",
+      "omission",
+      "coverage",
+      "conflict"
+    ]
+  }
+}

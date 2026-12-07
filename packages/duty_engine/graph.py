@@ -78,7 +78,7 @@ class DutyGraphEngine:
         return out
 
     def _vacuum(self, by_matter: dict[str, list[DutyItem]]) -> list[StrategyHit]:
-        """无主办边、无配合边，且多家都写了该事项 → 真空（难落责）。"""
+        """无主办边、无配合边，且多家都写了该事项 → 真空（难定责）。"""
         out: list[StrategyHit] = []
         for matter, group in by_matter.items():
             leads = [i for i in group if i.role in LEAD_ROLES]

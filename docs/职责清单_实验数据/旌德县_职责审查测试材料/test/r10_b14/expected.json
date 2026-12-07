@@ -1,0 +1,66 @@
+{
+  "fixtures": [
+    {
+      "id": "F01",
+      "file": "01_县住房和城乡建设局_职责清单报送稿.docx",
+      "department": "县住房和城乡建设局",
+      "planted_issues": [
+        "overlap"
+      ]
+    },
+    {
+      "id": "F02",
+      "file": "02_县自然资源和规划局_职责清单报送稿.docx",
+      "department": "县自然资源和规划局",
+      "planted_issues": [
+        "overlap"
+      ]
+    }
+  ],
+  "scenario": {
+    "id": "S1",
+    "name": "县住房和城乡建设局+县自然资源和规划局：跨口双主责",
+    "materials": [
+      "01_县住房和城乡建设局_职责清单报送稿.docx",
+      "02_县自然资源和规划局_职责清单报送稿.docx"
+    ],
+    "upload_hint": "分别挂县住房和城乡建设局、县自然资源和规划局",
+    "must_hit": [
+      {
+        "category": "overlap",
+        "reason": "跨口双主责",
+        "matter": "对供水企业新建、改建、扩建的饮用水供水工程项目未经建设行政主管部门设计审查和竣工验收而擅自建设并投入使用等两类情形的处罚",
+        "departments": [
+          "县住房和城乡建设局",
+          "县自然资源和规划局"
+        ],
+        "evidence_contains_any": [
+          "主责办理「对供水企业新建、改建、扩建的饮用水供水工程项目未经建设行政主管部门设计审查和竣工验收而擅自建设并投入使用等两类情形的处罚」",
+          "双主责"
+        ]
+      }
+    ],
+    "should_hit": [],
+    "must_not_hit": []
+  },
+  "meta": {
+    "batch_id": "r10_b14",
+    "round": 10,
+    "scenario": 14,
+    "name": "县住房和城乡建设局+县自然资源和规划局：跨口双主责",
+    "difficulty": "难",
+    "difficulty_tier": "hard",
+    "focus": "跨口双主责",
+    "source_list": "旌德县2025年权责清单/旌德县县级权责清单.xlsx",
+    "material_dir": "docs/职责清单_实验数据/旌德县_职责审查测试材料/test/r10_b14",
+    "engine_categories": [
+      "overlap",
+      "vague",
+      "broken_handoff",
+      "hard_to_assign",
+      "omission",
+      "coverage",
+      "conflict"
+    ]
+  }
+}

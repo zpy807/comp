@@ -1,0 +1,71 @@
+{
+  "fixtures": [
+    {
+      "id": "F01",
+      "file": "01_清河县卫生健康委员会_职责清单报送稿.docx",
+      "department": "清河县卫生健康委员会",
+      "planted_issues": [
+        "hard_to_assign",
+        "vague"
+      ]
+    }
+  ],
+  "scenario": {
+    "id": "S1",
+    "name": "卫健：共同负责难定责",
+    "materials": [
+      "01_清河县卫生健康委员会_职责清单报送稿.docx"
+    ],
+    "upload_hint": "挂清河县卫生健康委员会",
+    "must_hit": [
+      {
+        "category": "hard_to_assign",
+        "reason": "未分主次",
+        "departments": [
+          "清河县卫生健康委员会"
+        ],
+        "evidence_contains_any": [
+          "共同负责",
+          "相关部门"
+        ]
+      },
+      {
+        "category": "vague",
+        "reason": "空泛",
+        "departments": [
+          "清河县卫生健康委员会"
+        ],
+        "evidence_contains_any": [
+          "有关",
+          "相关",
+          "配合做好"
+        ]
+      }
+    ],
+    "should_hit": [],
+    "must_not_hit": []
+  },
+  "meta": {
+    "batch_id": "web_b06",
+    "name": "卫健：共同负责难定责",
+    "difficulty": "易",
+    "focus": "难定责+模糊",
+    "source_list": "web-freestyle（非旌德权责清单）",
+    "style_refs": [
+      "东平县市场监管局与县直部门职责边界公告（公开网页写法）",
+      "苍溪县市场监督管理局责任清单（三定条目口吻）",
+      "冠县住房和城乡建设局主要职责（公开网页）",
+      "贡觉县/拉萨市应急管理局三定职责分工表述"
+    ],
+    "material_dir": "docs/职责清单_实验数据/旌德县_职责审查测试材料/test/web_b06",
+    "engine_categories": [
+      "overlap",
+      "vague",
+      "broken_handoff",
+      "hard_to_assign",
+      "omission",
+      "coverage",
+      "conflict"
+    ]
+  }
+}

@@ -75,7 +75,7 @@ def mount_platform_routes(app, session_factory, root: Path, framework_config: Pa
                             {"id": "dutyBatches", "label": "材料与联审", "page": "batches"},
                             {"id": "dutyWorkbench", "label": "审核工作台", "page": "workbench"},
                             {"id": "dutyReports", "label": "报告中心", "page": "reports"},
-                            {"id": "dutyAssign", "label": "难落责查询", "page": "assign"},
+                            {"id": "dutyAssign", "label": "难定责查询", "page": "assign"},
                             {"id": "dutyImprove", "label": "规则与经验", "page": "improve"},
                             {"id": "rules", "label": "规则治理"},
                             {"id": "eval", "label": "金标评测"},

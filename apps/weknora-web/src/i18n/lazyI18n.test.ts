@@ -132,7 +132,7 @@ test('domain-split locale layout has disjoint namespaces and round-trips lossles
     }
   }
 
-  const tmpDir = mkdtempSync(join(tmpdir(), 'weknora-i18n-roundtrip-'))
+  const tmpDir = mkdtempSync(join(tmpdir(), 'xxxx-i18n-roundtrip-'))
   try {
     writePrunedLocaleFiles(
       LOCALE_BUNDLES as unknown as Record<LocaleName, Record<string, unknown>>,

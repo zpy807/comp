@@ -698,7 +698,7 @@ build_and_store_report(review_id):
 ```text
 query_accountability(scene_code, keyword, review_id=None):
   在指定已定稿联审（或当前联审）条目中搜
-  主责部门数 == 1 → 可落责；否则难落责，primary 为空
+  主责部门数 == 1 → 可落责；否则难定责，primary 为空
   禁止随便指定一个部门
 ```
 

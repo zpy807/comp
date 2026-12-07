@@ -73,19 +73,61 @@ function levelLabel(level) {
   return LEVEL_LABEL[level] || level || "节点";
 }
 
-function TreeRow({ node, depth, selectedId, collapsed, query, onToggle, onSelect, onQuickAdd }) {
+function TreeRow({
+  node,
+  depth,
+  selectedId,
+  collapsed,
+  query,
+  dropTargetId,
+  onToggle,
+  onSelect,
+  onQuickAdd,
+  onDragStartNode,
+  onDragOverNode,
+  onDropOnNode,
+  onDragEndNode,
+}) {
   const hasChildren = Boolean(node.children?.length);
   const isCollapsed = collapsed.has(node.id);
   const disabled = node.enabled === false;
+  const isRoot = node.level_type === "root" || node.parent_id == null;
   const name = String(node.name || "");
   const q = query.trim().toLowerCase();
   const matched = q && name.toLowerCase().includes(q);
+  const isDropTarget = dropTargetId === node.id;
 
   return (
     <div className="od-tree-branch">
       <div
-        className={`od-tree-row${selectedId === node.id ? " is-active" : ""}${disabled ? " is-disabled" : ""}${matched ? " is-match" : ""}`}
+        className={`od-tree-row${selectedId === node.id ? " is-active" : ""}${disabled ? " is-disabled" : ""}${matched ? " is-match" : ""}${isDropTarget ? " is-drop-target" : ""}`}
         style={{ "--od-depth": depth }}
+        draggable={!disabled && !isRoot}
+        title={isRoot ? undefined : "按住拖到其他部门下改挂"}
+        onDragStart={(e) => {
+          if (disabled || isRoot) return;
+          e.dataTransfer.setData("text/org-node-id", String(node.id));
+          e.dataTransfer.effectAllowed = "move";
+          onDragStartNode?.(node);
+        }}
+        onDragOver={(e) => {
+          if (disabled) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+          onDragOverNode?.(node);
+        }}
+        onDragLeave={() => {
+          /* 离开时由父级在 dragover 其他节点时切换高亮 */
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const raw = e.dataTransfer.getData("text/org-node-id");
+          const dragId = Number(raw);
+          if (!dragId || dragId === node.id) return;
+          onDropOnNode?.(dragId, node);
+        }}
+        onDragEnd={() => onDragEndNode?.()}
         onClick={() => onSelect(node)}
       >
         <button
@@ -133,9 +175,14 @@ function TreeRow({ node, depth, selectedId, collapsed, query, onToggle, onSelect
             selectedId={selectedId}
             collapsed={collapsed}
             query={query}
+            dropTargetId={dropTargetId}
             onToggle={onToggle}
             onSelect={onSelect}
             onQuickAdd={onQuickAdd}
+            onDragStartNode={onDragStartNode}
+            onDragOverNode={onDragOverNode}
+            onDropOnNode={onDropOnNode}
+            onDragEndNode={onDragEndNode}
           />
         ))}
     </div>
@@ -227,14 +274,11 @@ export default function OrgDirectoryPanel({
   const [childCode, setChildCode] = useState("");
   const [childLevel, setChildLevel] = useState("department");
   const [showChildForm, setShowChildForm] = useState(false);
-  const [sheet, setSheet] = useState(null); // import | outline | scene | power
+  const [sheet, setSheet] = useState(null); // import | outline | scene
   const [outlineText, setOutlineText] = useState(OUTLINE_HINT);
   const [outlineReplace, setOutlineReplace] = useState(false);
   const [chartScale, setChartScale] = useState(1);
-  const [powerIngestItems, setPowerIngestItems] = useState(true);
-  const [powerExtractRules, setPowerExtractRules] = useState(true);
-  const [powerReplaceMaterials, setPowerReplaceMaterials] = useState(false);
-  const [powerBusy, setPowerBusy] = useState(false);
+  const [dropTargetId, setDropTargetId] = useState(null);
 
   const selected = useMemo(
     () => orgFlat.find((n) => String(n.id) === String(selectedId)) || null,
@@ -296,10 +340,6 @@ export default function OrgDirectoryPanel({
     setCollapsed(new Set());
   }
 
-  function collapseDeep() {
-    setCollapsed(collectIdsByDepth(orgTree, 1));
-  }
-
   function selectNode(node) {
     setSelectedId(node.id);
   }
@@ -348,9 +388,14 @@ export default function OrgDirectoryPanel({
 
   async function deleteSelectedNode() {
     if (!selected) throw new Error("请先选择要删除的节点");
-    const childHint = childCount(selected) ? `及其 ${childCount(selected)} 个直接下级` : "";
+    const kids = childCount(selected);
+    if (kids > 0) {
+      throw new Error(
+        `「${selected.name}」下还有 ${kids} 个下级，请先删光下级再删本节点`
+      );
+    }
     const ok = window.confirm(
-      `确定删除「${selected.name}」${childHint}吗？\n会一并删除该节点（含下级）下的材料文件，以及挂在本套结构上的相关知识库内容。此操作不可恢复。`
+      `确定删除「${selected.name}」吗？\n会一并删除该节点下的材料文件及相关内容。此操作不可恢复。`
     );
     if (!ok) return;
     const result = await api.deleteOrgNode(selected.id);
@@ -358,8 +403,35 @@ export default function OrgDirectoryPanel({
     await refreshOrg();
     setSelectedId(parentId ?? orgFlat[0]?.id ?? null);
     setMsg(
-      `已删除 ${result.deleted_node_ids?.length || 1} 个节点，材料 ${result.deleted_materials || 0} 份，知识库文档 ${result.deleted_kb_documents || 0} 份`
+      `已删除「${selected.name}」，材料 ${result.deleted_materials || 0} 份，知识库文档 ${result.deleted_kb_documents || 0} 份`
     );
+  }
+
+  /** 树里拖拽改挂：拖到某节点上 = 挂到该节点下面 */
+  async function moveNodeUnder(dragId, targetParent) {
+    if (!dragId || !targetParent?.id) return;
+    if (Number(dragId) === Number(targetParent.id)) return;
+    const drag = orgFlat.find((n) => Number(n.id) === Number(dragId));
+    if (!drag) throw new Error("要移动的节点不存在");
+    if (drag.level_type === "root" || drag.parent_id == null) {
+      throw new Error("根节点不能拖走");
+    }
+    if (Number(drag.parent_id) === Number(targetParent.id)) {
+      setMsg(`「${drag.name}」本来就在「${targetParent.name}」下`);
+      return;
+    }
+    await api.updateOrgNode(dragId, {
+      parent_id: Number(targetParent.id),
+      move_parent: true,
+    });
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      next.delete(targetParent.id);
+      return next;
+    });
+    await refreshOrg();
+    setSelectedId(dragId);
+    setMsg(`已将「${drag.name}」挂到「${targetParent.name}」下，材料路径已同步`);
   }
 
   async function deleteOrganization(target) {
@@ -457,14 +529,8 @@ export default function OrgDirectoryPanel({
           <button type="button" className="ghost" onClick={expandAll}>
             全部展开
           </button>
-          <button type="button" className="ghost" onClick={collapseDeep}>
-            只看两层
-          </button>
           <button type="button" className="ghost" onClick={() => setSheet("import")}>
             导入
-          </button>
-          <button type="button" className="primary" onClick={() => setSheet("power")}>
-            从权责清单导入
           </button>
           <button type="button" className="ghost" onClick={() => setSheet("outline")}>
             整树录入
@@ -474,26 +540,14 @@ export default function OrgDirectoryPanel({
           </button>
           <button
             type="button"
-            className="ghost"
-            disabled={!selected || selected.enabled === false}
+            className="primary"
             onClick={() => {
-              if (!selected) return;
-              setShowChildForm(true);
               setView("tree");
+              setShowChildForm(Boolean(selected && selected.enabled !== false));
+              setMsg("已进入组织架构管理：可在树列表拖拽改挂，右侧可新增/删除节点");
             }}
           >
-            新增下级
-          </button>
-          <button
-            type="button"
-            className="danger"
-            disabled={!selected}
-            onClick={() => wrap(deleteSelectedNode)}
-          >
-            删除节点
-          </button>
-          <button type="button" className="ghost" onClick={() => wrap(() => refreshOrg())}>
-            刷新
+            组织架构管理
           </button>
         </div>
       </div>
@@ -503,7 +557,7 @@ export default function OrgDirectoryPanel({
           {!orgTree.length && (
             <div className="od-empty">
               <div className="od-empty__title">还没有组织结构</div>
-              <p>可以导入样例、从权责清单建树、上传 CSV，或粘贴缩进大纲。</p>
+              <p>可以导入样例、上传 CSV、粘贴缩进大纲；权责清单建部门请到「规则管理」。</p>
               <div className="actions">
                 <button
                   type="button"
@@ -518,9 +572,6 @@ export default function OrgDirectoryPanel({
                   }
                 >
                   导入样例
-                </button>
-                <button type="button" className="ghost" onClick={() => setSheet("power")}>
-                  从权责清单导入
                 </button>
                 <button type="button" className="ghost" onClick={() => setSheet("import")}>
                   上传 CSV
@@ -552,6 +603,9 @@ export default function OrgDirectoryPanel({
 
           {!!orgTree.length && view === "tree" && (
             <div className="od-tree">
+              <p className="du-upload-hint" style={{ marginTop: 0 }}>
+                拖拽非根节点到目标部门/处室上即可改挂；材料等归属路径会跟着更新。
+              </p>
               {visibleTree.map((n) => (
                 <TreeRow
                   key={n.id}
@@ -560,9 +614,19 @@ export default function OrgDirectoryPanel({
                   selectedId={selectedId}
                   collapsed={collapsed}
                   query={query}
+                  dropTargetId={dropTargetId}
                   onToggle={toggleCollapsed}
                   onSelect={selectNode}
                   onQuickAdd={() => setShowChildForm(true)}
+                  onDragStartNode={(node) => setSelectedId(node.id)}
+                  onDragOverNode={(node) => setDropTargetId(node.id)}
+                  onDropOnNode={(dragId, target) =>
+                    wrap(async () => {
+                      setDropTargetId(null);
+                      await moveNodeUnder(dragId, target);
+                    })
+                  }
+                  onDragEndNode={() => setDropTargetId(null)}
                 />
               ))}
               {!visibleTree.length && <p className="lead">没有匹配「{query}」的节点</p>}
@@ -783,81 +847,6 @@ export default function OrgDirectoryPanel({
                     />
                   </label>
                   <button type="button" className="ghost" onClick={() => setSheet(null)}>
-                    取消
-                  </button>
-                </div>
-              </>
-            )}
-
-            {sheet === "power" && (
-              <>
-                <h3>从权责清单导入</h3>
-                <p className="lead">
-                  支持县级权责 Excel、住建局类 Word 权责表/大纲目录、PDF 调整目录。没有组织树时会按文档建部门；也可顺带拆条入库并生成待审规则。
-                </p>
-                <label className="od-check">
-                  <input
-                    type="checkbox"
-                    checked={powerIngestItems}
-                    onChange={(e) => setPowerIngestItems(e.target.checked)}
-                  />
-                  同时拆条入库（按部门挂材料）
-                </label>
-                <label className="od-check">
-                  <input
-                    type="checkbox"
-                    checked={powerExtractRules}
-                    onChange={(e) => setPowerExtractRules(e.target.checked)}
-                  />
-                  生成覆盖/重叠规则草稿（待审，不直接启用）
-                </label>
-                <label className="od-check">
-                  <input
-                    type="checkbox"
-                    checked={powerReplaceMaterials}
-                    onChange={(e) => setPowerReplaceMaterials(e.target.checked)}
-                  />
-                  若部门已有材料则替换
-                </label>
-                <div className="actions">
-                  <label className={`primary od-file-btn${powerBusy ? " is-disabled" : ""}`}>
-                    {powerBusy ? "正在导入…" : "选择清单文件"}
-                    <input
-                      type="file"
-                      accept=".xlsx,.xlsm,.docx,.doc,.pdf,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,text/csv"
-                      disabled={powerBusy}
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        e.target.value = "";
-                        if (!file) return;
-                        wrap(async () => {
-                          setPowerBusy(true);
-                          try {
-                            const code = await ensureScene();
-                            const r = await api.bootstrapFromPowerListFile(code, file, {
-                              ingestItems: powerIngestItems,
-                              extractRules: powerExtractRules,
-                              replaceMaterials: powerReplaceMaterials,
-                            });
-                            await refreshOrg(code);
-                            await refreshScenes?.();
-                            setSheet(null);
-                            setView("chart");
-                            const orgCreated = r?.org?.created ?? 0;
-                            const parents = r?.parse?.parent_count ?? 0;
-                            const pending = r?.rules?.pending ?? 0;
-                            setMsg(
-                              `权责清单已导入：新建/补齐组织 ${orgCreated} 个节点，主项 ${parents} 条` +
-                                (powerExtractRules ? `，待审规则 ${pending} 条` : "")
-                            );
-                          } finally {
-                            setPowerBusy(false);
-                          }
-                        });
-                      }}
-                    />
-                  </label>
-                  <button type="button" className="ghost" disabled={powerBusy} onClick={() => setSheet(null)}>
                     取消
                   </button>
                 </div>

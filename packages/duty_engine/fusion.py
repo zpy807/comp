@@ -178,9 +178,28 @@ def _drop_weak_soft_overlap(fused: list[FusedFinding]) -> list[FusedFinding]:
 
 
 def _compose_summary(primary: StrategyHit, channels: list[str], confidence: str) -> str:
-    ch = "、".join(channels)
-    agree = "多通道一致" if len(channels) >= 2 else "单通道"
-    return f"{primary.summary}〔{agree}：{ch}；融合把握：{confidence}〕"
+    channel_zh = {
+        "agent": "智能体联审",
+        "llm": "大模型",
+        "structural": "结构规则",
+        "graph": "图谱检查",
+        "semantic": "语义近义",
+        "coverage": "覆盖检查",
+        "kb": "知识库补证",
+        "hard_rule_fallback": "硬规则兜底",
+    }
+    conf_zh = {
+        "high": "把握较高",
+        "medium": "把握中等",
+        "low": "把握偏低，建议人工再看",
+    }
+    ch = "、".join(channel_zh.get(c, c) for c in channels) or "未标注来源"
+    if len(channels) >= 2:
+        how = f"多个检查通道看法一致（{ch}）"
+    else:
+        how = f"目前主要来自：{ch}"
+    conf = conf_zh.get(confidence or "", confidence or "把握未标注")
+    return f"{primary.summary}（{how}；{conf}）"
 
 
 def _needs_human(ff: FusedFinding, *, soft_only: bool) -> bool:

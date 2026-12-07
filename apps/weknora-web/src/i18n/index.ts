@@ -236,7 +236,7 @@ watch(
 
 if (typeof window !== 'undefined' && !isEmbedSurface()) {
   void initI18n().catch((err) => {
-    console.warn('[WeKnora] Initial locale bundle failed to preload; will retry on bootstrap:', err)
+    console.warn('[Xxxx] Initial locale bundle failed to preload; will retry on bootstrap:', err)
   })
 }
 

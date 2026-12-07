@@ -10,7 +10,7 @@
 2. 材料与联审：按部门上传，或「一键导入样例」；勾选 ≥2 份材料开联审  
 3. 审核工作台：跑交叉联审 → 人审（至少一条带理由）  
 4. 报告中心：定稿并校验哈希  
-5. （可选）难落责查询  
+5. （可选）难定责查询  
 
 自动化：
 - `tests/e2e/test_duty_happy_path.py::test_duty_happy_path_create_org_upload_review_finalize_report`

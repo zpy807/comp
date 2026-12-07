@@ -1,0 +1,51 @@
+{
+  "fixtures": [
+    {
+      "id": "F01",
+      "file": "01_县市场监督管理局_职责清单报送稿.docx",
+      "department": "县市场监督管理局",
+      "planted_issues": []
+    },
+    {
+      "id": "F02",
+      "file": "02_县公安局_职责清单报送稿.docx",
+      "department": "县公安局",
+      "planted_issues": []
+    }
+  ],
+  "scenario": {
+    "id": "S1",
+    "name": "市监+公安：规范配合，不应报重叠",
+    "materials": [
+      "01_县市场监督管理局_职责清单报送稿.docx",
+      "02_县公安局_职责清单报送稿.docx"
+    ],
+    "upload_hint": "分别挂县市场监督管理局、县公安局",
+    "must_hit": [],
+    "should_hit": [],
+    "must_not_hit": [
+      {
+        "category": "overlap",
+        "reason": "公安为配合、市监主责，不应判双主责",
+        "matter": "对假冒专利的处罚"
+      }
+    ]
+  },
+  "meta": {
+    "batch_id": "batch_08",
+    "name": "市监+公安：规范配合，不应报重叠",
+    "difficulty": "中",
+    "focus": "假重叠陷阱",
+    "source_list": "旌德县2025年权责清单/旌德县县级权责清单.xlsx",
+    "material_dir": "docs/职责清单_实验数据/旌德县_职责审查测试材料/test/batch_08",
+    "engine_categories": [
+      "overlap",
+      "vague",
+      "broken_handoff",
+      "hard_to_assign",
+      "omission",
+      "coverage",
+      "conflict"
+    ]
+  }
+}

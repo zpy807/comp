@@ -176,18 +176,15 @@ export function makeApi(authHeader) {
       sceneCode,
       file,
       {
-        ingestItems = true,
         extractRules = true,
         forceCreateOrg = false,
-        replaceMaterials = false,
       } = {}
     ) => {
       const fd = new FormData();
       fd.append("file", file);
-      fd.append("ingest_items", String(ingestItems));
+      // 权责清单只补组织、抽规则，不进材料库
       fd.append("extract_rules", String(extractRules));
       fd.append("force_create_org", String(forceCreateOrg));
-      fd.append("replace_materials", String(replaceMaterials));
       const r = await fetch(
         `/api/scenes/${encodeURIComponent(sceneCode)}/bootstrap-from-power-list-file`,
         {
@@ -457,18 +454,30 @@ export function makeApi(authHeader) {
     orgTree: (sceneCode) => req(`/api/scenes/${encodeURIComponent(sceneCode)}/org-tree`),
     listMaterials: (sceneCode) =>
       req(`/api/scenes/${encodeURIComponent(sceneCode)}/materials`),
-    uploadMaterial: async (sceneCode, orgNodeId, file, replace = false) => {
+    uploadMaterial: async (sceneCode, orgNodeId, file, replace = true) => {
       const fd = new FormData();
       fd.append("scene_code", sceneCode);
-      fd.append("org_node_id", String(orgNodeId));
-      fd.append("replace", String(replace));
+      if (orgNodeId != null && orgNodeId !== "" && Number(orgNodeId) > 0) {
+        fd.append("org_node_id", String(orgNodeId));
+      }
+      fd.append("replace", String(Boolean(replace)));
       fd.append("file", file);
       const r = await fetch("/api/materials", {
         method: "POST",
         headers: headers(),
         body: fd,
       });
-      if (!r.ok) throw new Error(await r.text());
+      if (!r.ok) {
+        const t = await r.text();
+        let msg = t || r.statusText;
+        try {
+          const j = JSON.parse(t);
+          if (typeof j?.detail === "string") msg = j.detail;
+        } catch {
+          /* keep */
+        }
+        throw new Error(msg);
+      }
       return r.json();
     },
     ingestMaterialPath: (sceneCode, orgNodeId, path, replace = false) =>
@@ -484,10 +493,52 @@ export function makeApi(authHeader) {
         body: JSON.stringify({ path, replace }),
       }),
     materialPrecheck: (materialId) => req(`/api/materials/${materialId}/precheck`),
+    openMaterialFile: async (materialId) => {
+      const r = await fetch(`/api/materials/${materialId}/file`, {
+        headers: headers(),
+      });
+      if (!r.ok) {
+        const t = await r.text();
+        let msg = t || r.statusText;
+        try {
+          const j = JSON.parse(t);
+          if (typeof j?.detail === "string") msg = j.detail;
+        } catch {
+          /* keep */
+        }
+        throw new Error(msg || "打开文件失败");
+      }
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      const win = window.open(url, "_blank", "noopener,noreferrer");
+      if (!win) {
+        // 弹窗被拦时退化为触发下载
+        const a = document.createElement("a");
+        const cd = r.headers.get("content-disposition") || "";
+        const m = /filename\*=UTF-8''([^;]+)|filename="?([^";]+)"?/i.exec(cd);
+        let name = "material";
+        if (m) {
+          try {
+            name = decodeURIComponent(m[1] || m[2] || name);
+          } catch {
+            name = m[2] || name;
+          }
+        }
+        a.href = url;
+        a.download = name;
+        a.rel = "noopener";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+      // 延迟释放，给新标签页一点加载时间
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      return { opened: Boolean(win) };
+    },
     listReviews: (sceneCode) =>
       req(`/api/scenes/${encodeURIComponent(sceneCode)}/reviews`),
     getReview: (id) => req(`/api/reviews/${id}`),
-    createReview: (sceneCode, materialIds, name = "交叉联审") =>
+    createReview: (sceneCode, materialIds, name = "交叉审核") =>
       req("/api/reviews", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -512,6 +563,30 @@ export function makeApi(authHeader) {
     reviewReport: (reviewId) => req(`/api/reviews/${reviewId}/report`),
     verifyReviewReport: (reviewId) =>
       req(`/api/reviews/${reviewId}/report:verify`, { method: "POST" }),
+    downloadReviewReport: async (reviewId, format = "docx") => {
+      const ext = format === "md" ? "md" : "docx";
+      const r = await fetch(`/api/reviews/${reviewId}/report.${ext}`, {
+        headers: headers(),
+      });
+      if (!r.ok) {
+        const t = await r.text();
+        let msg = t || r.statusText;
+        try {
+          const j = JSON.parse(t);
+          if (typeof j?.detail === "string") msg = j.detail;
+        } catch {
+          /* keep */
+        }
+        throw new Error(msg || "下载失败");
+      }
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `internal-report-${reviewId}.${ext}`;
+      a.click();
+      URL.revokeObjectURL(url);
+    },
     reviewAssignQuery: (reviewId, keyword) =>
       req(`/api/reviews/${reviewId}/assign-query`, {
         method: "POST",

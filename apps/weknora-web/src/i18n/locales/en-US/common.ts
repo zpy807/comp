@@ -50,9 +50,9 @@ export default {
     knowledgeBase: 'Knowledge Base',
     dutyAudit: 'Duty Review',
     dutyScenes: 'Org Scenes',
-    dutyBatches: 'Materials & Review',
-    dutyImprove: 'Rules & Feedback',
-    dutyWorkbench: 'Review Workbench',
+    dutyBatches: 'Review',
+    dutyImprove: 'Rule Management',
+    dutyWorkbench: 'Review',
     dutyReports: 'Reports',
     dutyAssign: 'Hard-to-Assign Query',
     dutyRules: 'Rule Governance',
@@ -84,7 +84,11 @@ export default {
     logoutSuccess: 'Logged out successfully',
     myChats: 'My chats',
     apiChats: 'API sessions',
-    noSessions: 'No conversations yet'
+    noSessions: 'No conversations yet',
+    chatHistory: 'Chat history',
+    chatHistoryHint: 'Search by title, browse by day',
+    chatHistorySearch: 'Search conversation titles',
+    chatHistoryNoMatch: 'No matching conversations'
   },
   assistantEntryGuide: {
     stepOf: 'NEW IN v0.9.0',

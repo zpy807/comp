@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   CATEGORIES,
   CATEGORY_LABEL,
@@ -12,11 +12,36 @@ import {
   DutySeg,
   DutyStatus,
   DutyToolbar,
+  MarkdownReport,
+  confidenceLabel,
+  statusLabel,
 } from "./dutyUi.jsx";
 import { RulesWorkspace } from "./RulesWorkspace.jsx";
 
-function readyMaterials(materials) {
-  return (materials || []).filter((m) => m.org_node_id && m.item_count > 0);
+/** 列表展示：有归属或能开审的都出来；条目为 0 的也显示，方便排查上传 */
+function listMaterials(materials) {
+  return materials || [];
+}
+
+function canSelectMaterial(m) {
+  return Boolean(m?.org_node_id) && Number(m?.item_count || 0) > 0;
+}
+
+/** 按所选组织节点筛材料：空=全部；部门=本部门及下级路径 */
+function materialsInScope(materials, nodeId, scopeNode) {
+  const rows = materials || [];
+  if (!nodeId) return rows;
+  const id = Number(nodeId);
+  if (!Number.isFinite(id) || id <= 0) return rows;
+  const prefix = (scopeNode?.path || scopeNode?.path_cache || "").replace(/\/$/, "");
+  return rows.filter((m) => {
+    if (Number(m.org_node_id) === id) return true;
+    if (prefix && m.org_path) {
+      const p = String(m.org_path);
+      return p === prefix || p.startsWith(`${prefix}/`);
+    }
+    return false;
+  });
 }
 
 export function MaterialsPanel({
@@ -25,38 +50,66 @@ export function MaterialsPanel({
   setMsg,
   sceneCode,
   deptNodes,
+  rootNode,
   uploadNodeId,
   setUploadNodeId,
   materials,
   selectedIds,
   toggleMaterial,
   refreshMaterials,
+  refreshOrg,
   canCreateReview,
   createReview,
+  setSelectedIds,
   reviews,
   setReviewId,
   reviewId,
+  review,
+  canRun,
+  loadReview,
+  refreshReviews,
+  findings,
+  category,
+  setCategory,
+  severityFilter,
+  setSeverityFilter,
+  selected,
+  setSelected,
+  decisionNote,
+  setDecisionNote,
+  evidenceFocus,
+  setEvidenceFocus,
   diffView,
   setDiffView,
 }) {
   const [tab, setTab] = useState("materials");
-  const rows = readyMaterials(materials);
+  const scopeNode = useMemo(() => {
+    if (!uploadNodeId) return rootNode || null;
+    return deptNodes.find((n) => String(n.id) === String(uploadNodeId)) || rootNode || null;
+  }, [uploadNodeId, deptNodes, rootNode]);
+  const allRows = listMaterials(materials);
+  const rows = useMemo(
+    () => materialsInScope(allRows, uploadNodeId, scopeNode),
+    [allRows, uploadNodeId, scopeNode]
+  );
   const selectedDepts = useMemo(() => {
     const names = new Set(
       rows.filter((m) => selectedIds.includes(m.id)).map((m) => m.department_name || m.org_path || m.id)
     );
     return names.size;
   }, [rows, selectedIds]);
+  const selectableInView = useMemo(() => rows.filter(canSelectMaterial).map((m) => m.id), [rows]);
+  const rootLabel = rootNode?.name || rootNode?.path || "根节点";
 
   return (
     <DutyPage>
       <DutyHero
-        title="材料与联审"
-        desc="先给材料选好组织树上的归属再上传；勾选至少两份不同部门材料，发起交叉联审。这里不搞「批次」。"
+        title="审核"
+        desc="选归属部门上传材料，勾选后点「开始审核」。单部门可先审表述问题；要对齐多家职责，再勾选多家材料。"
         stats={[
-          { value: rows.length, label: "可用材料" },
+          { value: rows.length, label: "材料" },
           { value: selectedIds.length, label: "已勾选" },
-          { value: reviews.length, label: "联审数" },
+          { value: reviews.length, label: "审核单" },
         ]}
       />
 
@@ -67,37 +120,21 @@ export function MaterialsPanel({
             onChange={setTab}
             options={[
               { id: "materials", label: "材料库" },
-              { id: "reviews", label: "联审列表" },
+              { id: "reviews", label: "审核单" },
+              { id: "results", label: `审核结果${findings?.length ? ` (${findings.length})` : ""}` },
             ]}
           />
         }
-      >
-        <button type="button" className="ghost" onClick={() => wrap(() => refreshMaterials())}>
-          刷新
-        </button>
-        <button
-          type="button"
-          className="ghost"
-          onClick={() =>
-            wrap(async () => {
-              const r = await api.ingestSampleMaterials(sceneCode);
-              setMsg(`样例已入库 ${r.count} 份`);
-              await refreshMaterials();
-            })
-          }
-        >
-          导入样例
-        </button>
-      </DutyToolbar>
+      />
 
       {tab === "materials" && (
         <div className="du-body has-side">
           <DutyPanel className="du-stage">
             <div className="du-upload-bar">
               <label className="du-inline-field">
-                <span>归属部门</span>
+                <span>查看范围 / 上传归属</span>
                 <select value={uploadNodeId} onChange={(e) => setUploadNodeId(e.target.value)}>
-                  {!deptNodes.length && <option value="">请先维护组织树</option>}
+                  <option value="">全部 · {rootLabel}</option>
                   {deptNodes.map((n) => (
                     <option key={n.id} value={n.id}>
                       {n.path || n.name}
@@ -105,88 +142,128 @@ export function MaterialsPanel({
                   ))}
                 </select>
               </label>
-              <label className={`primary du-file-btn${!uploadNodeId ? " is-disabled" : ""}`}>
-                上传职责清单
+              <label className="primary du-file-btn">
+                上传材料
                 <input
                   type="file"
+                  accept=".doc,.docx,.pdf,.ppt,.pptx,.csv,.xlsx,.xls"
                   hidden
-                  disabled={!uploadNodeId}
                   onChange={(e) => {
                     const f = e.target.files?.[0];
                     if (!f) return;
+                    const stayOnAll = !uploadNodeId;
                     wrap(async () => {
-                      const r = await api.uploadMaterial(sceneCode, Number(uploadNodeId), f, true);
-                      setMsg(`已入库 ${r.item_count} 条（${r.department_name || "节点"} · v${r.version}）`);
+                      // 选「全部」时不传归属，按文件名认/建部门；选了部门则作为优先归属
+                      const nodeId = uploadNodeId ? Number(uploadNodeId) : null;
+                      const r = await api.uploadMaterial(sceneCode, nodeId, f, true);
+                      const note = (r.resolve_notes || r.warnings || []).filter(Boolean).join("；");
+                      setMsg(
+                        `已入库「${r.department_name || "部门"}」${r.item_count} 条 · ${r.filename || f.name} · v${r.version}` +
+                          (note ? `（${note}）` : "")
+                      );
+                      // 组织树刷新失败也不能挡住材料列表更新，否则会出现「传了但看不见」
+                      let orgRefreshNote = "";
+                      try {
+                        if (typeof refreshOrg === "function") await refreshOrg();
+                      } catch (orgErr) {
+                        orgRefreshNote = `；组织树刷新失败：${orgErr?.message || orgErr}`;
+                      }
                       await refreshMaterials();
+                      if (orgRefreshNote) {
+                        setMsg(
+                          `已入库「${r.department_name || "部门"}」${r.item_count} 条 · ${r.filename || f.name} · v${r.version}` +
+                            (note ? `（${note}）` : "") +
+                            orgRefreshNote
+                        );
+                      }
+                      if (r.id && typeof setSelectedIds === "function") {
+                        setSelectedIds((prev) => (prev.includes(r.id) ? prev : [...prev, r.id]));
+                      }
+                      // 在「全部」视图上传后仍留在全部，方便继续审所有材料
+                      if (!stayOnAll && r.org_node_id) setUploadNodeId(String(r.org_node_id));
                     });
                     e.target.value = "";
                   }}
                 />
               </label>
             </div>
+            <p className="du-upload-hint">
+              选「全部 · {rootLabel}」看所有已入库材料；选某个部门只看该部门。上传时文件名尽量带部门名，系统会按文件名确认归属。
+            </p>
 
-            {!rows.length ? (
-              <DutyEmpty
-                title="还没有可用材料"
-                actions={
-                  <>
-                    <button
-                      type="button"
-                      className="primary"
-                      onClick={() =>
-                        wrap(async () => {
-                          const r = await api.ingestSampleMaterials(sceneCode);
-                          setMsg(`样例已入库 ${r.count} 份`);
-                          await refreshMaterials();
-                        })
-                      }
-                    >
-                      一键导入样例
-                    </button>
-                  </>
-                }
-              >
-                <p>从上方选归属部门后上传 Word / PDF / PPT，或先导入样例走通流程。</p>
+            {!allRows.length ? (
+              <DutyEmpty title="还没有可用材料">
+                <p>上传 Word / PDF / PPT / Excel 等职责材料，归属会写到对应部门。</p>
+              </DutyEmpty>
+            ) : !rows.length ? (
+              <DutyEmpty title="当前范围内没有材料">
+                <p>
+                  当前选的是「{scopeNode?.path || scopeNode?.name || "该部门"}」，下面没有对应材料。可改回「全部 ·{" "}
+                  {rootLabel}」，或换一个部门。
+                </p>
               </DutyEmpty>
             ) : (
               <div className="du-card-grid">
                 {rows.map((m) => {
+                  const selectable = canSelectMaterial(m);
                   const checked = selectedIds.includes(m.id);
                   return (
                     <DutyListCard
                       key={m.id}
                       active={checked}
-                      onClick={() => toggleMaterial(m.id)}
+                      disabled={!selectable}
+                      onClick={() => selectable && toggleMaterial(m.id)}
                       title={m.department_name || m.org_path || "未命名部门"}
-                      meta={`${m.filename || "未命名文件"} · v${m.version} · ${m.item_count} 条`}
+                      meta={`${m.filename || "未命名文件"} · v${m.version} · ${m.item_count || 0} 条`}
                       badges={
                         <>
                           <DutyStatus value={m.status} />
+                          {!m.org_node_id ? <DutyPill tone="warn">缺归属</DutyPill> : null}
+                          {m.org_node_id && Number(m.item_count || 0) === 0 ? (
+                            <DutyPill tone="warn">未解析出条目</DutyPill>
+                          ) : null}
                           {m.pending_confirm ? <DutyPill tone="warn">待确认 {m.pending_confirm}</DutyPill> : null}
                           {checked ? <DutyPill tone="ok">已勾选</DutyPill> : null}
                         </>
                       }
                       actions={
-                        m.version > 1 ? (
+                        <>
                           <button
                             type="button"
                             className="ghost"
-                            onClick={() =>
+                            onClick={(e) => {
+                              e.stopPropagation();
                               wrap(async () => {
-                                setDiffView(await api.materialDiff(m.id, m.version - 1, m.version));
-                              })
-                            }
+                                await api.openMaterialFile(m.id);
+                                setMsg(`已打开「${m.filename || "材料文件"}」`);
+                              });
+                            }}
                           >
-                            看改稿差异
+                            打开文件
                           </button>
-                        ) : null
+                          {m.version > 1 ? (
+                            <button
+                              type="button"
+                              className="ghost"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                wrap(async () => {
+                                  setDiffView(await api.materialDiff(m.id, m.version - 1, m.version));
+                                });
+                              }}
+                            >
+                              看改稿差异
+                            </button>
+                          ) : null}
+                        </>
                       }
                     >
                       <div className="du-list-card__check">
                         <input
                           type="checkbox"
                           checked={checked}
-                          onChange={() => toggleMaterial(m.id)}
+                          disabled={!selectable}
+                          onChange={() => selectable && toggleMaterial(m.id)}
                           onClick={(e) => e.stopPropagation()}
                         />
                         <span>{m.org_path || "组织路径未写入"}</span>
@@ -211,30 +288,44 @@ export function MaterialsPanel({
           </DutyPanel>
 
           <aside className="card du-side">
-            <div className="od-kicker">交叉联审</div>
-            <h3>发起联审</h3>
+            <div className="od-kicker">开审</div>
+            <h3>开始审核</h3>
             <p className="lead">
-              已勾选 <strong>{selectedIds.length}</strong> 份材料
-              {selectedDepts ? `，约 ${selectedDepts} 个部门` : ""}。至少 2 份才能开审。
+              当前范围 <strong>{uploadNodeId ? scopeNode?.path || scopeNode?.name || "部门" : `全部 · ${rootLabel}`}</strong>
+              ，列表 {rows.length} 份；已勾选 <strong>{selectedIds.length}</strong> 份
+              {selectedDepts ? `，约 ${selectedDepts} 个部门` : ""}。
+              {selectedIds.length < 1
+                ? "请先在左侧勾选至少 1 份材料。"
+                : selectedDepts < 2
+                  ? "当前是单部门审核，主要看表述是否笼统、自相矛盾；要对齐多家职责，请再勾选其他部门材料。"
+                  : "将对多家材料做交叉对照。"}
             </p>
             <button
               type="button"
               className="primary"
               disabled={!canCreateReview}
-              onClick={() => wrap(createReview)}
+              onClick={() =>
+                wrap(async () => {
+                  await createReview();
+                  setTab("results");
+                })
+              }
             >
-              用勾选材料开联审
+              开始审核
             </button>
-            <div className="du-side-tip">开审后请到「审核工作台」跑互核并做人审。</div>
+            <div className="du-side-tip">点审核后会在本页「审核结果」里直接出问题清单，不用另开工作台。</div>
             {!!reviews.length && (
               <div className="du-mini-list">
-                <div className="od-kicker">最近联审</div>
+                <div className="od-kicker">最近审核</div>
                 {reviews.slice(0, 5).map((r) => (
                   <button
                     key={r.id}
                     type="button"
                     className={`du-mini-item${reviewId === r.id ? " is-active" : ""}`}
-                    onClick={() => setReviewId(r.id)}
+                    onClick={() => {
+                      setReviewId(r.id);
+                      setTab("results");
+                    }}
                   >
                     <strong>
                       #{r.id} {r.name}
@@ -253,8 +344,8 @@ export function MaterialsPanel({
       {tab === "reviews" && (
         <DutyPanel>
           {!reviews.length ? (
-            <DutyEmpty title="还没有联审">
-              <p>在「材料库」勾选材料后开联审，记录会出现在这里。</p>
+            <DutyEmpty title="还没有审核单">
+              <p>在「材料库」勾选材料后点「开始审核」，记录会出现在这里。</p>
             </DutyEmpty>
           ) : (
             <div className="du-card-grid du-card-grid--wide">
@@ -262,12 +353,19 @@ export function MaterialsPanel({
                 <DutyListCard
                   key={r.id}
                   active={reviewId === r.id}
-                  title={`#${r.id} ${r.name || "未命名联审"}`}
+                  title={`#${r.id} ${r.name || "未命名审核"}`}
                   meta={`材料 ${(r.material_ids || []).join(", ") || "无"}`}
                   badges={<DutyStatus value={r.status} />}
                   actions={
-                    <button type="button" className="primary" onClick={() => setReviewId(r.id)}>
-                      {reviewId === r.id ? "当前选用" : "选用此联审"}
+                    <button
+                      type="button"
+                      className="primary"
+                      onClick={() => {
+                        setReviewId(r.id);
+                        setTab("results");
+                      }}
+                    >
+                      {reviewId === r.id ? "查看结果" : "打开此审核"}
                     </button>
                   }
                 />
@@ -275,6 +373,31 @@ export function MaterialsPanel({
             </div>
           )}
         </DutyPanel>
+      )}
+
+      {tab === "results" && (
+        <WorkbenchPanel
+          api={api}
+          wrap={wrap}
+          setMsg={setMsg}
+          reviewId={reviewId}
+          review={review}
+          canRun={canRun}
+          loadReview={loadReview}
+          refreshReviews={refreshReviews}
+          findings={findings || []}
+          category={category}
+          setCategory={setCategory}
+          severityFilter={severityFilter}
+          setSeverityFilter={setSeverityFilter}
+          selected={selected}
+          setSelected={setSelected}
+          decisionNote={decisionNote}
+          setDecisionNote={setDecisionNote}
+          evidenceFocus={evidenceFocus}
+          setEvidenceFocus={setEvidenceFocus}
+          embedded
+        />
       )}
     </DutyPage>
   );
@@ -298,106 +421,137 @@ export function WorkbenchPanel({
   setSelected,
   decisionNote,
   setDecisionNote,
-  assignee,
-  setAssignee,
-  returnNote,
-  setReturnNote,
   evidenceFocus,
   setEvidenceFocus,
+  embedded = false,
 }) {
-  const filtered = findings.filter((f) => !severityFilter || f.severity === severityFilter);
-  const redCount = findings.filter((f) => f.severity === "red").length;
-  const yellowCount = findings.filter((f) => f.severity !== "red").length;
-  const pendingHuman = findings.filter((f) => f.needs_human || f.human_status === "pending").length;
+  // 机器结论可改写，提交时带走；换一条问题时重置
+  const [editedSummary, setEditedSummary] = useState("");
+  useEffect(() => {
+    setEditedSummary(selected?.summary || "");
+    setDecisionNote(selected?.human_note || "");
+  }, [selected?.id]);
 
-  return (
-    <DutyPage>
-      <DutyHero
-        title="审核工作台"
-        desc="对当前联审跑互核，再按红/黄问题做人审。机器只提问，不定权。"
-        stats={[
-          { value: findings.length, label: "问题" },
-          { value: redCount, label: "红档" },
-          { value: pendingHuman, label: "待人审" },
-        ]}
-      />
+  const inCategory = useMemo(
+    () => findings.filter((f) => !category || f.category === category),
+    [findings, category]
+  );
+  const filtered = inCategory.filter((f) => !severityFilter || f.severity === severityFilter);
+  const redCount = inCategory.filter((f) => f.severity === "red").length;
+  const yellowCount = inCategory.filter((f) => f.severity === "yellow").length;
+  const pendingHuman = findings.filter(
+    (f) => !f.human_status || f.human_status === "pending"
+  ).length;
+  const categoryCounts = useMemo(() => {
+    const map = { all: findings.length };
+    for (const c of CATEGORIES) {
+      if (!c.id) continue;
+      map[c.id] = findings.filter((f) => f.category === c.id).length;
+    }
+    return map;
+  }, [findings]);
+
+  async function refreshFindingsAfterDecide() {
+    await loadReview(reviewId);
+    await refreshReviews();
+    setSelected(null);
+    setDecisionNote("");
+    setEditedSummary("");
+  }
+
+  function buildDecisionNote(opinion, conclusion) {
+    const parts = [];
+    if (conclusion && conclusion !== (selected?.summary || "")) {
+      parts.push(`改写结论：${conclusion}`);
+    }
+    if ((opinion || "").trim()) parts.push((opinion || "").trim());
+    return parts.join("\n");
+  }
+
+  const body = (
+    <>
+      {!embedded && (
+        <DutyHero
+          title="审核结果"
+          desc="对每条问题点「采纳」或「不采纳」。全部人审完后，到「报告中心」生成并下载报告。"
+          stats={[
+            { value: findings.length, label: "问题" },
+            { value: redCount, label: "红档" },
+            { value: pendingHuman, label: "待人审" },
+          ]}
+        />
+      )}
 
       <DutyToolbar
         left={
           <div className="du-context-chip">
             {reviewId ? (
               <>
-                联审 <strong>#{reviewId}</strong>
-                {review ? ` · ${review.status}` : ""}
-                {review?.assignee ? ` · 分派 ${review.assignee}` : ""}
+                审核 <strong>#{reviewId}</strong>
+                {review ? ` · ${statusLabel(review.status)}` : ""}
+                {embedded ? ` · 问题 ${findings.length}` : ""}
+                {pendingHuman ? ` · 待人审 ${pendingHuman}` : ""}
               </>
             ) : (
-              "尚未选择联审"
+              "尚未选择审核单"
             )}
           </div>
         }
       >
-        <input
-          className="du-compact-input"
-          value={assignee}
-          onChange={(e) => setAssignee(e.target.value)}
-          placeholder="分派给"
-        />
         <button
           type="button"
           className="ghost"
-          disabled={!reviewId}
-          onClick={() =>
-            wrap(async () => {
-              await api.assignReview(reviewId, assignee);
-              setMsg(`已分派给 ${assignee}`);
-              await loadReview(reviewId);
-              await refreshReviews();
-            })
-          }
-        >
-          分派
-        </button>
-        <button
-          type="button"
-          className="primary"
           disabled={!canRun}
+          title="会清空本单已有问题并重新机审，条数可能变化"
           onClick={() =>
             wrap(async () => {
+              if (
+                !window.confirm(
+                  "重新跑审会清空本单当前问题并再跑一遍机审，人审结论也会一起清掉。确定继续？"
+                )
+              ) {
+                return;
+              }
               const r = await api.runReview(reviewId);
-              setMsg(`联审完成：${r.finding_count} 条问题`);
+              setMsg(`审核完成：${r.finding_count} 条问题`);
               await loadReview(reviewId);
               await refreshReviews();
             })
           }
         >
-          跑交叉联审
+          {embedded ? "重新跑审" : "跑交叉审核"}
         </button>
       </DutyToolbar>
 
       {!reviewId && (
         <DutyPanel>
-          <DutyEmpty title="还没有当前联审">
-            <p>请先到「材料与联审」勾选材料并开审，再回到这里跑互核。</p>
+          <DutyEmpty title="还没有当前审核">
+            <p>请先到「审核」页勾选材料并点「开始审核」。</p>
           </DutyEmpty>
         </DutyPanel>
       )}
 
       {reviewId && !canRun && (
         <div className="du-banner du-banner--warn">
-          <strong>还不能联审</strong>
-          <span>当前联审材料不足。请回到「材料与联审」重新勾选至少两份材料。</span>
+          <strong>还不能审核</strong>
+          <span>当前审核材料不足。请回到「审核」页勾选材料后重试。</span>
         </div>
       )}
 
       {reviewId && (
-        <div className="du-body has-side">
+        <div className="du-body has-side has-side--decide">
           <DutyPanel className="du-stage">
             <div className="du-filter-row">
               <DutySeg
                 value={category || "all"}
-                onChange={(id) => setCategory(id === "all" ? "" : id)}
-                options={CATEGORIES.map((c) => ({ id: c.id || "all", label: c.label }))}
+                onChange={(id) => {
+                  setCategory(id === "all" ? "" : id);
+                  setSelected(null);
+                }}
+                options={CATEGORIES.map((c) => ({
+                  id: c.id || "all",
+                  label: `${c.label}${c.id ? ` ${categoryCounts[c.id] || 0}` : ` ${categoryCounts.all || 0}`}`,
+                }))}
                 ariaLabel="问题类别"
               />
               <div className="od-seg">
@@ -406,7 +560,7 @@ export function WorkbenchPanel({
                   className={!severityFilter ? "is-on" : ""}
                   onClick={() => setSeverityFilter("")}
                 >
-                  全部档 {findings.length}
+                  全部档 {inCategory.length}
                 </button>
                 <button
                   type="button"
@@ -425,15 +579,9 @@ export function WorkbenchPanel({
               </div>
             </div>
 
-            {(review?.pipeline_trace || []).length > 0 && (
-              <div className="du-trace">
-                轨迹：{(review.pipeline_trace || []).map((s) => s.stage || s).join(" → ")}
-              </div>
-            )}
-
             {!filtered.length ? (
               <DutyEmpty title="暂无问题">
-                <p>开好联审后点「跑交叉联审」。有结果后会出现在左侧列表。</p>
+                <p>开好审核后问题会出现在左侧列表；也可点「重新跑审」。</p>
               </DutyEmpty>
             ) : (
               <div className="du-finding-list">
@@ -457,7 +605,7 @@ export function WorkbenchPanel({
                           (f.channels || []).join("+") ||
                           "—"}
                         {" · 把握 "}
-                        {f.confidence ?? "—"}
+                        {confidenceLabel(f.confidence)}
                       </div>
                     </div>
                     <DutyStatus value={f.human_status} />
@@ -467,35 +615,19 @@ export function WorkbenchPanel({
             )}
           </DutyPanel>
 
-          <aside className="card du-side">
+          <aside className="card du-side du-side--decide">
             {!selected ? (
               <>
                 <div className="od-kicker">人审</div>
                 <h3>点选左侧问题</h3>
-                <p className="lead">查看摘要、证据，再决定采纳、不采纳、改判或确认例外。</p>
-                <div className="du-return-box">
-                  <div className="od-kicker">退回改稿</div>
-                  <input
-                    value={returnNote}
-                    onChange={(e) => setReturnNote(e.target.value)}
-                    placeholder="退回说明"
-                  />
-                  <button
-                    type="button"
-                    className="danger"
-                    disabled={!reviewId}
-                    onClick={() =>
-                      wrap(async () => {
-                        await api.returnReview(reviewId, returnNote || "请按审核意见改稿后再传");
-                        setMsg("已退回改稿");
-                        await loadReview(reviewId);
-                        await refreshReviews();
-                      })
-                    }
-                  >
-                    退回整单
-                  </button>
-                </div>
+                <p className="lead">
+                  右侧可改写机器结论、填写意见后点「采纳」或「不采纳」。左侧列表会按类型页签过滤。
+                </p>
+                {!filtered.length ? (
+                  <p className="du-meta-line">当前筛选下没有问题。</p>
+                ) : (
+                  <p className="du-meta-line">本筛选项下还有 {filtered.length} 条。</p>
+                )}
               </>
             ) : (
               <>
@@ -508,7 +640,6 @@ export function WorkbenchPanel({
                   <DutyStatus value={selected.human_status} />
                   {selected.needs_human ? <DutyPill tone="warn">须人审</DutyPill> : null}
                 </div>
-                <p className="lead">{selected.summary}</p>
                 <div className="du-meta-line">部门：{(selected.departments || []).join("、") || "—"}</div>
 
                 <div className="du-evidence">
@@ -532,25 +663,41 @@ export function WorkbenchPanel({
                   ))}
                 </div>
 
-                <label>
-                  人审理由
-                  <input
-                    value={decisionNote}
-                    onChange={(e) => setDecisionNote(e.target.value)}
-                    placeholder="改判必填；其余可简写"
+                <label className="du-field">
+                  机器结论（可改写）
+                  <textarea
+                    className="du-decide-textarea"
+                    rows={5}
+                    value={editedSummary}
+                    onChange={(e) => setEditedSummary(e.target.value)}
+                    placeholder="可直接改写结论，改写后点采纳会按「改写结论」进飞轮"
                   />
                 </label>
-                <div className="actions">
+                <label className="du-field">
+                  人审意见
+                  <textarea
+                    className="du-decide-textarea"
+                    rows={3}
+                    value={decisionNote}
+                    onChange={(e) => setDecisionNote(e.target.value)}
+                    placeholder="采纳可简写；不采纳请说明为何是误报（飞轮要用）"
+                  />
+                </label>
+                <div className="actions du-decide-actions">
                   <button
                     type="button"
                     className="primary"
                     onClick={() =>
                       wrap(async () => {
-                        await api.decide(selected.id, "accepted", decisionNote || "采纳");
-                        setMsg("已采纳");
-                        setDecisionNote("");
-                        await loadReview(reviewId);
-                        setSelected(null);
+                        const conclusion = (editedSummary || "").trim() || selected.summary || "";
+                        const changed = conclusion !== (selected.summary || "").trim();
+                        const note =
+                          buildDecisionNote(decisionNote, conclusion) ||
+                          (changed ? "改写后采纳" : "采纳");
+                        // 改过结论 → revised；原样通过 → accepted
+                        await api.decide(selected.id, changed ? "revised" : "accepted", note);
+                        setMsg(changed ? "已改写并采纳" : "已采纳");
+                        await refreshFindingsAfterDecide();
                       })
                     }
                   >
@@ -561,11 +708,13 @@ export function WorkbenchPanel({
                     className="danger"
                     onClick={() =>
                       wrap(async () => {
-                        await api.decide(selected.id, "rejected", decisionNote || "误报");
+                        const opinion = (decisionNote || "").trim();
+                        if (!opinion) throw new Error("不采纳请填写人审意见，便于后续改进规则");
+                        const conclusion = (editedSummary || "").trim();
+                        const note = buildDecisionNote(opinion, conclusion) || opinion;
+                        await api.decide(selected.id, "rejected", note);
                         setMsg("已标为不采纳");
-                        setDecisionNote("");
-                        await loadReview(reviewId);
-                        setSelected(null);
+                        await refreshFindingsAfterDecide();
                       })
                     }
                   >
@@ -573,29 +722,15 @@ export function WorkbenchPanel({
                   </button>
                   <button
                     type="button"
-                    className="warn"
-                    onClick={() =>
-                      wrap(async () => {
-                        if (!decisionNote.trim()) throw new Error("改判请填写理由");
-                        await api.decide(selected.id, "revised", decisionNote);
-                        setMsg("已改判");
-                        setDecisionNote("");
-                        await loadReview(reviewId);
-                      })
-                    }
-                  >
-                    改判
-                  </button>
-                  <button
-                    type="button"
                     className="ghost"
                     onClick={() =>
                       wrap(async () => {
-                        await api.decide(selected.id, "exception", decisionNote || "确认例外");
+                        const note =
+                          buildDecisionNote(decisionNote, (editedSummary || "").trim()) ||
+                          "确认例外";
+                        await api.decide(selected.id, "exception", note);
                         setMsg("已确认例外");
-                        setDecisionNote("");
-                        await loadReview(reviewId);
-                        setSelected(null);
+                        await refreshFindingsAfterDecide();
                       })
                     }
                   >
@@ -623,8 +758,10 @@ export function WorkbenchPanel({
           </div>
         </div>
       )}
-    </DutyPage>
+    </>
   );
+
+  return embedded ? body : <DutyPage>{body}</DutyPage>;
 }
 
 export function ReportsPanel({
@@ -638,54 +775,55 @@ export function ReportsPanel({
   refreshReviews,
   loadReview,
 }) {
+  const finalized = review?.status === "finalized";
+  const pendingHuman = Number(review?.pending_human || 0);
+  const canGenerate = Boolean(reviewId) && !finalized && pendingHuman === 0;
+
+  useEffect(() => {
+    if (!reviewId) {
+      setReport("");
+      return;
+    }
+    let cancelled = false;
+    wrap(async () => {
+      const r = await api.reviewReport(reviewId);
+      if (cancelled) return;
+      setReport(r.markdown || "");
+      if (r.finalized) setMsg("已加载正式报告");
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [reviewId]);
+
   return (
-    <DutyPage>
+    <DutyPage className="du--reports">
       <DutyHero
         title="报告中心"
-        desc="内部审核报告可预览、校验、定稿导出。报告仅内部使用，不进正式发文。"
+        desc="先到「审核结果」对每条问题点采纳或不采纳，再回来生成报告并下载。报告只含人审已确认的意见，仅内部使用。"
         stats={[
-          { value: reviewId ? `#${reviewId}` : "—", label: "联审" },
-          { value: review?.status || "—", label: "状态" },
-          { value: review?.finding_count ?? "—", label: "问题数" },
+          { value: reviewId ? `#${reviewId}` : "—", label: "审核" },
+          { value: statusLabel(review?.status), label: "状态" },
+          { value: pendingHuman, label: "待人审" },
         ]}
       />
 
       <DutyToolbar>
         <button
           type="button"
-          className="ghost"
-          disabled={!reviewId}
-          onClick={() =>
-            wrap(async () => {
-              const r = await api.reviewReport(reviewId);
-              setReport(r.markdown || "");
-              setMsg(r.verified ? "报告已校验" : "已生成预览（未定稿）");
-            })
+          className={canGenerate ? "primary" : "ghost"}
+          disabled={!reviewId || finalized || pendingHuman > 0}
+          title={
+            finalized
+              ? "报告已生成"
+              : pendingHuman > 0
+                ? `还有 ${pendingHuman} 条未人审`
+                : "按人审结论生成正式报告"
           }
-        >
-          查看报告
-        </button>
-        <button
-          type="button"
-          className="ghost"
-          disabled={!reviewId}
-          onClick={() =>
-            wrap(async () => {
-              const r = await api.verifyReviewReport(reviewId);
-              setMsg(r.ok ? "哈希校验通过" : "校验未通过");
-            })
-          }
-        >
-          校验哈希
-        </button>
-        <button
-          type="button"
-          className="primary"
-          disabled={!reviewId}
           onClick={() =>
             wrap(async () => {
               const r = await api.finalizeReview(reviewId);
-              setMsg(`联审已定稿 · ${r.manifest_sha256?.slice(0, 12) || ""}…`);
+              setMsg(`报告已生成 · ${r.manifest_sha256?.slice(0, 12) || ""}…`);
               await refreshReviews();
               await loadReview(reviewId);
               const rep = await api.reviewReport(reviewId);
@@ -693,40 +831,79 @@ export function ReportsPanel({
             })
           }
         >
-          定稿
+          {finalized ? "报告已生成" : "生成报告"}
+        </button>
+        <button
+          type="button"
+          className="ghost"
+          disabled={!reviewId || !finalized}
+          title={finalized ? "下载 Word" : "请先生成报告"}
+          onClick={() =>
+            wrap(async () => {
+              await api.downloadReviewReport(reviewId, "docx");
+              setMsg("已开始下载 Word 报告");
+            })
+          }
+        >
+          下载 Word
+        </button>
+        <button
+          type="button"
+          className="ghost"
+          disabled={!reviewId || !finalized}
+          title={finalized ? "下载 Markdown" : "请先生成报告"}
+          onClick={() =>
+            wrap(async () => {
+              await api.downloadReviewReport(reviewId, "md");
+              setMsg("已开始下载 Markdown 报告");
+            })
+          }
+        >
+          下载 Markdown
         </button>
       </DutyToolbar>
 
       <DutyPanel className="du-report-panel">
         {!reviewId ? (
-          <DutyEmpty title="请先选择联审">
-            <p>在顶栏或「材料与联审」里选用一份联审，再生成报告。</p>
+          <DutyEmpty title="请先选择审核单">
+            <p>在顶栏选好组织与审核；也可到「审核」页开审后再回来。</p>
+          </DutyEmpty>
+        ) : pendingHuman > 0 ? (
+          <DutyEmpty title={`还有 ${pendingHuman} 条问题未人审`}>
+            <p>请到「审核 → 审核结果」对每条点「采纳」或「不采纳」，全部处理完才能生成报告。</p>
           </DutyEmpty>
         ) : !report ? (
           <DutyEmpty
-            title="还没有报告预览"
+            title="还没有报告"
             actions={
               <button
                 type="button"
                 className="primary"
+                disabled={!canGenerate}
                 onClick={() =>
                   wrap(async () => {
-                    const r = await api.reviewReport(reviewId);
-                    setReport(r.markdown || "");
-                    setMsg(r.verified ? "报告已校验" : "已生成预览（未定稿）");
+                    const r = await api.finalizeReview(reviewId);
+                    setMsg(`报告已生成 · ${r.manifest_sha256?.slice(0, 12) || ""}…`);
+                    await refreshReviews();
+                    await loadReview(reviewId);
+                    const rep = await api.reviewReport(reviewId);
+                    setReport(rep.markdown || "");
                   })
                 }
               >
-                生成预览
+                生成报告
               </button>
             }
           >
-            <p>点「查看报告」生成 Markdown 预览；确认无误后再定稿。</p>
+            <p>人审已完成，可生成正式内部报告，再下载 Word / Markdown。</p>
           </DutyEmpty>
         ) : (
           <article className="du-report">
             <div className="du-report__watermark">仅内部使用 · 不进正式发文</div>
-            <pre>{report}</pre>
+            {!finalized ? (
+              <p className="du-meta-line">当前为预览；点「生成报告」后才能下载正式文件。</p>
+            ) : null}
+            <MarkdownReport source={report} />
           </article>
         )}
       </DutyPanel>
@@ -739,8 +916,8 @@ export function AssignPanel({ api, wrap, reviewId, assignKw, setAssignKw, assign
   return (
     <DutyPage>
       <DutyHero
-        title="难落责查询"
-        desc="给定一件事，看当前联审勾选材料里谁主责、谁配合，辅助判断难落责问题。"
+        title="难定责查询"
+        desc="给定一件事，看当前联审勾选材料里谁主责、谁配合，辅助判断难定责问题。"
         stats={[
           { value: reviewId ? `#${reviewId}` : "—", label: "联审" },
           { value: assignResult?.status || "—", label: "结果" },
@@ -779,7 +956,7 @@ export function AssignPanel({ api, wrap, reviewId, assignKw, setAssignKw, assign
       <DutyPanel>
         {!reviewId ? (
           <DutyEmpty title="请先选择联审">
-            <p>难落责查询基于当前联审里的材料，先到「材料与联审」开审或选用。</p>
+            <p>难定责查询基于当前联审里的材料，先到「材料与联审」开审或选用。</p>
           </DutyEmpty>
         ) : !assignResult ? (
           <DutyEmpty title="输入事项后查询">

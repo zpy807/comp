@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import {
   DutyEmpty,
   DutyHero,
@@ -17,7 +17,7 @@ const FALLBACK_TYPES = [
   { code: "broken_handoff", label: "衔接断裂", hint: "申报与审批对不上", severity_default: "minor" },
   { code: "conflict", label: "冲突", hint: "说法互相打架", severity_default: "major" },
   { code: "coverage", label: "工作覆盖", hint: "常见事项应有主责", severity_default: "minor" },
-  { code: "hard_to_assign", label: "难落责", hint: "写了也分不清谁干", severity_default: "major" },
+  { code: "hard_to_assign", label: "难定责", hint: "写了也分不清谁干", severity_default: "major" },
 ];
 
 /** 新建规则时的内容模板（名称/查什么等）；问题类型来自配置。 */
@@ -252,6 +252,7 @@ export function RulesWorkspace({
   suggestions,
   checkTypes,
   refreshImprove,
+  refreshOrg,
 }) {
   const [tab, setTab] = useState("library");
   const [filter, setFilter] = useState("enabled");
@@ -265,6 +266,9 @@ export function RulesWorkspace({
   const [editingTypeId, setEditingTypeId] = useState(null);
   const [selectedSug, setSelectedSug] = useState(null);
   const [rejectNote, setRejectNote] = useState("范围或表述不当");
+  const [powerExtractRules, setPowerExtractRules] = useState(true);
+  const [powerBusy, setPowerBusy] = useState(false);
+  const powerFileRef = useRef(null);
 
   const nodes = deptNodes || [];
   const typeRows = useMemo(() => {
@@ -496,15 +500,16 @@ export function RulesWorkspace({
 
   async function batchDecideVisiblePending(action) {
     if (!sceneCode) throw new Error("请先选择组织结构");
-    if (!inboxDeptFilter) throw new Error("请先按组织筛选，再批量处理");
     const rows = visiblePendingSugs;
     if (!rows.length) throw new Error("当前筛选下没有待审规则");
-    const ownerName = deptLabel(nodes, Number(inboxDeptFilter));
+    const scopeLabel = inboxDeptFilter
+      ? deptLabel(nodes, Number(inboxDeptFilter))
+      : "全部组织节点";
     const ids = rows.map((s) => s.id).filter(Boolean);
     if (action === "accept") {
       if (
         !window.confirm(
-          `确定将「${ownerName}」当前筛选下的 ${ids.length} 条待审规则全部接受并生效吗？`
+          `确定将「${scopeLabel}」当前列表中的 ${ids.length} 条待审规则全部接受并生效吗？`
         )
       ) {
         return;
@@ -515,12 +520,12 @@ export function RulesWorkspace({
         note: "",
       });
       setMsg(
-        `${ownerName}：批量生效 ${r.ok} 条` +
+        `${scopeLabel}：批量生效 ${r.ok} 条` +
           (r.failed_count ? `，失败 ${r.failed_count} 条` : "")
       );
     } else if (action === "reject") {
       const note = window.prompt(
-        `将拒绝「${ownerName}」当前筛选下的 ${ids.length} 条待审规则，请填写原因：`,
+        `将拒绝「${scopeLabel}」当前列表中的 ${ids.length} 条待审规则，请填写原因：`,
         rejectNote || "范围或表述不当"
       );
       if (note == null) return;
@@ -532,7 +537,7 @@ export function RulesWorkspace({
       });
       setRejectNote(String(note).trim());
       setMsg(
-        `${ownerName}：批量拒绝 ${r.ok} 条` +
+        `${scopeLabel}：批量拒绝 ${r.ok} 条` +
           (r.failed_count ? `，失败 ${r.failed_count} 条` : "")
       );
     } else {
@@ -592,14 +597,11 @@ export function RulesWorkspace({
               { id: "types", label: "问题类型" },
               { id: "manual", label: "手工维护" },
               { id: "extract", label: "知识库抽取" },
+              { id: "power", label: "从权责清单导入" },
             ]}
           />
         }
-      >
-        <button type="button" className="ghost" onClick={() => wrap(() => refreshImprove())}>
-          刷新
-        </button>
-      </DutyToolbar>
+      />
 
       {tab === "library" && (
         <div className="du-body has-side rw-layout">
@@ -1046,28 +1048,20 @@ export function RulesWorkspace({
                 <button
                   type="button"
                   className="primary"
-                  disabled={!inboxDeptFilter || visiblePendingSugs.length === 0}
-                  title={
-                    !inboxDeptFilter
-                      ? "先按组织筛选"
-                      : `将当前筛选下 ${visiblePendingSugs.length} 条接受生效`
-                  }
+                  disabled={visiblePendingSugs.length === 0}
+                  title={`将当前列表 ${visiblePendingSugs.length} 条接受生效`}
                   onClick={() => wrap(() => batchDecideVisiblePending("accept"))}
                 >
-                  批量生效{inboxDeptFilter ? `（${visiblePendingSugs.length}）` : ""}
+                  批量生效（{visiblePendingSugs.length}）
                 </button>
                 <button
                   type="button"
                   className="ghost"
-                  disabled={!inboxDeptFilter || visiblePendingSugs.length === 0}
-                  title={
-                    !inboxDeptFilter
-                      ? "先按组织筛选"
-                      : `将当前筛选下 ${visiblePendingSugs.length} 条拒绝`
-                  }
+                  disabled={visiblePendingSugs.length === 0}
+                  title={`将当前列表 ${visiblePendingSugs.length} 条拒绝`}
                   onClick={() => wrap(() => batchDecideVisiblePending("reject"))}
                 >
-                  批量拒绝{inboxDeptFilter ? `（${visiblePendingSugs.length}）` : ""}
+                  批量拒绝（{visiblePendingSugs.length}）
                 </button>
               </div>
             </div>
@@ -1180,50 +1174,13 @@ export function RulesWorkspace({
       )}
 
       {tab === "manual" && (
-        <div className="du-body has-side rw-layout">
-          <DutyPanel className="du-stage">
-            {!pendingSugs.length ? (
-              <DutyEmpty title="还没有待审规则">
-                <p>右侧填写完整字段后提交；接受/删除请到「待审队列」。</p>
-              </DutyEmpty>
-            ) : (
-              <div className="rw-rule-list">
-                {pendingSugs.map((s) => {
-                  const d = s.definition || {};
-                  const src = sourceSummary(s, { isSuggestion: true });
-                  const title =
-                    (s.name && !String(s.name).startsWith("文档抽取") ? s.name : "") ||
-                    d.intent?.slice(0, 36) ||
-                    `${typeLabel(s.check_type)}草稿`;
-                  return (
-                    <RuleCard
-                      key={s.id}
-                      title={title}
-                      typeLabel={typeLabel(s.check_type)}
-                      statusLabel="待审"
-                      statusTone="warn"
-                      owner={deptLabel(nodes, s.proposed_owner_dept_id)}
-                      intent={d.intent}
-                      decide={d.decide}
-                      passExample={d.pass_example}
-                      failExample={d.fail_example}
-                      evidence={d.evidence_need}
-                      severity={d.severity}
-                      sourceEntry={src.entry}
-                      sourceHint={src.hint}
-                      sourceQuote={src.quote}
-                      scopeText={deptLabel(nodes, s.proposed_owner_dept_id)}
-                    />
-                  );
-                })}
-              </div>
-            )}
-          </DutyPanel>
-
-          <aside className="card du-side rw-side">
+        <div className="du-body rw-layout">
+          <DutyPanel className="du-stage rw-manual-form">
             <div className="od-kicker">新建</div>
             <h3>手工维护规则</h3>
-            <p className="lead">填写规则字段后进入待审队列，接受后才正式生效。删除请到「待审队列」。</p>
+            <p className="lead">
+              填写后进入「待审队列」，接受后才正式生效；列表与处理都在待审队列里，这里只负责新建。
+            </p>
 
             <label>
               选用模板（可选）
@@ -1351,7 +1308,7 @@ export function RulesWorkspace({
             <button type="button" className="primary" onClick={() => wrap(submitManualPending)}>
               提交待审
             </button>
-          </aside>
+          </DutyPanel>
         </div>
       )}
 
@@ -1385,6 +1342,73 @@ export function RulesWorkspace({
                 }
               >
                 扫描知识库并抽取
+              </button>
+              <button type="button" className="ghost" onClick={() => setTab("inbox")}>
+                查看待审队列
+              </button>
+            </div>
+          </DutyPanel>
+        </div>
+      )}
+
+      {tab === "power" && (
+        <div className="du-body rw-layout">
+          <DutyPanel className="du-stage">
+            <div className="od-kicker">导入</div>
+            <h3>从权责清单导入</h3>
+            <p className="lead">
+              只用来补齐组织、生成规则草稿进待审；不会写入材料库。要审的职责文件请到「审核」页上传。
+            </p>
+            <label className="od-check">
+              <input
+                type="checkbox"
+                checked={powerExtractRules}
+                onChange={(e) => setPowerExtractRules(e.target.checked)}
+              />
+              生成覆盖/重叠规则草稿（待审，不直接启用）
+            </label>
+            <div className="actions" style={{ marginTop: 16 }}>
+              <input
+                ref={powerFileRef}
+                type="file"
+                hidden
+                accept=".xlsx,.xlsm,.docx,.doc,.pdf,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,text/csv"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file) return;
+                  wrap(async () => {
+                    if (!sceneCode) throw new Error("请先选择组织结构");
+                    setPowerBusy(true);
+                    try {
+                      const r = await api.bootstrapFromPowerListFile(sceneCode, file, {
+                        extractRules: powerExtractRules,
+                        forceCreateOrg: true,
+                      });
+                      if (typeof refreshOrg === "function") await refreshOrg(sceneCode);
+                      await refreshImprove();
+                      const orgCreated = r?.org?.created ?? 0;
+                      const parents = r?.parse?.parent_count ?? 0;
+                      const pending = r?.rules?.pending ?? 0;
+                      setMsg(
+                        `权责清单已导入：新建/补齐组织 ${orgCreated} 个节点，解析主项 ${parents} 条` +
+                          (powerExtractRules ? `，待审规则 ${pending} 条` : "") +
+                          "（未写入材料库）"
+                      );
+                      if (powerExtractRules && pending) setTab("inbox");
+                    } finally {
+                      setPowerBusy(false);
+                    }
+                  });
+                }}
+              />
+              <button
+                type="button"
+                className="primary"
+                disabled={powerBusy || !sceneCode}
+                onClick={() => powerFileRef.current?.click()}
+              >
+                {powerBusy ? "正在导入…" : "选择清单文件"}
               </button>
               <button type="button" className="ghost" onClick={() => setTab("inbox")}>
                 查看待审队列

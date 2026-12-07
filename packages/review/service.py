@@ -119,15 +119,11 @@ class ReviewService:
         finding.human_status = status
         finding.human_note = note
         finding.decision_version = int(finding.decision_version or 0) + 1
-        # 绿档：采纳 / 确认例外
-        if status in {"accepted", "exception"}:
+        # 人审定稿后关单：采纳 / 不采纳 / 改写结论 / 确认例外 都不再挂「须人审」
+        if status in {"accepted", "rejected", "revised", "exception"}:
             finding.severity = "green"
             finding.needs_human = False
-        elif status == "rejected":
-            finding.severity = "green"
-            finding.needs_human = False
-        elif status == "revised":
-            finding.severity = "yellow"
+        elif status == "pending":
             finding.needs_human = True
 
         if finding.batch_id:
@@ -311,19 +307,24 @@ class ReviewService:
         return review
 
     def finalize_review(self, review_id: int, actor: str = "approver") -> AuditReview:
-        """定稿门禁：所有 needs_human 的 Finding 不得仍为 pending。"""
+        """生成报告门禁：每条问题都必须已人审（采纳 / 不采纳 / 改写采纳 / 例外）。"""
         review = self.session.get(AuditReview, review_id)
         if review is None:
             raise ValueError("review not found")
         if review.status == "finalized":
-            raise ValueError("联审已定稿")
+            raise ValueError("报告已生成并定稿")
+        total = (
+            self.session.query(Finding).filter_by(audit_review_id=review_id).count()
+        )
+        if total == 0:
+            raise ValueError("当前审核没有问题条目，无需生成报告")
         pending = (
             self.session.query(Finding)
-            .filter_by(audit_review_id=review_id, needs_human=True, human_status="pending")
+            .filter_by(audit_review_id=review_id, human_status="pending")
             .count()
         )
         if pending > 0:
-            raise ValueError(f"仍有 {pending} 条须人审意见未处理，不能定稿")
+            raise ValueError(f"仍有 {pending} 条问题未人审（采纳/不采纳），不能生成报告")
         review.status = "finalizing"
         self.session.flush()
         return review

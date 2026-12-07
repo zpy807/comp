@@ -1,0 +1,63 @@
+{
+  "fixtures": [
+    {
+      "id": "F01",
+      "file": "01_县住房和城乡建设局_职责清单报送稿.docx",
+      "department": "县住房和城乡建设局",
+      "planted_issues": [
+        "coverage"
+      ]
+    }
+  ],
+  "scenario": {
+    "id": "S1",
+    "name": "县住房和城乡建设局：相对权责清单覆盖明显不足",
+    "materials": [
+      "01_县住房和城乡建设局_职责清单报送稿.docx"
+    ],
+    "upload_hint": "挂到县住房和城乡建设局",
+    "must_hit": [],
+    "should_hit": [
+      {
+        "category": "coverage",
+        "reason": "摘录过少",
+        "departments": [
+          "县住房和城乡建设局"
+        ]
+      },
+      {
+        "category": "omission",
+        "reason": "可能遗漏主责事项",
+        "departments": [
+          "县住房和城乡建设局"
+        ]
+      }
+    ],
+    "must_not_hit": [
+      {
+        "category": "overlap",
+        "reason": "单部门不应报重叠"
+      }
+    ]
+  },
+  "meta": {
+    "batch_id": "r08_b07",
+    "round": 8,
+    "scenario": 7,
+    "name": "县住房和城乡建设局：相对权责清单覆盖明显不足",
+    "difficulty": "中",
+    "difficulty_tier": "hard",
+    "focus": "覆盖不足",
+    "source_list": "旌德县2025年权责清单/旌德县县级权责清单.xlsx",
+    "material_dir": "docs/职责清单_实验数据/旌德县_职责审查测试材料/test/r08_b07",
+    "engine_categories": [
+      "overlap",
+      "vague",
+      "broken_handoff",
+      "hard_to_assign",
+      "omission",
+      "coverage",
+      "conflict"
+    ]
+  }
+}

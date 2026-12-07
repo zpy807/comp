@@ -640,11 +640,11 @@ export default {
     knowledgeBase: '知识库',
     dutyAudit: '职责审核',
     dutyScenes: '组织名录',
-    dutyBatches: '材料与联审',
+    dutyBatches: '审核',
     dutyImprove: '规则管理',
-    dutyWorkbench: '审核工作台',
+    dutyWorkbench: '审核',
     dutyReports: '报告中心',
-    dutyAssign: '难落责查询',
+    dutyAssign: '难定责查询',
     dutyRules: '规则治理',
     dutyEval: '金标评测',
     dutyAuditLog: '审核审计',
@@ -674,6 +674,10 @@ export default {
     logoutSuccess: '已退出登录',
     myChats: '我的对话',
     apiChats: 'API 会话',
-    noSessions: '暂无对话'
+    noSessions: '暂无对话',
+    chatHistory: '历史对话',
+    chatHistoryHint: '按标题搜索、按天查看',
+    chatHistorySearch: '搜索对话标题',
+    chatHistoryNoMatch: '没有匹配的对话'
   }
 }

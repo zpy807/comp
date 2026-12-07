@@ -14,8 +14,17 @@ _APPENDIX = re.compile(r"^附[：:]")
 _SKIP_PREFIX = re.compile(r"^(说明[：:]|预期问题)")
 
 
+_BAN_LEAD_RE = re.compile(
+    r"不得作为(?:本局|本部门|该局)?主责|"
+    r"不得作为(?:本局|本部门)?主办|"
+    r"不得由本局作为主责|"
+    r"本局不得作为主责|"
+    r"不得作为主责部门"
+)
+
+
 def _infer_role(text: str) -> str:
-    if re.search(r"不得作为主责|不得作为主办", text):
+    if _BAN_LEAD_RE.search(text or ""):
         return "不得主责"
     # 点名他局主责、本局配合 → 配合（避免把协同句误判成双主责）
     if re.search(r"本局配合|本部门配合|我局配合", text) and re.search(
@@ -37,7 +46,7 @@ def _infer_matter(text: str) -> str:
     quoted = _QUOTED_MATTER.findall(text)
     if quoted:
         return quoted[0].strip()
-    # 无书名号时截短句作事项名，便于模糊/难落责挂证据
+    # 无书名号时截短句作事项名，便于模糊/难定责挂证据
     compact = re.sub(r"\s+", "", text).strip("。.;；")
     return compact[:36] if compact else ""
 

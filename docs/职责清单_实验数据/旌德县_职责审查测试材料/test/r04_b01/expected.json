@@ -1,0 +1,67 @@
+{
+  "fixtures": [
+    {
+      "id": "F01",
+      "file": "01_县应急管理局_职责清单报送稿.docx",
+      "department": "县应急管理局",
+      "planted_issues": [
+        "overlap"
+      ]
+    },
+    {
+      "id": "F02",
+      "file": "02_县消防救援局_职责清单报送稿.docx",
+      "department": "县消防救援局",
+      "planted_issues": [
+        "overlap"
+      ]
+    }
+  ],
+  "scenario": {
+    "id": "S1",
+    "name": "县应急管理局+县消防救援局：清晰双主责重叠",
+    "materials": [
+      "01_县应急管理局_职责清单报送稿.docx",
+      "02_县消防救援局_职责清单报送稿.docx"
+    ],
+    "upload_hint": "分别挂到县应急管理局、县消防救援局后发起联审",
+    "must_hit": [
+      {
+        "category": "overlap",
+        "reason": "两局均写主责",
+        "matter": "对不具备安全培训条件、未按照统一的培训大纲组织教学培训、未建立培训档案或者培训档案管理不规范的处罚",
+        "departments": [
+          "县应急管理局",
+          "县消防救援局"
+        ],
+        "evidence_contains_any": [
+          "主责对「对不具备安全培训条件、未按照统一的培训大纲组织教学培训、未建立培训档案或者培训档案管理不规范的处罚」",
+          "主责对「对不具备安全培训条件、未按照统一的培训大纲组织教学培训、未建立培训档案或者培训档案管理不规范的处罚」实施",
+          "双主责"
+        ]
+      }
+    ],
+    "should_hit": [],
+    "must_not_hit": []
+  },
+  "meta": {
+    "batch_id": "r04_b01",
+    "round": 4,
+    "scenario": 1,
+    "name": "县应急管理局+县消防救援局：清晰双主责重叠",
+    "difficulty": "易",
+    "difficulty_tier": "mid",
+    "focus": "重叠",
+    "source_list": "旌德县2025年权责清单/旌德县县级权责清单.xlsx",
+    "material_dir": "docs/职责清单_实验数据/旌德县_职责审查测试材料/test/r04_b01",
+    "engine_categories": [
+      "overlap",
+      "vague",
+      "broken_handoff",
+      "hard_to_assign",
+      "omission",
+      "coverage",
+      "conflict"
+    ]
+  }
+}

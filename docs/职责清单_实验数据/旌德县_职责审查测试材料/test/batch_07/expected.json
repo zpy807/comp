@@ -1,0 +1,61 @@
+{
+  "fixtures": [
+    {
+      "id": "F01",
+      "file": "01_县发展和改革委员会_职责清单报送稿.docx",
+      "department": "县发展和改革委员会",
+      "planted_issues": [
+        "coverage_gap",
+        "omission"
+      ]
+    }
+  ],
+  "scenario": {
+    "id": "S1",
+    "name": "发改：相对权责清单覆盖明显不足",
+    "materials": [
+      "01_县发展和改革委员会_职责清单报送稿.docx"
+    ],
+    "upload_hint": "挂到县发展和改革委员会；需启用覆盖类规则",
+    "must_hit": [],
+    "should_hit": [
+      {
+        "category": "coverage",
+        "reason": "权责清单约62项，报送稿仅摘录6项",
+        "departments": [
+          "县发展和改革委员会"
+        ]
+      },
+      {
+        "category": "omission",
+        "reason": "大量清单事项未在报送稿出现",
+        "departments": [
+          "县发展和改革委员会"
+        ]
+      }
+    ],
+    "must_not_hit": [
+      {
+        "category": "overlap",
+        "reason": "单部门不应报跨部门重叠"
+      }
+    ]
+  },
+  "meta": {
+    "batch_id": "batch_07",
+    "name": "发改：相对权责清单覆盖明显不足",
+    "difficulty": "中",
+    "focus": "覆盖不足",
+    "source_list": "旌德县2025年权责清单/旌德县县级权责清单.xlsx",
+    "material_dir": "docs/职责清单_实验数据/旌德县_职责审查测试材料/test/batch_07",
+    "engine_categories": [
+      "overlap",
+      "vague",
+      "broken_handoff",
+      "hard_to_assign",
+      "omission",
+      "coverage",
+      "conflict"
+    ]
+  }
+}

@@ -674,6 +674,10 @@ export default {
     logoutSuccess: '로그아웃되었습니다',
     myChats: '내 대화',
     apiChats: 'API 세션',
-    noSessions: '대화가 없습니다'
+    noSessions: '대화가 없습니다',
+    chatHistory: '대화 기록',
+    chatHistoryHint: '제목 검색 · 날짜별 보기',
+    chatHistorySearch: '대화 제목 검색',
+    chatHistoryNoMatch: '일치하는 대화가 없습니다'
   }
 }

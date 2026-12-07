@@ -6,15 +6,15 @@ import '../../web/src/styles.css'
 
 const PAGE_LABELS = {
   scenes: '组织名录',
-  batches: '材料与联审',
-  workbench: '审核工作台',
+  batches: '审核',
+  workbench: '审核',
   reports: '报告中心',
-  assign: '难落责查询',
+  assign: '审核',
   improve: '规则管理',
 }
 
 const DUTY_PAGES = new Set(['scenes', 'batches', 'workbench', 'reports', 'assign', 'improve'])
-const PAGE_ALIASES = { org: 'scenes' }
+const PAGE_ALIASES = { org: 'scenes', workbench: 'batches', assign: 'batches' }
 
 function readPage() {
   try {
@@ -24,7 +24,7 @@ function readPage() {
   } catch {
     /* ignore */
   }
-  return 'workbench'
+  return 'batches'
 }
 
 function DutyApp() {
@@ -61,7 +61,7 @@ function DutyApp() {
     <div className="shell shell--embed">
       <main className="main">
         <div className="topbar">
-          <div className="chip">职责审核 · {PAGE_LABELS[page] || '工作台'}</div>
+          <div className="chip">职责审核 · {PAGE_LABELS[page] || '审核'}</div>
           <label className="chip">
             身份
             <select value={authHeader} onChange={(e) => setAuthHeader(e.target.value)}>

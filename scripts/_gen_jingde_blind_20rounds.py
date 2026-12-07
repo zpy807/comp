@@ -144,11 +144,11 @@ def _build_round(rid: int, matter_pool: list[str], dept_pool: list[str]) -> dict
         )
     if plant_conflict:
         # 冲突放在单独材料：本轮用 b 的扩展或 c——放到专用丁角色：这里用部门 b 追加冲突页？
-        # 为清晰，冲突/难落责写在部门 c 额外段落（同部门自相矛盾）
+        # 为清晰，冲突/难定责写在部门 c 额外段落（同部门自相矛盾）
         pass
     lines_c.append("承担县委、县政府交办的其他任务。")
 
-    # 冲突与难落责单独挂到「冲突部门」：用部门池外的第 4 名或复用 b
+    # 冲突与难定责单独挂到「冲突部门」：用部门池外的第 4 名或复用 b
     conflict_dept = b
     lines_conflict_extra = []
     if plant_conflict:

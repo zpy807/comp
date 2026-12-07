@@ -1,0 +1,2537 @@
+{
+  "rounds": 10,
+  "per_round": 20,
+  "total": 200,
+  "batches": [
+    {
+      "id": "r01_b01",
+      "round": 1,
+      "scenario": 1,
+      "name": "县市场监督管理局+县住房和城乡建设局：清晰双主责重叠",
+      "difficulty": "易",
+      "tier": "easy",
+      "focus": "重叠",
+      "files": [
+        "01_县市场监督管理局_职责清单报送稿.docx",
+        "02_县住房和城乡建设局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r01_b02",
+      "round": 1,
+      "scenario": 2,
+      "name": "县教育体育局：空泛模糊表述",
+      "difficulty": "易",
+      "tier": "easy",
+      "focus": "模糊",
+      "files": [
+        "01_县教育体育局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r01_b03",
+      "round": 1,
+      "scenario": 3,
+      "name": "县公安局单独：干净对照（抓误报）",
+      "difficulty": "易",
+      "tier": "easy",
+      "focus": "干净对照/误报",
+      "files": [
+        "01_县公安局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r01_b04",
+      "round": 1,
+      "scenario": 4,
+      "name": "县住房和城乡建设局：申报审批衔接断裂",
+      "difficulty": "易",
+      "tier": "easy",
+      "focus": "衔接断裂",
+      "files": [
+        "01_县住房和城乡建设局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r01_b05",
+      "round": 1,
+      "scenario": 5,
+      "name": "县农业农村局：同一事项前后冲突",
+      "difficulty": "易",
+      "tier": "easy",
+      "focus": "冲突",
+      "files": [
+        "01_县农业农村局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r01_b06",
+      "round": 1,
+      "scenario": 6,
+      "name": "县卫生健康委员会：共同负责难定责",
+      "difficulty": "易",
+      "tier": "easy",
+      "focus": "难定责+模糊",
+      "files": [
+        "01_县卫生健康委员会_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r01_b07",
+      "round": 1,
+      "scenario": 7,
+      "name": "县发展和改革委员会：相对权责清单覆盖明显不足",
+      "difficulty": "中",
+      "tier": "easy",
+      "focus": "覆盖不足",
+      "files": [
+        "01_县发展和改革委员会_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r01_b08",
+      "round": 1,
+      "scenario": 8,
+      "name": "县市场监督管理局+县公安局：规范配合，不应报重叠",
+      "difficulty": "中",
+      "tier": "easy",
+      "focus": "假重叠陷阱",
+      "files": [
+        "01_县市场监督管理局_职责清单报送稿.docx",
+        "02_县公安局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r01_b09",
+      "round": 1,
+      "scenario": 9,
+      "name": "三部门同事项弱信号重叠",
+      "difficulty": "难",
+      "tier": "easy",
+      "focus": "三部门弱重叠",
+      "files": [
+        "01_县自然资源和规划局_职责清单报送稿.docx",
+        "02_县住房和城乡建设局_职责清单报送稿.docx",
+        "03_县交通运输局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r01_b10",
+      "round": 1,
+      "scenario": 10,
+      "name": "县文化和旅游局：冲突与模糊组合",
+      "difficulty": "中",
+      "tier": "easy",
+      "focus": "冲突+模糊",
+      "files": [
+        "01_县文化和旅游局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r01_b11",
+      "round": 1,
+      "scenario": 11,
+      "name": "县应急管理局+县消防救援局：衔接断裂与双主责",
+      "difficulty": "中",
+      "tier": "easy",
+      "focus": "衔接+重叠",
+      "files": [
+        "01_县应急管理局_职责清单报送稿.docx",
+        "02_县消防救援局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r01_b12",
+      "round": 1,
+      "scenario": 12,
+      "name": "县审计局+县司法局：双干净对照",
+      "difficulty": "易",
+      "tier": "easy",
+      "focus": "双干净对照",
+      "files": [
+        "01_县审计局_职责清单报送稿.docx",
+        "02_县司法局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r01_b13",
+      "round": 1,
+      "scenario": 13,
+      "name": "县人力资源和社会保障局：弱信号模糊",
+      "difficulty": "中",
+      "tier": "easy",
+      "focus": "弱模糊",
+      "files": [
+        "01_县人力资源和社会保障局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r01_b14",
+      "round": 1,
+      "scenario": 14,
+      "name": "县林业局+县农业农村局：跨口双主责",
+      "difficulty": "难",
+      "tier": "easy",
+      "focus": "跨口双主责",
+      "files": [
+        "01_县林业局_职责清单报送稿.docx",
+        "02_县农业农村局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r01_b15",
+      "round": 1,
+      "scenario": 15,
+      "name": "县交通运输局：大清单覆盖缺口",
+      "difficulty": "中",
+      "tier": "easy",
+      "focus": "大清单覆盖缺口",
+      "files": [
+        "01_县交通运输局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r01_b16",
+      "round": 1,
+      "scenario": 16,
+      "name": "县市场监督管理局+县住房和城乡建设局+县农业农村局：重叠+模糊+冲突组合",
+      "difficulty": "难",
+      "tier": "easy",
+      "focus": "三类型三部门组合",
+      "files": [
+        "01_县市场监督管理局_职责清单报送稿.docx",
+        "02_县住房和城乡建设局_职责清单报送稿.docx",
+        "03_县农业农村局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r01_b17",
+      "round": 1,
+      "scenario": 17,
+      "name": "县民政局模糊 + 县财政局干净对照",
+      "difficulty": "中",
+      "tier": "easy",
+      "focus": "模糊+干净对照",
+      "files": [
+        "01_县民政局_职责清单报送稿.docx",
+        "02_县财政局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r01_b18",
+      "round": 1,
+      "scenario": 18,
+      "name": "县生态环境分局+县应急管理局：材料内冲突+跨材料划界",
+      "difficulty": "难",
+      "tier": "easy",
+      "focus": "材料内冲突+跨材料划界",
+      "files": [
+        "01_县生态环境分局_职责清单报送稿.docx",
+        "02_县应急管理局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r01_b19",
+      "round": 1,
+      "scenario": 19,
+      "name": "县公安局大篇幅夹带弱模糊",
+      "difficulty": "难",
+      "tier": "easy",
+      "focus": "长文弱信号",
+      "files": [
+        "01_县公安局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r01_b20",
+      "round": 1,
+      "scenario": 20,
+      "name": "县市场监督管理局+县公安局+县气象局：假重叠+真模糊+干净",
+      "difficulty": "难",
+      "tier": "easy",
+      "focus": "假重叠+真模糊+干净",
+      "files": [
+        "01_县市场监督管理局_职责清单报送稿.docx",
+        "02_县公安局_职责清单报送稿.docx",
+        "03_县气象局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r02_b01",
+      "round": 2,
+      "scenario": 1,
+      "name": "县交通运输局+县自然资源和规划局：清晰双主责重叠",
+      "difficulty": "易",
+      "tier": "easy",
+      "focus": "重叠",
+      "files": [
+        "01_县交通运输局_职责清单报送稿.docx",
+        "02_县自然资源和规划局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r02_b02",
+      "round": 2,
+      "scenario": 2,
+      "name": "县民政局：空泛模糊表述",
+      "difficulty": "易",
+      "tier": "easy",
+      "focus": "模糊",
+      "files": [
+        "01_县民政局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r02_b03",
+      "round": 2,
+      "scenario": 3,
+      "name": "县司法局单独：干净对照（抓误报）",
+      "difficulty": "易",
+      "tier": "easy",
+      "focus": "干净对照/误报",
+      "files": [
+        "01_县司法局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r02_b04",
+      "round": 2,
+      "scenario": 4,
+      "name": "县自然资源和规划局：申报审批衔接断裂",
+      "difficulty": "易",
+      "tier": "easy",
+      "focus": "衔接断裂",
+      "files": [
+        "01_县自然资源和规划局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r02_b05",
+      "round": 2,
+      "scenario": 5,
+      "name": "县文化和旅游局：同一事项前后冲突",
+      "difficulty": "易",
+      "tier": "easy",
+      "focus": "冲突",
+      "files": [
+        "01_县文化和旅游局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r02_b06",
+      "round": 2,
+      "scenario": 6,
+      "name": "县发展和改革委员会：共同负责难定责",
+      "difficulty": "易",
+      "tier": "easy",
+      "focus": "难定责+模糊",
+      "files": [
+        "01_县发展和改革委员会_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r02_b07",
+      "round": 2,
+      "scenario": 7,
+      "name": "县交通运输局：相对权责清单覆盖明显不足",
+      "difficulty": "中",
+      "tier": "easy",
+      "focus": "覆盖不足",
+      "files": [
+        "01_县交通运输局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r02_b08",
+      "round": 2,
+      "scenario": 8,
+      "name": "县住房和城乡建设局+县应急管理局：规范配合，不应报重叠",
+      "difficulty": "中",
+      "tier": "easy",
+      "focus": "假重叠陷阱",
+      "files": [
+        "01_县住房和城乡建设局_职责清单报送稿.docx",
+        "02_县应急管理局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r02_b09",
+      "round": 2,
+      "scenario": 9,
+      "name": "三部门同事项弱信号重叠",
+      "difficulty": "难",
+      "tier": "easy",
+      "focus": "三部门弱重叠",
+      "files": [
+        "01_县市场监督管理局_职责清单报送稿.docx",
+        "02_县住房和城乡建设局_职责清单报送稿.docx",
+        "03_县公安局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r02_b10",
+      "round": 2,
+      "scenario": 10,
+      "name": "县农业农村局：冲突与模糊组合",
+      "difficulty": "中",
+      "tier": "easy",
+      "focus": "冲突+模糊",
+      "files": [
+        "01_县农业农村局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r02_b11",
+      "round": 2,
+      "scenario": 11,
+      "name": "县住房和城乡建设局+县自然资源和规划局：衔接断裂与双主责",
+      "difficulty": "中",
+      "tier": "easy",
+      "focus": "衔接+重叠",
+      "files": [
+        "01_县住房和城乡建设局_职责清单报送稿.docx",
+        "02_县自然资源和规划局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r02_b12",
+      "round": 2,
+      "scenario": 12,
+      "name": "县财政局+县气象局：双干净对照",
+      "difficulty": "易",
+      "tier": "easy",
+      "focus": "双干净对照",
+      "files": [
+        "01_县财政局_职责清单报送稿.docx",
+        "02_县气象局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r02_b13",
+      "round": 2,
+      "scenario": 13,
+      "name": "县教育体育局：弱信号模糊",
+      "difficulty": "中",
+      "tier": "easy",
+      "focus": "弱模糊",
+      "files": [
+        "01_县教育体育局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r02_b14",
+      "round": 2,
+      "scenario": 14,
+      "name": "县自然资源和规划局+县住房和城乡建设局：跨口双主责",
+      "difficulty": "难",
+      "tier": "easy",
+      "focus": "跨口双主责",
+      "files": [
+        "01_县自然资源和规划局_职责清单报送稿.docx",
+        "02_县住房和城乡建设局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r02_b15",
+      "round": 2,
+      "scenario": 15,
+      "name": "县发展和改革委员会：大清单覆盖缺口",
+      "difficulty": "中",
+      "tier": "easy",
+      "focus": "大清单覆盖缺口",
+      "files": [
+        "01_县发展和改革委员会_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r02_b16",
+      "round": 2,
+      "scenario": 16,
+      "name": "县交通运输局+县自然资源和规划局+县文化和旅游局：重叠+模糊+冲突组合",
+      "difficulty": "难",
+      "tier": "easy",
+      "focus": "三类型三部门组合",
+      "files": [
+        "01_县交通运输局_职责清单报送稿.docx",
+        "02_县自然资源和规划局_职责清单报送稿.docx",
+        "03_县文化和旅游局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r02_b17",
+      "round": 2,
+      "scenario": 17,
+      "name": "县教育体育局模糊 + 县审计局干净对照",
+      "difficulty": "中",
+      "tier": "easy",
+      "focus": "模糊+干净对照",
+      "files": [
+        "01_县教育体育局_职责清单报送稿.docx",
+        "02_县审计局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r02_b18",
+      "round": 2,
+      "scenario": 18,
+      "name": "县住房和城乡建设局+县自然资源和规划局：材料内冲突+跨材料划界",
+      "difficulty": "难",
+      "tier": "easy",
+      "focus": "材料内冲突+跨材料划界",
+      "files": [
+        "01_县住房和城乡建设局_职责清单报送稿.docx",
+        "02_县自然资源和规划局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r02_b19",
+      "round": 2,
+      "scenario": 19,
+      "name": "县交通运输局大篇幅夹带弱模糊",
+      "difficulty": "难",
+      "tier": "easy",
+      "focus": "长文弱信号",
+      "files": [
+        "01_县交通运输局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r02_b20",
+      "round": 2,
+      "scenario": 20,
+      "name": "县住房和城乡建设局+县应急管理局+县审计局：假重叠+真模糊+干净",
+      "difficulty": "难",
+      "tier": "easy",
+      "focus": "假重叠+真模糊+干净",
+      "files": [
+        "01_县住房和城乡建设局_职责清单报送稿.docx",
+        "02_县应急管理局_职责清单报送稿.docx",
+        "03_县审计局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r03_b01",
+      "round": 3,
+      "scenario": 1,
+      "name": "县农业农村局+县林业局：清晰双主责重叠",
+      "difficulty": "易",
+      "tier": "easy",
+      "focus": "重叠",
+      "files": [
+        "01_县农业农村局_职责清单报送稿.docx",
+        "02_县林业局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r03_b02",
+      "round": 3,
+      "scenario": 2,
+      "name": "县人力资源和社会保障局：空泛模糊表述",
+      "difficulty": "易",
+      "tier": "easy",
+      "focus": "模糊",
+      "files": [
+        "01_县人力资源和社会保障局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r03_b03",
+      "round": 3,
+      "scenario": 3,
+      "name": "县审计局单独：干净对照（抓误报）",
+      "difficulty": "易",
+      "tier": "easy",
+      "focus": "干净对照/误报",
+      "files": [
+        "01_县审计局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r03_b04",
+      "round": 3,
+      "scenario": 4,
+      "name": "县交通运输局：申报审批衔接断裂",
+      "difficulty": "易",
+      "tier": "easy",
+      "focus": "衔接断裂",
+      "files": [
+        "01_县交通运输局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r03_b05",
+      "round": 3,
+      "scenario": 5,
+      "name": "县市场监督管理局：同一事项前后冲突",
+      "difficulty": "易",
+      "tier": "easy",
+      "focus": "冲突",
+      "files": [
+        "01_县市场监督管理局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r03_b06",
+      "round": 3,
+      "scenario": 6,
+      "name": "县民政局：共同负责难定责",
+      "difficulty": "易",
+      "tier": "easy",
+      "focus": "难定责+模糊",
+      "files": [
+        "01_县民政局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r03_b07",
+      "round": 3,
+      "scenario": 7,
+      "name": "县住房和城乡建设局：相对权责清单覆盖明显不足",
+      "difficulty": "中",
+      "tier": "easy",
+      "focus": "覆盖不足",
+      "files": [
+        "01_县住房和城乡建设局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r03_b08",
+      "round": 3,
+      "scenario": 8,
+      "name": "县农业农村局+县林业局：规范配合，不应报重叠",
+      "difficulty": "中",
+      "tier": "easy",
+      "focus": "假重叠陷阱",
+      "files": [
+        "01_县农业农村局_职责清单报送稿.docx",
+        "02_县林业局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r03_b09",
+      "round": 3,
+      "scenario": 9,
+      "name": "三部门同事项弱信号重叠",
+      "difficulty": "难",
+      "tier": "easy",
+      "focus": "三部门弱重叠",
+      "files": [
+        "01_县农业农村局_职责清单报送稿.docx",
+        "02_县林业局_职责清单报送稿.docx",
+        "03_县生态环境分局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r03_b10",
+      "round": 3,
+      "scenario": 10,
+      "name": "县市场监督管理局：冲突与模糊组合",
+      "difficulty": "中",
+      "tier": "easy",
+      "focus": "冲突+模糊",
+      "files": [
+        "01_县市场监督管理局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r03_b11",
+      "round": 3,
+      "scenario": 11,
+      "name": "县交通运输局+县公安局：衔接断裂与双主责",
+      "difficulty": "中",
+      "tier": "easy",
+      "focus": "衔接+重叠",
+      "files": [
+        "01_县交通运输局_职责清单报送稿.docx",
+        "02_县公安局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r03_b12",
+      "round": 3,
+      "scenario": 12,
+      "name": "县人力资源和社会保障局+县教育体育局：双干净对照",
+      "difficulty": "易",
+      "tier": "easy",
+      "focus": "双干净对照",
+      "files": [
+        "01_县人力资源和社会保障局_职责清单报送稿.docx",
+        "02_县教育体育局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r03_b13",
+      "round": 3,
+      "scenario": 13,
+      "name": "县民政局：弱信号模糊",
+      "difficulty": "中",
+      "tier": "easy",
+      "focus": "弱模糊",
+      "files": [
+        "01_县民政局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r03_b14",
+      "round": 3,
+      "scenario": 14,
+      "name": "县交通运输局+县市场监督管理局：跨口双主责",
+      "difficulty": "难",
+      "tier": "easy",
+      "focus": "跨口双主责",
+      "files": [
+        "01_县交通运输局_职责清单报送稿.docx",
+        "02_县市场监督管理局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r03_b15",
+      "round": 3,
+      "scenario": 15,
+      "name": "县住房和城乡建设局：大清单覆盖缺口",
+      "difficulty": "中",
+      "tier": "easy",
+      "focus": "大清单覆盖缺口",
+      "files": [
+        "01_县住房和城乡建设局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r03_b16",
+      "round": 3,
+      "scenario": 16,
+      "name": "县应急管理局+县消防救援局+县生态环境分局：重叠+模糊+冲突组合",
+      "difficulty": "难",
+      "tier": "easy",
+      "focus": "三类型三部门组合",
+      "files": [
+        "01_县应急管理局_职责清单报送稿.docx",
+        "02_县消防救援局_职责清单报送稿.docx",
+        "03_县生态环境分局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r03_b17",
+      "round": 3,
+      "scenario": 17,
+      "name": "县人力资源和社会保障局模糊 + 县气象局干净对照",
+      "difficulty": "中",
+      "tier": "easy",
+      "focus": "模糊+干净对照",
+      "files": [
+        "01_县人力资源和社会保障局_职责清单报送稿.docx",
+        "02_县气象局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r03_b18",
+      "round": 3,
+      "scenario": 18,
+      "name": "县农业农村局+县市场监督管理局：材料内冲突+跨材料划界",
+      "difficulty": "难",
+      "tier": "easy",
+      "focus": "材料内冲突+跨材料划界",
+      "files": [
+        "01_县农业农村局_职责清单报送稿.docx",
+        "02_县市场监督管理局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r03_b19",
+      "round": 3,
+      "scenario": 19,
+      "name": "县市场监督管理局大篇幅夹带弱模糊",
+      "difficulty": "难",
+      "tier": "easy",
+      "focus": "长文弱信号",
+      "files": [
+        "01_县市场监督管理局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r03_b20",
+      "round": 3,
+      "scenario": 20,
+      "name": "县农业农村局+县林业局+县财政局：假重叠+真模糊+干净",
+      "difficulty": "难",
+      "tier": "easy",
+      "focus": "假重叠+真模糊+干净",
+      "files": [
+        "01_县农业农村局_职责清单报送稿.docx",
+        "02_县林业局_职责清单报送稿.docx",
+        "03_县财政局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r04_b01",
+      "round": 4,
+      "scenario": 1,
+      "name": "县应急管理局+县消防救援局：清晰双主责重叠",
+      "difficulty": "易",
+      "tier": "mid",
+      "focus": "重叠",
+      "files": [
+        "01_县应急管理局_职责清单报送稿.docx",
+        "02_县消防救援局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r04_b02",
+      "round": 4,
+      "scenario": 2,
+      "name": "县文化和旅游局：空泛模糊表述",
+      "difficulty": "易",
+      "tier": "mid",
+      "focus": "模糊",
+      "files": [
+        "01_县文化和旅游局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r04_b03",
+      "round": 4,
+      "scenario": 3,
+      "name": "县气象局单独：干净对照（抓误报）",
+      "difficulty": "易",
+      "tier": "mid",
+      "focus": "干净对照/误报",
+      "files": [
+        "01_县气象局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r04_b04",
+      "round": 4,
+      "scenario": 4,
+      "name": "县应急管理局：申报审批衔接断裂",
+      "difficulty": "易",
+      "tier": "mid",
+      "focus": "衔接断裂",
+      "files": [
+        "01_县应急管理局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r04_b05",
+      "round": 4,
+      "scenario": 5,
+      "name": "县生态环境分局：同一事项前后冲突",
+      "difficulty": "易",
+      "tier": "mid",
+      "focus": "冲突",
+      "files": [
+        "01_县生态环境分局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r04_b06",
+      "round": 4,
+      "scenario": 6,
+      "name": "县教育体育局：共同负责难定责",
+      "difficulty": "易",
+      "tier": "mid",
+      "focus": "难定责+模糊",
+      "files": [
+        "01_县教育体育局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r04_b07",
+      "round": 4,
+      "scenario": 7,
+      "name": "县自然资源和规划局：相对权责清单覆盖明显不足",
+      "difficulty": "中",
+      "tier": "mid",
+      "focus": "覆盖不足",
+      "files": [
+        "01_县自然资源和规划局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r04_b08",
+      "round": 4,
+      "scenario": 8,
+      "name": "县交通运输局+县公安局：规范配合，不应报重叠",
+      "difficulty": "中",
+      "tier": "mid",
+      "focus": "假重叠陷阱",
+      "files": [
+        "01_县交通运输局_职责清单报送稿.docx",
+        "02_县公安局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r04_b09",
+      "round": 4,
+      "scenario": 9,
+      "name": "三部门同事项弱信号重叠",
+      "difficulty": "难",
+      "tier": "mid",
+      "focus": "三部门弱重叠",
+      "files": [
+        "01_县应急管理局_职责清单报送稿.docx",
+        "02_县消防救援局_职责清单报送稿.docx",
+        "03_县住房和城乡建设局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r04_b10",
+      "round": 4,
+      "scenario": 10,
+      "name": "县人力资源和社会保障局：冲突与模糊组合",
+      "difficulty": "中",
+      "tier": "mid",
+      "focus": "冲突+模糊",
+      "files": [
+        "01_县人力资源和社会保障局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r04_b11",
+      "round": 4,
+      "scenario": 11,
+      "name": "县农业农村局+县市场监督管理局：衔接断裂与双主责",
+      "difficulty": "中",
+      "tier": "mid",
+      "focus": "衔接+重叠",
+      "files": [
+        "01_县农业农村局_职责清单报送稿.docx",
+        "02_县市场监督管理局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r04_b12",
+      "round": 4,
+      "scenario": 12,
+      "name": "县民政局+县财政局：双干净对照",
+      "difficulty": "易",
+      "tier": "mid",
+      "focus": "双干净对照",
+      "files": [
+        "01_县民政局_职责清单报送稿.docx",
+        "02_县财政局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r04_b13",
+      "round": 4,
+      "scenario": 13,
+      "name": "县卫生健康委员会：弱信号模糊",
+      "difficulty": "中",
+      "tier": "mid",
+      "focus": "弱模糊",
+      "files": [
+        "01_县卫生健康委员会_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r04_b14",
+      "round": 4,
+      "scenario": 14,
+      "name": "县生态环境分局+县农业农村局：跨口双主责",
+      "difficulty": "难",
+      "tier": "mid",
+      "focus": "跨口双主责",
+      "files": [
+        "01_县生态环境分局_职责清单报送稿.docx",
+        "02_县农业农村局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r04_b15",
+      "round": 4,
+      "scenario": 15,
+      "name": "县市场监督管理局：大清单覆盖缺口",
+      "difficulty": "中",
+      "tier": "mid",
+      "focus": "大清单覆盖缺口",
+      "files": [
+        "01_县市场监督管理局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r04_b16",
+      "round": 4,
+      "scenario": 16,
+      "name": "县人力资源和社会保障局+县教育体育局+县民政局：重叠+模糊+冲突组合",
+      "difficulty": "难",
+      "tier": "mid",
+      "focus": "三类型三部门组合",
+      "files": [
+        "01_县人力资源和社会保障局_职责清单报送稿.docx",
+        "02_县教育体育局_职责清单报送稿.docx",
+        "03_县民政局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r04_b17",
+      "round": 4,
+      "scenario": 17,
+      "name": "县文化和旅游局模糊 + 县司法局干净对照",
+      "difficulty": "中",
+      "tier": "mid",
+      "focus": "模糊+干净对照",
+      "files": [
+        "01_县文化和旅游局_职责清单报送稿.docx",
+        "02_县司法局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r04_b18",
+      "round": 4,
+      "scenario": 18,
+      "name": "县交通运输局+县公安局：材料内冲突+跨材料划界",
+      "difficulty": "难",
+      "tier": "mid",
+      "focus": "材料内冲突+跨材料划界",
+      "files": [
+        "01_县交通运输局_职责清单报送稿.docx",
+        "02_县公安局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r04_b19",
+      "round": 4,
+      "scenario": 19,
+      "name": "县住房和城乡建设局大篇幅夹带弱模糊",
+      "difficulty": "难",
+      "tier": "mid",
+      "focus": "长文弱信号",
+      "files": [
+        "01_县住房和城乡建设局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r04_b20",
+      "round": 4,
+      "scenario": 20,
+      "name": "县交通运输局+县公安局+县司法局：假重叠+真模糊+干净",
+      "difficulty": "难",
+      "tier": "mid",
+      "focus": "假重叠+真模糊+干净",
+      "files": [
+        "01_县交通运输局_职责清单报送稿.docx",
+        "02_县公安局_职责清单报送稿.docx",
+        "03_县司法局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r05_b01",
+      "round": 5,
+      "scenario": 1,
+      "name": "县市场监督管理局+县文化和旅游局：清晰双主责重叠",
+      "difficulty": "易",
+      "tier": "mid",
+      "focus": "重叠",
+      "files": [
+        "01_县市场监督管理局_职责清单报送稿.docx",
+        "02_县文化和旅游局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r05_b02",
+      "round": 5,
+      "scenario": 2,
+      "name": "县卫生健康委员会：空泛模糊表述",
+      "difficulty": "易",
+      "tier": "mid",
+      "focus": "模糊",
+      "files": [
+        "01_县卫生健康委员会_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r05_b03",
+      "round": 5,
+      "scenario": 3,
+      "name": "县财政局单独：干净对照（抓误报）",
+      "difficulty": "易",
+      "tier": "mid",
+      "focus": "干净对照/误报",
+      "files": [
+        "01_县财政局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r05_b04",
+      "round": 5,
+      "scenario": 4,
+      "name": "县发展和改革委员会：申报审批衔接断裂",
+      "difficulty": "易",
+      "tier": "mid",
+      "focus": "衔接断裂",
+      "files": [
+        "01_县发展和改革委员会_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r05_b05",
+      "round": 5,
+      "scenario": 5,
+      "name": "县人力资源和社会保障局：同一事项前后冲突",
+      "difficulty": "易",
+      "tier": "mid",
+      "focus": "冲突",
+      "files": [
+        "01_县人力资源和社会保障局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r05_b06",
+      "round": 5,
+      "scenario": 6,
+      "name": "县人力资源和社会保障局：共同负责难定责",
+      "difficulty": "易",
+      "tier": "mid",
+      "focus": "难定责+模糊",
+      "files": [
+        "01_县人力资源和社会保障局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r05_b07",
+      "round": 5,
+      "scenario": 7,
+      "name": "县农业农村局：相对权责清单覆盖明显不足",
+      "difficulty": "中",
+      "tier": "mid",
+      "focus": "覆盖不足",
+      "files": [
+        "01_县农业农村局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r05_b08",
+      "round": 5,
+      "scenario": 8,
+      "name": "县生态环境分局+县应急管理局：规范配合，不应报重叠",
+      "difficulty": "中",
+      "tier": "mid",
+      "focus": "假重叠陷阱",
+      "files": [
+        "01_县生态环境分局_职责清单报送稿.docx",
+        "02_县应急管理局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r05_b09",
+      "round": 5,
+      "scenario": 9,
+      "name": "三部门同事项弱信号重叠",
+      "difficulty": "难",
+      "tier": "mid",
+      "focus": "三部门弱重叠",
+      "files": [
+        "01_县发展和改革委员会_职责清单报送稿.docx",
+        "02_县交通运输局_职责清单报送稿.docx",
+        "03_县自然资源和规划局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r05_b10",
+      "round": 5,
+      "scenario": 10,
+      "name": "县教育体育局：冲突与模糊组合",
+      "difficulty": "中",
+      "tier": "mid",
+      "focus": "冲突+模糊",
+      "files": [
+        "01_县教育体育局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r05_b11",
+      "round": 5,
+      "scenario": 11,
+      "name": "县生态环境分局+县应急管理局：衔接断裂与双主责",
+      "difficulty": "中",
+      "tier": "mid",
+      "focus": "衔接+重叠",
+      "files": [
+        "01_县生态环境分局_职责清单报送稿.docx",
+        "02_县应急管理局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r05_b12",
+      "round": 5,
+      "scenario": 12,
+      "name": "县司法局+县审计局：双干净对照",
+      "difficulty": "易",
+      "tier": "mid",
+      "focus": "双干净对照",
+      "files": [
+        "01_县司法局_职责清单报送稿.docx",
+        "02_县审计局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r05_b13",
+      "round": 5,
+      "scenario": 13,
+      "name": "县文化和旅游局：弱信号模糊",
+      "difficulty": "中",
+      "tier": "mid",
+      "focus": "弱模糊",
+      "files": [
+        "01_县文化和旅游局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r05_b14",
+      "round": 5,
+      "scenario": 14,
+      "name": "县住房和城乡建设局+县自然资源和规划局：跨口双主责",
+      "difficulty": "难",
+      "tier": "mid",
+      "focus": "跨口双主责",
+      "files": [
+        "01_县住房和城乡建设局_职责清单报送稿.docx",
+        "02_县自然资源和规划局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r05_b15",
+      "round": 5,
+      "scenario": 15,
+      "name": "县农业农村局：大清单覆盖缺口",
+      "difficulty": "中",
+      "tier": "mid",
+      "focus": "大清单覆盖缺口",
+      "files": [
+        "01_县农业农村局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r05_b16",
+      "round": 5,
+      "scenario": 16,
+      "name": "县市场监督管理局+县公安局+县农业农村局：重叠+模糊+冲突组合",
+      "difficulty": "难",
+      "tier": "mid",
+      "focus": "三类型三部门组合",
+      "files": [
+        "01_县市场监督管理局_职责清单报送稿.docx",
+        "02_县公安局_职责清单报送稿.docx",
+        "03_县农业农村局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r05_b17",
+      "round": 5,
+      "scenario": 17,
+      "name": "县卫生健康委员会模糊 + 县财政局干净对照",
+      "difficulty": "中",
+      "tier": "mid",
+      "focus": "模糊+干净对照",
+      "files": [
+        "01_县卫生健康委员会_职责清单报送稿.docx",
+        "02_县财政局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r05_b18",
+      "round": 5,
+      "scenario": 18,
+      "name": "县文化和旅游局+县教育体育局：材料内冲突+跨材料划界",
+      "difficulty": "难",
+      "tier": "mid",
+      "focus": "材料内冲突+跨材料划界",
+      "files": [
+        "01_县文化和旅游局_职责清单报送稿.docx",
+        "02_县教育体育局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r05_b19",
+      "round": 5,
+      "scenario": 19,
+      "name": "县农业农村局大篇幅夹带弱模糊",
+      "difficulty": "难",
+      "tier": "mid",
+      "focus": "长文弱信号",
+      "files": [
+        "01_县农业农村局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r05_b20",
+      "round": 5,
+      "scenario": 20,
+      "name": "县文化和旅游局+县教育体育局+县气象局：假重叠+真模糊+干净",
+      "difficulty": "难",
+      "tier": "mid",
+      "focus": "假重叠+真模糊+干净",
+      "files": [
+        "01_县文化和旅游局_职责清单报送稿.docx",
+        "02_县教育体育局_职责清单报送稿.docx",
+        "03_县气象局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r06_b01",
+      "round": 6,
+      "scenario": 1,
+      "name": "县市场监督管理局+县住房和城乡建设局：清晰双主责重叠",
+      "difficulty": "易",
+      "tier": "mid",
+      "focus": "重叠",
+      "files": [
+        "01_县市场监督管理局_职责清单报送稿.docx",
+        "02_县住房和城乡建设局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r06_b02",
+      "round": 6,
+      "scenario": 2,
+      "name": "县教育体育局：空泛模糊表述",
+      "difficulty": "易",
+      "tier": "mid",
+      "focus": "模糊",
+      "files": [
+        "01_县教育体育局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r06_b03",
+      "round": 6,
+      "scenario": 3,
+      "name": "县公安局单独：干净对照（抓误报）",
+      "difficulty": "易",
+      "tier": "mid",
+      "focus": "干净对照/误报",
+      "files": [
+        "01_县公安局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r06_b04",
+      "round": 6,
+      "scenario": 4,
+      "name": "县住房和城乡建设局：申报审批衔接断裂",
+      "difficulty": "易",
+      "tier": "mid",
+      "focus": "衔接断裂",
+      "files": [
+        "01_县住房和城乡建设局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r06_b05",
+      "round": 6,
+      "scenario": 5,
+      "name": "县农业农村局：同一事项前后冲突",
+      "difficulty": "易",
+      "tier": "mid",
+      "focus": "冲突",
+      "files": [
+        "01_县农业农村局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r06_b06",
+      "round": 6,
+      "scenario": 6,
+      "name": "县卫生健康委员会：共同负责难定责",
+      "difficulty": "易",
+      "tier": "mid",
+      "focus": "难定责+模糊",
+      "files": [
+        "01_县卫生健康委员会_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r06_b07",
+      "round": 6,
+      "scenario": 7,
+      "name": "县发展和改革委员会：相对权责清单覆盖明显不足",
+      "difficulty": "中",
+      "tier": "mid",
+      "focus": "覆盖不足",
+      "files": [
+        "01_县发展和改革委员会_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r06_b08",
+      "round": 6,
+      "scenario": 8,
+      "name": "县市场监督管理局+县公安局：规范配合，不应报重叠",
+      "difficulty": "中",
+      "tier": "mid",
+      "focus": "假重叠陷阱",
+      "files": [
+        "01_县市场监督管理局_职责清单报送稿.docx",
+        "02_县公安局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r06_b09",
+      "round": 6,
+      "scenario": 9,
+      "name": "三部门同事项弱信号重叠",
+      "difficulty": "难",
+      "tier": "mid",
+      "focus": "三部门弱重叠",
+      "files": [
+        "01_县自然资源和规划局_职责清单报送稿.docx",
+        "02_县住房和城乡建设局_职责清单报送稿.docx",
+        "03_县交通运输局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r06_b10",
+      "round": 6,
+      "scenario": 10,
+      "name": "县文化和旅游局：冲突与模糊组合",
+      "difficulty": "中",
+      "tier": "mid",
+      "focus": "冲突+模糊",
+      "files": [
+        "01_县文化和旅游局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r06_b11",
+      "round": 6,
+      "scenario": 11,
+      "name": "县应急管理局+县消防救援局：衔接断裂与双主责",
+      "difficulty": "中",
+      "tier": "mid",
+      "focus": "衔接+重叠",
+      "files": [
+        "01_县应急管理局_职责清单报送稿.docx",
+        "02_县消防救援局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r06_b12",
+      "round": 6,
+      "scenario": 12,
+      "name": "县审计局+县司法局：双干净对照",
+      "difficulty": "易",
+      "tier": "mid",
+      "focus": "双干净对照",
+      "files": [
+        "01_县审计局_职责清单报送稿.docx",
+        "02_县司法局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r06_b13",
+      "round": 6,
+      "scenario": 13,
+      "name": "县人力资源和社会保障局：弱信号模糊",
+      "difficulty": "中",
+      "tier": "mid",
+      "focus": "弱模糊",
+      "files": [
+        "01_县人力资源和社会保障局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r06_b14",
+      "round": 6,
+      "scenario": 14,
+      "name": "县林业局+县农业农村局：跨口双主责",
+      "difficulty": "难",
+      "tier": "mid",
+      "focus": "跨口双主责",
+      "files": [
+        "01_县林业局_职责清单报送稿.docx",
+        "02_县农业农村局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r06_b15",
+      "round": 6,
+      "scenario": 15,
+      "name": "县交通运输局：大清单覆盖缺口",
+      "difficulty": "中",
+      "tier": "mid",
+      "focus": "大清单覆盖缺口",
+      "files": [
+        "01_县交通运输局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r06_b16",
+      "round": 6,
+      "scenario": 16,
+      "name": "县市场监督管理局+县住房和城乡建设局+县农业农村局：重叠+模糊+冲突组合",
+      "difficulty": "难",
+      "tier": "mid",
+      "focus": "三类型三部门组合",
+      "files": [
+        "01_县市场监督管理局_职责清单报送稿.docx",
+        "02_县住房和城乡建设局_职责清单报送稿.docx",
+        "03_县农业农村局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r06_b17",
+      "round": 6,
+      "scenario": 17,
+      "name": "县民政局模糊 + 县财政局干净对照",
+      "difficulty": "中",
+      "tier": "mid",
+      "focus": "模糊+干净对照",
+      "files": [
+        "01_县民政局_职责清单报送稿.docx",
+        "02_县财政局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r06_b18",
+      "round": 6,
+      "scenario": 18,
+      "name": "县生态环境分局+县应急管理局：材料内冲突+跨材料划界",
+      "difficulty": "难",
+      "tier": "mid",
+      "focus": "材料内冲突+跨材料划界",
+      "files": [
+        "01_县生态环境分局_职责清单报送稿.docx",
+        "02_县应急管理局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r06_b19",
+      "round": 6,
+      "scenario": 19,
+      "name": "县公安局大篇幅夹带弱模糊",
+      "difficulty": "难",
+      "tier": "mid",
+      "focus": "长文弱信号",
+      "files": [
+        "01_县公安局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r06_b20",
+      "round": 6,
+      "scenario": 20,
+      "name": "县市场监督管理局+县公安局+县气象局：假重叠+真模糊+干净",
+      "difficulty": "难",
+      "tier": "mid",
+      "focus": "假重叠+真模糊+干净",
+      "files": [
+        "01_县市场监督管理局_职责清单报送稿.docx",
+        "02_县公安局_职责清单报送稿.docx",
+        "03_县气象局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r07_b01",
+      "round": 7,
+      "scenario": 1,
+      "name": "县交通运输局+县自然资源和规划局：清晰双主责重叠",
+      "difficulty": "易",
+      "tier": "mid",
+      "focus": "重叠",
+      "files": [
+        "01_县交通运输局_职责清单报送稿.docx",
+        "02_县自然资源和规划局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r07_b02",
+      "round": 7,
+      "scenario": 2,
+      "name": "县民政局：空泛模糊表述",
+      "difficulty": "易",
+      "tier": "mid",
+      "focus": "模糊",
+      "files": [
+        "01_县民政局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r07_b03",
+      "round": 7,
+      "scenario": 3,
+      "name": "县司法局单独：干净对照（抓误报）",
+      "difficulty": "易",
+      "tier": "mid",
+      "focus": "干净对照/误报",
+      "files": [
+        "01_县司法局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r07_b04",
+      "round": 7,
+      "scenario": 4,
+      "name": "县自然资源和规划局：申报审批衔接断裂",
+      "difficulty": "易",
+      "tier": "mid",
+      "focus": "衔接断裂",
+      "files": [
+        "01_县自然资源和规划局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r07_b05",
+      "round": 7,
+      "scenario": 5,
+      "name": "县文化和旅游局：同一事项前后冲突",
+      "difficulty": "易",
+      "tier": "mid",
+      "focus": "冲突",
+      "files": [
+        "01_县文化和旅游局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r07_b06",
+      "round": 7,
+      "scenario": 6,
+      "name": "县发展和改革委员会：共同负责难定责",
+      "difficulty": "易",
+      "tier": "mid",
+      "focus": "难定责+模糊",
+      "files": [
+        "01_县发展和改革委员会_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r07_b07",
+      "round": 7,
+      "scenario": 7,
+      "name": "县交通运输局：相对权责清单覆盖明显不足",
+      "difficulty": "中",
+      "tier": "mid",
+      "focus": "覆盖不足",
+      "files": [
+        "01_县交通运输局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r07_b08",
+      "round": 7,
+      "scenario": 8,
+      "name": "县住房和城乡建设局+县应急管理局：规范配合，不应报重叠",
+      "difficulty": "中",
+      "tier": "mid",
+      "focus": "假重叠陷阱",
+      "files": [
+        "01_县住房和城乡建设局_职责清单报送稿.docx",
+        "02_县应急管理局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r07_b09",
+      "round": 7,
+      "scenario": 9,
+      "name": "三部门同事项弱信号重叠",
+      "difficulty": "难",
+      "tier": "mid",
+      "focus": "三部门弱重叠",
+      "files": [
+        "01_县市场监督管理局_职责清单报送稿.docx",
+        "02_县住房和城乡建设局_职责清单报送稿.docx",
+        "03_县公安局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r07_b10",
+      "round": 7,
+      "scenario": 10,
+      "name": "县农业农村局：冲突与模糊组合",
+      "difficulty": "中",
+      "tier": "mid",
+      "focus": "冲突+模糊",
+      "files": [
+        "01_县农业农村局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r07_b11",
+      "round": 7,
+      "scenario": 11,
+      "name": "县住房和城乡建设局+县自然资源和规划局：衔接断裂与双主责",
+      "difficulty": "中",
+      "tier": "mid",
+      "focus": "衔接+重叠",
+      "files": [
+        "01_县住房和城乡建设局_职责清单报送稿.docx",
+        "02_县自然资源和规划局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r07_b12",
+      "round": 7,
+      "scenario": 12,
+      "name": "县财政局+县气象局：双干净对照",
+      "difficulty": "易",
+      "tier": "mid",
+      "focus": "双干净对照",
+      "files": [
+        "01_县财政局_职责清单报送稿.docx",
+        "02_县气象局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r07_b13",
+      "round": 7,
+      "scenario": 13,
+      "name": "县教育体育局：弱信号模糊",
+      "difficulty": "中",
+      "tier": "mid",
+      "focus": "弱模糊",
+      "files": [
+        "01_县教育体育局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r07_b14",
+      "round": 7,
+      "scenario": 14,
+      "name": "县自然资源和规划局+县住房和城乡建设局：跨口双主责",
+      "difficulty": "难",
+      "tier": "mid",
+      "focus": "跨口双主责",
+      "files": [
+        "01_县自然资源和规划局_职责清单报送稿.docx",
+        "02_县住房和城乡建设局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r07_b15",
+      "round": 7,
+      "scenario": 15,
+      "name": "县发展和改革委员会：大清单覆盖缺口",
+      "difficulty": "中",
+      "tier": "mid",
+      "focus": "大清单覆盖缺口",
+      "files": [
+        "01_县发展和改革委员会_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r07_b16",
+      "round": 7,
+      "scenario": 16,
+      "name": "县交通运输局+县自然资源和规划局+县文化和旅游局：重叠+模糊+冲突组合",
+      "difficulty": "难",
+      "tier": "mid",
+      "focus": "三类型三部门组合",
+      "files": [
+        "01_县交通运输局_职责清单报送稿.docx",
+        "02_县自然资源和规划局_职责清单报送稿.docx",
+        "03_县文化和旅游局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r07_b17",
+      "round": 7,
+      "scenario": 17,
+      "name": "县教育体育局模糊 + 县审计局干净对照",
+      "difficulty": "中",
+      "tier": "mid",
+      "focus": "模糊+干净对照",
+      "files": [
+        "01_县教育体育局_职责清单报送稿.docx",
+        "02_县审计局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r07_b18",
+      "round": 7,
+      "scenario": 18,
+      "name": "县住房和城乡建设局+县自然资源和规划局：材料内冲突+跨材料划界",
+      "difficulty": "难",
+      "tier": "mid",
+      "focus": "材料内冲突+跨材料划界",
+      "files": [
+        "01_县住房和城乡建设局_职责清单报送稿.docx",
+        "02_县自然资源和规划局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r07_b19",
+      "round": 7,
+      "scenario": 19,
+      "name": "县交通运输局大篇幅夹带弱模糊",
+      "difficulty": "难",
+      "tier": "mid",
+      "focus": "长文弱信号",
+      "files": [
+        "01_县交通运输局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r07_b20",
+      "round": 7,
+      "scenario": 20,
+      "name": "县住房和城乡建设局+县应急管理局+县审计局：假重叠+真模糊+干净",
+      "difficulty": "难",
+      "tier": "mid",
+      "focus": "假重叠+真模糊+干净",
+      "files": [
+        "01_县住房和城乡建设局_职责清单报送稿.docx",
+        "02_县应急管理局_职责清单报送稿.docx",
+        "03_县审计局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r08_b01",
+      "round": 8,
+      "scenario": 1,
+      "name": "县农业农村局+县林业局：清晰双主责重叠",
+      "difficulty": "易",
+      "tier": "hard",
+      "focus": "重叠",
+      "files": [
+        "01_县农业农村局_职责清单报送稿.docx",
+        "02_县林业局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r08_b02",
+      "round": 8,
+      "scenario": 2,
+      "name": "县人力资源和社会保障局：空泛模糊表述",
+      "difficulty": "易",
+      "tier": "hard",
+      "focus": "模糊",
+      "files": [
+        "01_县人力资源和社会保障局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r08_b03",
+      "round": 8,
+      "scenario": 3,
+      "name": "县审计局单独：干净对照（抓误报）",
+      "difficulty": "易",
+      "tier": "hard",
+      "focus": "干净对照/误报",
+      "files": [
+        "01_县审计局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r08_b04",
+      "round": 8,
+      "scenario": 4,
+      "name": "县交通运输局：申报审批衔接断裂",
+      "difficulty": "易",
+      "tier": "hard",
+      "focus": "衔接断裂",
+      "files": [
+        "01_县交通运输局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r08_b05",
+      "round": 8,
+      "scenario": 5,
+      "name": "县市场监督管理局：同一事项前后冲突",
+      "difficulty": "易",
+      "tier": "hard",
+      "focus": "冲突",
+      "files": [
+        "01_县市场监督管理局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r08_b06",
+      "round": 8,
+      "scenario": 6,
+      "name": "县民政局：共同负责难定责",
+      "difficulty": "易",
+      "tier": "hard",
+      "focus": "难定责+模糊",
+      "files": [
+        "01_县民政局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r08_b07",
+      "round": 8,
+      "scenario": 7,
+      "name": "县住房和城乡建设局：相对权责清单覆盖明显不足",
+      "difficulty": "中",
+      "tier": "hard",
+      "focus": "覆盖不足",
+      "files": [
+        "01_县住房和城乡建设局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r08_b08",
+      "round": 8,
+      "scenario": 8,
+      "name": "县农业农村局+县林业局：规范配合，不应报重叠",
+      "difficulty": "中",
+      "tier": "hard",
+      "focus": "假重叠陷阱",
+      "files": [
+        "01_县农业农村局_职责清单报送稿.docx",
+        "02_县林业局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r08_b09",
+      "round": 8,
+      "scenario": 9,
+      "name": "三部门同事项弱信号重叠",
+      "difficulty": "难",
+      "tier": "hard",
+      "focus": "三部门弱重叠",
+      "files": [
+        "01_县农业农村局_职责清单报送稿.docx",
+        "02_县林业局_职责清单报送稿.docx",
+        "03_县生态环境分局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r08_b10",
+      "round": 8,
+      "scenario": 10,
+      "name": "县市场监督管理局：冲突与模糊组合",
+      "difficulty": "中",
+      "tier": "hard",
+      "focus": "冲突+模糊",
+      "files": [
+        "01_县市场监督管理局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r08_b11",
+      "round": 8,
+      "scenario": 11,
+      "name": "县交通运输局+县公安局：衔接断裂与双主责",
+      "difficulty": "中",
+      "tier": "hard",
+      "focus": "衔接+重叠",
+      "files": [
+        "01_县交通运输局_职责清单报送稿.docx",
+        "02_县公安局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r08_b12",
+      "round": 8,
+      "scenario": 12,
+      "name": "县人力资源和社会保障局+县教育体育局：双干净对照",
+      "difficulty": "易",
+      "tier": "hard",
+      "focus": "双干净对照",
+      "files": [
+        "01_县人力资源和社会保障局_职责清单报送稿.docx",
+        "02_县教育体育局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r08_b13",
+      "round": 8,
+      "scenario": 13,
+      "name": "县民政局：弱信号模糊",
+      "difficulty": "中",
+      "tier": "hard",
+      "focus": "弱模糊",
+      "files": [
+        "01_县民政局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r08_b14",
+      "round": 8,
+      "scenario": 14,
+      "name": "县交通运输局+县市场监督管理局：跨口双主责",
+      "difficulty": "难",
+      "tier": "hard",
+      "focus": "跨口双主责",
+      "files": [
+        "01_县交通运输局_职责清单报送稿.docx",
+        "02_县市场监督管理局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r08_b15",
+      "round": 8,
+      "scenario": 15,
+      "name": "县住房和城乡建设局：大清单覆盖缺口",
+      "difficulty": "中",
+      "tier": "hard",
+      "focus": "大清单覆盖缺口",
+      "files": [
+        "01_县住房和城乡建设局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r08_b16",
+      "round": 8,
+      "scenario": 16,
+      "name": "县应急管理局+县消防救援局+县生态环境分局：重叠+模糊+冲突组合",
+      "difficulty": "难",
+      "tier": "hard",
+      "focus": "三类型三部门组合",
+      "files": [
+        "01_县应急管理局_职责清单报送稿.docx",
+        "02_县消防救援局_职责清单报送稿.docx",
+        "03_县生态环境分局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r08_b17",
+      "round": 8,
+      "scenario": 17,
+      "name": "县人力资源和社会保障局模糊 + 县气象局干净对照",
+      "difficulty": "中",
+      "tier": "hard",
+      "focus": "模糊+干净对照",
+      "files": [
+        "01_县人力资源和社会保障局_职责清单报送稿.docx",
+        "02_县气象局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r08_b18",
+      "round": 8,
+      "scenario": 18,
+      "name": "县农业农村局+县市场监督管理局：材料内冲突+跨材料划界",
+      "difficulty": "难",
+      "tier": "hard",
+      "focus": "材料内冲突+跨材料划界",
+      "files": [
+        "01_县农业农村局_职责清单报送稿.docx",
+        "02_县市场监督管理局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r08_b19",
+      "round": 8,
+      "scenario": 19,
+      "name": "县市场监督管理局大篇幅夹带弱模糊",
+      "difficulty": "难",
+      "tier": "hard",
+      "focus": "长文弱信号",
+      "files": [
+        "01_县市场监督管理局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r08_b20",
+      "round": 8,
+      "scenario": 20,
+      "name": "县农业农村局+县林业局+县财政局：假重叠+真模糊+干净",
+      "difficulty": "难",
+      "tier": "hard",
+      "focus": "假重叠+真模糊+干净",
+      "files": [
+        "01_县农业农村局_职责清单报送稿.docx",
+        "02_县林业局_职责清单报送稿.docx",
+        "03_县财政局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r09_b01",
+      "round": 9,
+      "scenario": 1,
+      "name": "县应急管理局+县消防救援局：清晰双主责重叠",
+      "difficulty": "易",
+      "tier": "hard",
+      "focus": "重叠",
+      "files": [
+        "01_县应急管理局_职责清单报送稿.docx",
+        "02_县消防救援局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r09_b02",
+      "round": 9,
+      "scenario": 2,
+      "name": "县文化和旅游局：空泛模糊表述",
+      "difficulty": "易",
+      "tier": "hard",
+      "focus": "模糊",
+      "files": [
+        "01_县文化和旅游局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r09_b03",
+      "round": 9,
+      "scenario": 3,
+      "name": "县气象局单独：干净对照（抓误报）",
+      "difficulty": "易",
+      "tier": "hard",
+      "focus": "干净对照/误报",
+      "files": [
+        "01_县气象局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r09_b04",
+      "round": 9,
+      "scenario": 4,
+      "name": "县应急管理局：申报审批衔接断裂",
+      "difficulty": "易",
+      "tier": "hard",
+      "focus": "衔接断裂",
+      "files": [
+        "01_县应急管理局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r09_b05",
+      "round": 9,
+      "scenario": 5,
+      "name": "县生态环境分局：同一事项前后冲突",
+      "difficulty": "易",
+      "tier": "hard",
+      "focus": "冲突",
+      "files": [
+        "01_县生态环境分局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r09_b06",
+      "round": 9,
+      "scenario": 6,
+      "name": "县教育体育局：共同负责难定责",
+      "difficulty": "易",
+      "tier": "hard",
+      "focus": "难定责+模糊",
+      "files": [
+        "01_县教育体育局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r09_b07",
+      "round": 9,
+      "scenario": 7,
+      "name": "县自然资源和规划局：相对权责清单覆盖明显不足",
+      "difficulty": "中",
+      "tier": "hard",
+      "focus": "覆盖不足",
+      "files": [
+        "01_县自然资源和规划局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r09_b08",
+      "round": 9,
+      "scenario": 8,
+      "name": "县交通运输局+县公安局：规范配合，不应报重叠",
+      "difficulty": "中",
+      "tier": "hard",
+      "focus": "假重叠陷阱",
+      "files": [
+        "01_县交通运输局_职责清单报送稿.docx",
+        "02_县公安局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r09_b09",
+      "round": 9,
+      "scenario": 9,
+      "name": "三部门同事项弱信号重叠",
+      "difficulty": "难",
+      "tier": "hard",
+      "focus": "三部门弱重叠",
+      "files": [
+        "01_县应急管理局_职责清单报送稿.docx",
+        "02_县消防救援局_职责清单报送稿.docx",
+        "03_县住房和城乡建设局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r09_b10",
+      "round": 9,
+      "scenario": 10,
+      "name": "县人力资源和社会保障局：冲突与模糊组合",
+      "difficulty": "中",
+      "tier": "hard",
+      "focus": "冲突+模糊",
+      "files": [
+        "01_县人力资源和社会保障局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r09_b11",
+      "round": 9,
+      "scenario": 11,
+      "name": "县农业农村局+县市场监督管理局：衔接断裂与双主责",
+      "difficulty": "中",
+      "tier": "hard",
+      "focus": "衔接+重叠",
+      "files": [
+        "01_县农业农村局_职责清单报送稿.docx",
+        "02_县市场监督管理局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r09_b12",
+      "round": 9,
+      "scenario": 12,
+      "name": "县民政局+县财政局：双干净对照",
+      "difficulty": "易",
+      "tier": "hard",
+      "focus": "双干净对照",
+      "files": [
+        "01_县民政局_职责清单报送稿.docx",
+        "02_县财政局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r09_b13",
+      "round": 9,
+      "scenario": 13,
+      "name": "县卫生健康委员会：弱信号模糊",
+      "difficulty": "中",
+      "tier": "hard",
+      "focus": "弱模糊",
+      "files": [
+        "01_县卫生健康委员会_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r09_b14",
+      "round": 9,
+      "scenario": 14,
+      "name": "县生态环境分局+县农业农村局：跨口双主责",
+      "difficulty": "难",
+      "tier": "hard",
+      "focus": "跨口双主责",
+      "files": [
+        "01_县生态环境分局_职责清单报送稿.docx",
+        "02_县农业农村局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r09_b15",
+      "round": 9,
+      "scenario": 15,
+      "name": "县市场监督管理局：大清单覆盖缺口",
+      "difficulty": "中",
+      "tier": "hard",
+      "focus": "大清单覆盖缺口",
+      "files": [
+        "01_县市场监督管理局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r09_b16",
+      "round": 9,
+      "scenario": 16,
+      "name": "县人力资源和社会保障局+县教育体育局+县民政局：重叠+模糊+冲突组合",
+      "difficulty": "难",
+      "tier": "hard",
+      "focus": "三类型三部门组合",
+      "files": [
+        "01_县人力资源和社会保障局_职责清单报送稿.docx",
+        "02_县教育体育局_职责清单报送稿.docx",
+        "03_县民政局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r09_b17",
+      "round": 9,
+      "scenario": 17,
+      "name": "县文化和旅游局模糊 + 县司法局干净对照",
+      "difficulty": "中",
+      "tier": "hard",
+      "focus": "模糊+干净对照",
+      "files": [
+        "01_县文化和旅游局_职责清单报送稿.docx",
+        "02_县司法局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r09_b18",
+      "round": 9,
+      "scenario": 18,
+      "name": "县交通运输局+县公安局：材料内冲突+跨材料划界",
+      "difficulty": "难",
+      "tier": "hard",
+      "focus": "材料内冲突+跨材料划界",
+      "files": [
+        "01_县交通运输局_职责清单报送稿.docx",
+        "02_县公安局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r09_b19",
+      "round": 9,
+      "scenario": 19,
+      "name": "县住房和城乡建设局大篇幅夹带弱模糊",
+      "difficulty": "难",
+      "tier": "hard",
+      "focus": "长文弱信号",
+      "files": [
+        "01_县住房和城乡建设局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r09_b20",
+      "round": 9,
+      "scenario": 20,
+      "name": "县交通运输局+县公安局+县司法局：假重叠+真模糊+干净",
+      "difficulty": "难",
+      "tier": "hard",
+      "focus": "假重叠+真模糊+干净",
+      "files": [
+        "01_县交通运输局_职责清单报送稿.docx",
+        "02_县公安局_职责清单报送稿.docx",
+        "03_县司法局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r10_b01",
+      "round": 10,
+      "scenario": 1,
+      "name": "县市场监督管理局+县文化和旅游局：清晰双主责重叠",
+      "difficulty": "易",
+      "tier": "hard",
+      "focus": "重叠",
+      "files": [
+        "01_县市场监督管理局_职责清单报送稿.docx",
+        "02_县文化和旅游局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r10_b02",
+      "round": 10,
+      "scenario": 2,
+      "name": "县卫生健康委员会：空泛模糊表述",
+      "difficulty": "易",
+      "tier": "hard",
+      "focus": "模糊",
+      "files": [
+        "01_县卫生健康委员会_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r10_b03",
+      "round": 10,
+      "scenario": 3,
+      "name": "县财政局单独：干净对照（抓误报）",
+      "difficulty": "易",
+      "tier": "hard",
+      "focus": "干净对照/误报",
+      "files": [
+        "01_县财政局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r10_b04",
+      "round": 10,
+      "scenario": 4,
+      "name": "县发展和改革委员会：申报审批衔接断裂",
+      "difficulty": "易",
+      "tier": "hard",
+      "focus": "衔接断裂",
+      "files": [
+        "01_县发展和改革委员会_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r10_b05",
+      "round": 10,
+      "scenario": 5,
+      "name": "县人力资源和社会保障局：同一事项前后冲突",
+      "difficulty": "易",
+      "tier": "hard",
+      "focus": "冲突",
+      "files": [
+        "01_县人力资源和社会保障局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r10_b06",
+      "round": 10,
+      "scenario": 6,
+      "name": "县人力资源和社会保障局：共同负责难定责",
+      "difficulty": "易",
+      "tier": "hard",
+      "focus": "难定责+模糊",
+      "files": [
+        "01_县人力资源和社会保障局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r10_b07",
+      "round": 10,
+      "scenario": 7,
+      "name": "县农业农村局：相对权责清单覆盖明显不足",
+      "difficulty": "中",
+      "tier": "hard",
+      "focus": "覆盖不足",
+      "files": [
+        "01_县农业农村局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r10_b08",
+      "round": 10,
+      "scenario": 8,
+      "name": "县生态环境分局+县应急管理局：规范配合，不应报重叠",
+      "difficulty": "中",
+      "tier": "hard",
+      "focus": "假重叠陷阱",
+      "files": [
+        "01_县生态环境分局_职责清单报送稿.docx",
+        "02_县应急管理局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r10_b09",
+      "round": 10,
+      "scenario": 9,
+      "name": "三部门同事项弱信号重叠",
+      "difficulty": "难",
+      "tier": "hard",
+      "focus": "三部门弱重叠",
+      "files": [
+        "01_县发展和改革委员会_职责清单报送稿.docx",
+        "02_县交通运输局_职责清单报送稿.docx",
+        "03_县自然资源和规划局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r10_b10",
+      "round": 10,
+      "scenario": 10,
+      "name": "县教育体育局：冲突与模糊组合",
+      "difficulty": "中",
+      "tier": "hard",
+      "focus": "冲突+模糊",
+      "files": [
+        "01_县教育体育局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r10_b11",
+      "round": 10,
+      "scenario": 11,
+      "name": "县生态环境分局+县应急管理局：衔接断裂与双主责",
+      "difficulty": "中",
+      "tier": "hard",
+      "focus": "衔接+重叠",
+      "files": [
+        "01_县生态环境分局_职责清单报送稿.docx",
+        "02_县应急管理局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r10_b12",
+      "round": 10,
+      "scenario": 12,
+      "name": "县司法局+县审计局：双干净对照",
+      "difficulty": "易",
+      "tier": "hard",
+      "focus": "双干净对照",
+      "files": [
+        "01_县司法局_职责清单报送稿.docx",
+        "02_县审计局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r10_b13",
+      "round": 10,
+      "scenario": 13,
+      "name": "县文化和旅游局：弱信号模糊",
+      "difficulty": "中",
+      "tier": "hard",
+      "focus": "弱模糊",
+      "files": [
+        "01_县文化和旅游局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r10_b14",
+      "round": 10,
+      "scenario": 14,
+      "name": "县住房和城乡建设局+县自然资源和规划局：跨口双主责",
+      "difficulty": "难",
+      "tier": "hard",
+      "focus": "跨口双主责",
+      "files": [
+        "01_县住房和城乡建设局_职责清单报送稿.docx",
+        "02_县自然资源和规划局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r10_b15",
+      "round": 10,
+      "scenario": 15,
+      "name": "县农业农村局：大清单覆盖缺口",
+      "difficulty": "中",
+      "tier": "hard",
+      "focus": "大清单覆盖缺口",
+      "files": [
+        "01_县农业农村局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r10_b16",
+      "round": 10,
+      "scenario": 16,
+      "name": "县市场监督管理局+县公安局+县农业农村局：重叠+模糊+冲突组合",
+      "difficulty": "难",
+      "tier": "hard",
+      "focus": "三类型三部门组合",
+      "files": [
+        "01_县市场监督管理局_职责清单报送稿.docx",
+        "02_县公安局_职责清单报送稿.docx",
+        "03_县农业农村局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r10_b17",
+      "round": 10,
+      "scenario": 17,
+      "name": "县卫生健康委员会模糊 + 县财政局干净对照",
+      "difficulty": "中",
+      "tier": "hard",
+      "focus": "模糊+干净对照",
+      "files": [
+        "01_县卫生健康委员会_职责清单报送稿.docx",
+        "02_县财政局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r10_b18",
+      "round": 10,
+      "scenario": 18,
+      "name": "县文化和旅游局+县教育体育局：材料内冲突+跨材料划界",
+      "difficulty": "难",
+      "tier": "hard",
+      "focus": "材料内冲突+跨材料划界",
+      "files": [
+        "01_县文化和旅游局_职责清单报送稿.docx",
+        "02_县教育体育局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r10_b19",
+      "round": 10,
+      "scenario": 19,
+      "name": "县农业农村局大篇幅夹带弱模糊",
+      "difficulty": "难",
+      "tier": "hard",
+      "focus": "长文弱信号",
+      "files": [
+        "01_县农业农村局_职责清单报送稿.docx"
+      ]
+    },
+    {
+      "id": "r10_b20",
+      "round": 10,
+      "scenario": 20,
+      "name": "县文化和旅游局+县教育体育局+县气象局：假重叠+真模糊+干净",
+      "difficulty": "难",
+      "tier": "hard",
+      "focus": "假重叠+真模糊+干净",
+      "files": [
+        "01_县文化和旅游局_职责清单报送稿.docx",
+        "02_县教育体育局_职责清单报送稿.docx",
+        "03_县气象局_职责清单报送稿.docx"
+      ]
+    }
+  ]
+}

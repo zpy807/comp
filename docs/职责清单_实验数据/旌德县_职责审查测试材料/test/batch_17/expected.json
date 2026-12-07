@@ -1,0 +1,72 @@
+{
+  "fixtures": [
+    {
+      "id": "F01",
+      "file": "01_县民政局_职责清单报送稿.docx",
+      "department": "县民政局",
+      "planted_issues": [
+        "vague"
+      ]
+    },
+    {
+      "id": "F02",
+      "file": "02_县财政局_职责清单报送稿.docx",
+      "department": "县财政局",
+      "planted_issues": []
+    }
+  ],
+  "scenario": {
+    "id": "S1",
+    "name": "民政模糊 + 财政干净对照",
+    "materials": [
+      "01_县民政局_职责清单报送稿.docx",
+      "02_县财政局_职责清单报送稿.docx"
+    ],
+    "upload_hint": "分别挂县民政局、县财政局",
+    "must_hit": [
+      {
+        "category": "vague",
+        "reason": "民政空泛",
+        "departments": [
+          "县民政局"
+        ],
+        "evidence_contains_any": [
+          "有关社会救助",
+          "相关事项",
+          "配合做好有关"
+        ]
+      }
+    ],
+    "should_hit": [],
+    "must_not_hit": [
+      {
+        "category": "vague",
+        "reason": "财政条目清晰",
+        "departments": [
+          "县财政局"
+        ]
+      },
+      {
+        "category": "overlap",
+        "reason": "事项无共用主责"
+      }
+    ]
+  },
+  "meta": {
+    "batch_id": "batch_17",
+    "name": "民政模糊 + 财政干净对照",
+    "difficulty": "中",
+    "focus": "模糊+干净对照",
+    "source_list": "旌德县2025年权责清单/旌德县县级权责清单.xlsx",
+    "material_dir": "docs/职责清单_实验数据/旌德县_职责审查测试材料/test/batch_17",
+    "engine_categories": [
+      "overlap",
+      "vague",
+      "broken_handoff",
+      "hard_to_assign",
+      "omission",
+      "coverage",
+      "conflict"
+    ]
+  }
+}

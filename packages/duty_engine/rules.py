@@ -30,10 +30,16 @@ class RuleFinding:
 LEAD_ROLES = {"主办", "主责"}
 SUPPORT_ROLES = {"配合", "协办"}
 
-# 兜底套话：多家都写「交办的其他任务」不算真空难落责
+# 兜底套话：多家都写「交办的其他任务」不算真空难定责
 _CATCHALL_MATTER = re.compile(
     r"(交办的其他任务|交办的其他事项|其他工作任务|承担本级交办)"
 )
+# 事项名常含「有关部门/申报」等词，判定模糊/衔接时只看书名号外的正文
+_QUOTED_SPAN = re.compile(r"「[^」]*」")
+
+
+def _text_outside_quotes(text: str) -> str:
+    return _QUOTED_SPAN.sub(" ", text or "")
 
 
 class StructuralRuleEngine:
@@ -51,13 +57,22 @@ class StructuralRuleEngine:
                 r"配合做好有关",
                 r"做好有关",
                 r"配合做好",
-                r"有关工作",
+                r"有关工作(?!人员)",
                 r"有关事项",
                 r"有关市场",
                 r"有关科室",
                 r"有关涉农",
-                r"相关工作",
+                r"有关部门",
+                r"有关校园",
+                r"有关文旅",
+                r"有关社会",
+                r"有关卫生",
+                r"有关质量",
+                r"做好相关工作",
                 r"相关事项",
+                r"相关警务",
+                r"相关服务",
+                r"相关专项",
                 r"相关部门",
                 r"加强协作",
                 r"共同负责",
@@ -68,6 +83,7 @@ class StructuralRuleEngine:
                 r"有关制度",
                 r"有关文件",
                 r"有关要求",
+                r"有关工作人员",
             ],
             "hard_to_assign_patterns": [
                 r"相关部门共同负责",
@@ -188,7 +204,7 @@ class StructuralRuleEngine:
     def _detect_vacuum(self, clusters: dict[str, list[DutyItem]]) -> list[RuleFinding]:
         """
         RACI 真空：同一事项有条目，但 0 个主责、也没有配合边。
-        多家都写「不明」时标难落责；单条角色不明交给写不清/图谱 orphan，避免叠报。
+        多家都写「不明」时标难定责；单条角色不明交给写不清/图谱 orphan，避免叠报。
         兜底套话（交办的其他任务等）不报真空。
         """
         out: list[RuleFinding] = []
@@ -232,13 +248,18 @@ class StructuralRuleEngine:
         out: list[RuleFinding] = []
         for item in items:
             text = item.duty_text or ""
-            if excludes and any(p.search(text) for p in excludes):
+            # 明确的「不得主责」边界句走冲突，不叠报模糊
+            if (item.role or "") == "不得主责":
+                continue
+            # 只看书名号外正文，避免事项名自带「有关部门」误报
+            probe = _text_outside_quotes(text)
+            if excludes and any(p.search(probe) or p.search(text) for p in excludes):
                 # 「有关法规/规定」等限定语不算空话
                 continue
             # 规范配合：已点名主责部门时，「本局配合」不算空话
             if self._is_named_support(text):
                 continue
-            if any(p.search(text) for p in patterns):
+            if any(p.search(probe) for p in patterns):
                 out.append(
                     RuleFinding(
                         finding_key=f"vague:{item.department_name}:{item.matter_title}:{item.id}",
@@ -281,7 +302,7 @@ class StructuralRuleEngine:
                     finding_key=f"hard_to_assign:text:{item.department_name}:{item.matter_title}:{item.id}",
                     category="hard_to_assign",
                     matter=item.matter_title or text[:24],
-                    summary=f"难落责：写了共同负责但未明确主责部门——{text[:80]}",
+                    summary=f"难定责：写了共同负责但未明确主责部门——{text[:80]}",
                     departments=[item.department_name],
                     evidence=[self._evidence(item)],
                     confidence="high",
@@ -299,7 +320,13 @@ class StructuralRuleEngine:
                 continue
             by_matter[title].append(item)
         out: list[RuleFinding] = []
-        ban_re = re.compile(r"不得作为主责|不得作为主办|不得作为主责部门")
+        ban_re = re.compile(
+            r"不得作为(?:本局|本部门|该局)?主责|"
+            r"不得作为(?:本局|本部门)?主办|"
+            r"不得由本局作为主责|"
+            r"本局不得作为主责|"
+            r"不得作为主责部门"
+        )
         for matter, group in by_matter.items():
             leads = [i for i in group if i.role in LEAD_ROLES]
             bans = [
@@ -331,20 +358,24 @@ class StructuralRuleEngine:
         out: list[RuleFinding] = []
 
         def has_marker(text: str, markers: list[re.Pattern]) -> bool:
-            return any(m.search(text) for m in markers)
+            # 事项名里的「申报/审批」不算流程衔接信号，只看书名号外正文
+            probe = _text_outside_quotes(text)
+            return any(m.search(probe) for m in markers)
 
         upstream_items = [
             i
             for i in items
-            if has_marker(i.matter_title + i.duty_text, up_re)
-            and not has_marker(i.matter_title + i.duty_text, down_re)
+            if has_marker((i.duty_text or ""), up_re)
+            and not has_marker((i.duty_text or ""), down_re)
         ]
         for item in upstream_items:
             stem = re.sub(r"(申报|呈报)", "", item.matter_title).strip() or item.matter_title
             has_down = False
             for other in items:
-                blob = other.matter_title + other.duty_text
-                related = bool(stem) and (stem in other.matter_title or stem in blob)
+                blob = other.duty_text or ""
+                related = bool(stem) and (
+                    stem in (other.matter_title or "") or stem in blob
+                )
                 if related and has_marker(blob, down_re):
                     has_down = True
                     break

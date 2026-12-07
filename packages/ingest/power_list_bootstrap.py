@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""权责清单一键冷启动：解析 → 建/对齐组织 → 按部门入库 → 抽规则草稿。"""
+"""权责清单一键冷启动：解析 → 建/对齐组织 → 抽规则草稿（可选按部门写材料，规则入口默认不写）。"""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ def bootstrap_from_power_list(
     path: Path,
     file_store: FileStore,
     actor: str = "system",
-    ingest_items: bool = True,
+    ingest_items: bool = False,
     extract_rules: bool = True,
     force_create_org: bool = False,
     replace_materials: bool = False,
@@ -45,7 +45,7 @@ def bootstrap_from_power_list(
     从权责/职责清单冷启动（xlsx / docx / pdf / csv / 目录）。
     - 无组织时建部门节点（挂牌进 aliases；富表科室进处室）
     - 有组织时按主名/别名对齐
-    - 可选：按部门写入 Material/DutyItem
+    - 默认只抽规则草稿；ingest_items=True 时才按部门写材料（供脚本/联调，规则管理页不用）
     - 可选：生成 coverage/overlap 规则建议
     """
     path = Path(path)

@@ -514,6 +514,9 @@ class OrgService:
         self.session.flush()
         self.refresh_path_cache(node)
         self._refresh_descendants_path(node.id)
+        # 改挂或改名都会变路径：材料/条目上的 org_path 一并改掉
+        if move_parent or name is not None:
+            self._sync_material_paths_for_subtree(node.id)
         return node
 
     def _refresh_descendants_path(self, node_id: int) -> None:
@@ -523,6 +526,37 @@ class OrgService:
         for child in children:
             self.refresh_path_cache(child)
             self._refresh_descendants_path(child.id)
+
+    def _collect_subtree_ids(self, node_id: int) -> list[int]:
+        out: list[int] = [node_id]
+        children = (
+            self.session.query(OrgNode).filter_by(parent_id=node_id).order_by(OrgNode.id).all()
+        )
+        for child in children:
+            out.extend(self._collect_subtree_ids(child.id))
+        return out
+
+    def _sync_material_paths_for_subtree(self, root_node_id: int) -> int:
+        """节点改挂后，同步材料与职责条目上的 org_path（org_node_id 不变）。"""
+        from common.models import DutyItem, Material
+
+        updated = 0
+        for nid in self._collect_subtree_ids(root_node_id):
+            node = self.session.get(OrgNode, nid)
+            if node is None:
+                continue
+            path = node.path_cache or ""
+            for m in self.session.query(Material).filter_by(org_node_id=nid).all():
+                if m.org_path != path:
+                    m.org_path = path
+                    updated += 1
+            for it in self.session.query(DutyItem).filter_by(org_node_id=nid).all():
+                if it.org_path != path:
+                    it.org_path = path
+                    updated += 1
+        if updated:
+            self.session.flush()
+        return updated
 
     def build_path(self, node_id: int) -> str:
         node = self.session.get(OrgNode, node_id)
@@ -763,14 +797,23 @@ class OrgService:
         self.session.flush()
         return deleted_docs
 
-    def delete_node(self, node_id: int) -> dict[str, Any]:
-        """删除节点及其下级，并清掉关联材料与挂在本套结构上的相关知识库内容。"""
+    def delete_node(self, node_id: int, *, allow_with_children: bool = False) -> dict[str, Any]:
+        """删除节点并清掉其材料/相关内容。
+        默认有下级时拒绝（须先删下级）；整组织拆除时可 allow_with_children=True。
+        """
         node = self.session.get(OrgNode, node_id)
         if node is None:
             raise ValueError("节点不存在")
+        child_count = (
+            self.session.query(OrgNode).filter_by(parent_id=node_id).count()
+        )
+        if child_count and not allow_with_children:
+            raise ValueError(
+                f"「{node.name}」下还有 {child_count} 个下级，请先删光下级再删本节点"
+            )
         scene_id = node.scene_id
         wipe_all_kb = node.parent_id is None
-        ordered_ids = self._subtree_ids(node_id)
+        ordered_ids = self._subtree_ids(node_id) if allow_with_children else [node_id]
         node_ids = set(ordered_ids)
 
         material_info = self._purge_materials_for_nodes(node_ids)
@@ -835,7 +878,8 @@ class OrgService:
             "deleted_duty_items": 0,
         }
         for root in roots:
-            part = self.delete_node(root.id)
+            # 拆整套组织时允许连带下级
+            part = self.delete_node(root.id, allow_with_children=True)
             summary["deleted_node_ids"].extend(part["deleted_node_ids"])
             summary["deleted_materials"] += part["deleted_materials"]
             summary["deleted_reviews"] += part["deleted_reviews"]
@@ -1025,7 +1069,8 @@ class OrgService:
     ) -> dict[str, Any]:
         """
         从权责清单部门段对齐/补齐组织树。
-        无部门节点时按段建树；已有结构时只按主名/别名对齐并合并 aliases。
+        清单里有、树里没有的部门（及处室）一律自动新建；已有的只对齐别名。
+        force_create 保留兼容，行为与「缺则建」一致。
         """
         root = self.ensure_root(scene)
         created = 0
@@ -1046,7 +1091,8 @@ class OrgService:
                     node = self.find_node_by_name_or_alias(scene, a)
                     if node is not None:
                         break
-            if node is None and build:
+            # 树里没有就建在根下，不因「已有别的部门」而跳过
+            if node is None:
                 code = _auto_code(primary, i + 1)
                 while (
                     self.session.query(OrgNode)
@@ -1069,9 +1115,6 @@ class OrgService:
                 self.session.add(node)
                 self.session.flush()
                 created += 1
-            elif node is None:
-                unmatched.append(primary)
-                continue
             else:
                 matched += 1
                 # 合并挂牌别名
@@ -1090,7 +1133,7 @@ class OrgService:
             for a in aliases:
                 mapping.setdefault(a, node.id)
 
-            # 责任科室 → 处室节点（挂在部门下）
+            # 责任科室 → 处室节点（挂在部门下）；没有就建
             for oi, office_name in enumerate(sec.get("offices") or []):
                 office_name = (office_name or "").strip()
                 if not office_name or office_name == node.name:
@@ -1100,7 +1143,7 @@ class OrgService:
                     .filter_by(scene_id=scene.id, parent_id=node.id, name=office_name)
                     .one_or_none()
                 )
-                if office is None and (build or force_create):
+                if office is None:
                     ocode = _auto_code(office_name, created + oi + 1)
                     while (
                         self.session.query(OrgNode)
@@ -1130,7 +1173,7 @@ class OrgService:
 
         self.session.flush()
         return {
-            "built": build,
+            "built": build or created > 0,
             "created": created,
             "matched": matched,
             "updated_aliases": updated_aliases,

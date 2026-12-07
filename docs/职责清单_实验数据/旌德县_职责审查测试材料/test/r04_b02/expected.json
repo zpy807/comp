@@ -1,0 +1,61 @@
+{
+  "fixtures": [
+    {
+      "id": "F01",
+      "file": "01_县文化和旅游局_职责清单报送稿.docx",
+      "department": "县文化和旅游局",
+      "planted_issues": [
+        "vague"
+      ]
+    }
+  ],
+  "scenario": {
+    "id": "S1",
+    "name": "县文化和旅游局：空泛模糊表述",
+    "materials": [
+      "01_县文化和旅游局_职责清单报送稿.docx"
+    ],
+    "upload_hint": "挂到县文化和旅游局后发起联审",
+    "must_hit": [
+      {
+        "category": "vague",
+        "reason": "出现空泛职责表述",
+        "departments": [
+          "县文化和旅游局"
+        ],
+        "evidence_contains_any": [
+          "有关",
+          "相关",
+          "配合做好"
+        ]
+      }
+    ],
+    "should_hit": [],
+    "must_not_hit": [
+      {
+        "category": "overlap",
+        "reason": "单部门材料不应报跨部门重叠"
+      }
+    ]
+  },
+  "meta": {
+    "batch_id": "r04_b02",
+    "round": 4,
+    "scenario": 2,
+    "name": "县文化和旅游局：空泛模糊表述",
+    "difficulty": "易",
+    "difficulty_tier": "mid",
+    "focus": "模糊",
+    "source_list": "旌德县2025年权责清单/旌德县县级权责清单.xlsx",
+    "material_dir": "docs/职责清单_实验数据/旌德县_职责审查测试材料/test/r04_b02",
+    "engine_categories": [
+      "overlap",
+      "vague",
+      "broken_handoff",
+      "hard_to_assign",
+      "omission",
+      "coverage",
+      "conflict"
+    ]
+  }
+}

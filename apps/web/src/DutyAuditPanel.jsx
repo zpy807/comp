@@ -1,17 +1,16 @@
 import React, { useEffect, useMemo, useState } from "react";
 import OrgDirectoryPanel from "./OrgDirectoryPanel.jsx";
 import {
-  AssignPanel,
   ImprovePanel,
   MaterialsPanel,
   ReportsPanel,
-  WorkbenchPanel,
 } from "./DutyFlowPanels.jsx";
-import { DutyStatus } from "./dutyUi.jsx";
+import { DutyStatus, statusLabel } from "./dutyUi.jsx";
 
 const CTX_KEY = "duty-audit-context";
 const PAGES = new Set(["scenes", "batches", "workbench", "reports", "assign", "improve"]);
-const PAGE_ALIASES = { org: "scenes" };
+// 工作台 / 难定责已并入「审核」页，旧链接仍可用
+const PAGE_ALIASES = { org: "scenes", workbench: "batches", assign: "batches" };
 
 function normalizePage(raw) {
   const q = PAGE_ALIASES[raw] || raw;
@@ -80,7 +79,7 @@ function ContextBar({
         </label>
         {showReview && (
           <label className="du-inline-field">
-            <span>当前联审</span>
+            <span>当前审核</span>
             <select
               value={reviewId || ""}
               onChange={(e) => setReviewId(e.target.value ? Number(e.target.value) : null)}
@@ -88,7 +87,7 @@ function ContextBar({
               <option value="">未选择</option>
               {reviews.map((r) => (
                 <option key={r.id} value={r.id}>
-                  #{r.id} {r.name} · {r.status}
+                  #{r.id} {r.name} · {statusLabel(r.status)}
                 </option>
               ))}
             </select>
@@ -101,7 +100,6 @@ function ContextBar({
           <span>材料 {(review.material_ids || []).length}</span>
           <span>问题 {review.finding_count || 0}</span>
           <span>待人审 {review.pending_human || 0}</span>
-          {review.assignee ? <span>分派 {review.assignee}</span> : null}
         </div>
       )}
     </div>
@@ -130,8 +128,6 @@ export default function DutyAuditPanel({ api, wrap, setMsg, page: pageProp }) {
   const [assignResult, setAssignResult] = useState(null);
   const [severityFilter, setSeverityFilter] = useState("");
   const [decisionNote, setDecisionNote] = useState("");
-  const [assignee, setAssignee] = useState("reviewer");
-  const [returnNote, setReturnNote] = useState("");
   const [evidenceFocus, setEvidenceFocus] = useState(null);
   const [diffView, setDiffView] = useState(null);
   const [suggestions, setSuggestions] = useState([]);
@@ -163,13 +159,18 @@ export default function DutyAuditPanel({ api, wrap, setMsg, page: pageProp }) {
       setOrgFlat([]);
       return;
     }
-    const tree = await api.orgTree(code).catch(() => []);
-    const flat = flattenOrg(tree);
-    setOrgTree(tree || []);
+    const tree = await api.orgTree(code);
+    const flat = flattenOrg(Array.isArray(tree) ? tree : tree?.children || tree?.data || []);
+    setOrgTree(Array.isArray(tree) ? tree : flat.length ? [tree] : []);
     setOrgFlat(flat);
     const depts = flat.filter((n) => n.level_type === "department" && n.enabled !== false);
-    if (depts.length && !depts.some((d) => String(d.id) === String(uploadNodeId))) {
-      setUploadNodeId(String(depts[0].id));
+    // 空值表示「全部 / 根」；所选部门若已不在树里则退回全部
+    if (
+      uploadNodeId &&
+      depts.length &&
+      !depts.some((d) => String(d.id) === String(uploadNodeId))
+    ) {
+      setUploadNodeId("");
     }
   }
 
@@ -226,21 +227,30 @@ export default function DutyAuditPanel({ api, wrap, setMsg, page: pageProp }) {
 
   async function refreshMaterials(code = sceneCode) {
     if (!code) return;
-    const list = (await api.listMaterials(code).catch(() => [])) || [];
-    setMaterials(list);
-    setSelectedIds((prev) => prev.filter((id) => list.some((m) => m.id === id)));
+    const list = await api.listMaterials(code);
+    // 兼容直接数组或包一层 data 的返回
+    const rows = Array.isArray(list) ? list : list?.data || list?.items || [];
+    setMaterials(Array.isArray(rows) ? rows : []);
+    setSelectedIds((prev) => prev.filter((id) => rows.some((m) => m.id === id)));
   }
 
   async function refreshReviews(code = sceneCode) {
     if (!code) return;
     const list = (await api.listReviews(code).catch(() => [])) || [];
     setReviews(list);
+    // 审核单必须属于当前组织；切组织后绝不能沿用别的组织的 reviewId
     setReviewIdState((prev) => {
       if (prev && list.some((r) => r.id === prev)) {
         saveCtx({ reviewId: prev });
         return prev;
       }
-      if (!list.length) return prev;
+      if (!list.length) {
+        saveCtx({ reviewId: null });
+        setReview(null);
+        setFindings([]);
+        setSelected(null);
+        return null;
+      }
       const next = list[0].id;
       saveCtx({ reviewId: next });
       return next;
@@ -254,11 +264,18 @@ export default function DutyAuditPanel({ api, wrap, setMsg, page: pageProp }) {
       setReport("");
       return;
     }
+    // 直接按编号拉详情；用返回的组织编码校验，避免「列表还没刷完」时误清空结果
     const r = await api.getReview(id);
+    if (r?.scene_code && sceneCode && r.scene_code !== sceneCode) {
+      setReview(null);
+      setFindings([]);
+      setReport("");
+      return;
+    }
     setReview(r);
-    let fs = await api.reviewFindings(id);
-    if (category) fs = fs.filter((f) => f.category === category);
-    setFindings(fs);
+    // 全量拉回；类型/档位过滤在结果页本地做，避免点页签却不刷新
+    const fs = await api.reviewFindings(id);
+    setFindings(Array.isArray(fs) ? fs : []);
   }
 
   async function refreshImprove(code = sceneCode) {
@@ -274,6 +291,11 @@ export default function DutyAuditPanel({ api, wrap, setMsg, page: pageProp }) {
   }
 
   useEffect(() => {
+    // 切组织先清空结果，避免短暂露出上一个组织的审核问题
+    setReview(null);
+    setFindings([]);
+    setSelected(null);
+    setSelectedIds([]);
     let cancelled = false;
     wrap(async () => {
       setLoading(true);
@@ -285,6 +307,10 @@ export default function DutyAuditPanel({ api, wrap, setMsg, page: pageProp }) {
         await refreshMaterials(sceneCode);
         if (cancelled) return;
         await refreshReviews(sceneCode);
+        if (cancelled) return;
+        // 列表就绪后再拉当前审核单，避免空窗
+        const ctxId = loadCtx().reviewId;
+        if (ctxId) await loadReview(ctxId);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -295,28 +321,50 @@ export default function DutyAuditPanel({ api, wrap, setMsg, page: pageProp }) {
   }, [sceneCode]);
 
   useEffect(() => {
-    if (page === "scenes" || page === "batches" || page === "improve") return;
+    // 组织名录 / 规则管理不拉审核结果；审核页内嵌「审核结果」也要拉
+    if (page === "scenes" || page === "improve") return;
+    if (!reviewId) {
+      setReview(null);
+      setFindings([]);
+      return;
+    }
     wrap(() => loadReview(reviewId));
-  }, [reviewId, category, page]);
+  }, [reviewId, page, sceneCode]);
 
   useEffect(() => {
     if (page !== "improve") return;
     wrap(() => refreshImprove(sceneCode));
   }, [page, sceneCode]);
 
-  const deptNodes = orgFlat.filter((n) => n.enabled !== false);
-  const canCreateReview = selectedIds.length >= 2;
-  const canRun = Boolean(reviewId && review && (review.material_ids || []).length >= 2);
+  // 根节点：下拉「全部」用；部门节点：筛列表 / 上传优先归属
+  const rootNode = useMemo(() => {
+    return (
+      orgFlat.find((n) => n.level_type === "root" && n.enabled !== false) ||
+      orgFlat.find((n) => n.parent_id == null && n.enabled !== false) ||
+      null
+    );
+  }, [orgFlat]);
+  const deptNodes = useMemo(() => {
+    const depts = orgFlat.filter((n) => n.level_type === "department" && n.enabled !== false);
+    if (depts.length) return depts;
+    return orgFlat.filter((n) => n.enabled !== false && n.id !== rootNode?.id);
+  }, [orgFlat, rootNode]);
+  // 单份材料也可开审（单部门先查表述问题）；多部门对照再勾多家
+  const canCreateReview = selectedIds.length >= 1;
+  const canRun = Boolean(reviewId && review && (review.material_ids || []).length >= 1);
 
   function toggleMaterial(id) {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   }
 
   async function createReview() {
-    const r = await api.createReview(sceneCode, selectedIds, `联审-${new Date().toLocaleString()}`);
+    const r = await api.createReview(sceneCode, selectedIds, `审核-${new Date().toLocaleString()}`);
     setReviewId(r.id);
+    const run = await api.runReview(r.id);
     await refreshReviews();
-    setMsg(`已创建联审 #${r.id}，请到「审核工作台」跑审`);
+    await loadReview(r.id);
+    setMsg(`审核完成：${run.finding_count ?? 0} 条问题`);
+    return r;
   }
 
   return (
@@ -358,27 +406,19 @@ export default function DutyAuditPanel({ api, wrap, setMsg, page: pageProp }) {
           setMsg={setMsg}
           sceneCode={sceneCode}
           deptNodes={deptNodes}
+          rootNode={rootNode}
           uploadNodeId={uploadNodeId}
           setUploadNodeId={setUploadNodeId}
           materials={materials}
           selectedIds={selectedIds}
           toggleMaterial={toggleMaterial}
           refreshMaterials={refreshMaterials}
+          refreshOrg={refreshOrg}
           canCreateReview={canCreateReview}
           createReview={createReview}
           reviews={reviews}
           setReviewId={setReviewId}
-          reviewId={reviewId}
-          diffView={diffView}
-          setDiffView={setDiffView}
-        />
-      )}
-
-      {page === "workbench" && (
-        <WorkbenchPanel
-          api={api}
-          wrap={wrap}
-          setMsg={setMsg}
+          setSelectedIds={setSelectedIds}
           reviewId={reviewId}
           review={review}
           canRun={canRun}
@@ -393,12 +433,10 @@ export default function DutyAuditPanel({ api, wrap, setMsg, page: pageProp }) {
           setSelected={setSelected}
           decisionNote={decisionNote}
           setDecisionNote={setDecisionNote}
-          assignee={assignee}
-          setAssignee={setAssignee}
-          returnNote={returnNote}
-          setReturnNote={setReturnNote}
           evidenceFocus={evidenceFocus}
           setEvidenceFocus={setEvidenceFocus}
+          diffView={diffView}
+          setDiffView={setDiffView}
         />
       )}
 
@@ -416,18 +454,6 @@ export default function DutyAuditPanel({ api, wrap, setMsg, page: pageProp }) {
         />
       )}
 
-      {page === "assign" && (
-        <AssignPanel
-          api={api}
-          wrap={wrap}
-          reviewId={reviewId}
-          assignKw={assignKw}
-          setAssignKw={setAssignKw}
-          assignResult={assignResult}
-          setAssignResult={setAssignResult}
-        />
-      )}
-
       {page === "improve" && (
         <ImprovePanel
           api={api}
@@ -439,6 +465,7 @@ export default function DutyAuditPanel({ api, wrap, setMsg, page: pageProp }) {
           suggestions={suggestions}
           checkTypes={checkTypes}
           refreshImprove={refreshImprove}
+          refreshOrg={refreshOrg}
         />
       )}
     </div>

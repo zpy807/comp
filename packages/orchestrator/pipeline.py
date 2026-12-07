@@ -35,6 +35,7 @@ from duty_engine.types import StrategyHit
 from framework.store import ConfigFrameworkStore
 from knowledge.store import KnowledgeStoreAdapter
 from org.service import collect_coverage_matters, load_rules_for_material
+from weknora.logger.llm_logger import log_pipeline_step
 
 
 class AuditPipeline:
@@ -338,6 +339,18 @@ class AuditPipeline:
         try:
             if isinstance(client, NullLlmClient):
                 raise RuntimeError("未配置可用大模型（DUTY_LLM_API_KEY / DEEPSEEK_API_KEY）")
+            log_pipeline_step(
+                "pipeline.run_review.before_agent",
+                input_data={
+                    "review_id": review_id,
+                    "scene": scene.code,
+                    "item_count": len(items),
+                    "rule_count": len(matched_rules),
+                    "coverage_matters": len(coverage_matters),
+                    "materials": [m.id for m in materials],
+                    "client": getattr(client, "model_version", type(client).__name__),
+                },
+            )
             agent_hits, agent_meta = run_audit_agent(
                 items=items,
                 rules=matched_rules,
@@ -349,6 +362,22 @@ class AuditPipeline:
             )
             all_hits = list(agent_hits)
             model_version = str(agent_meta.get("model_version") or "audit_agent")
+            log_pipeline_step(
+                "pipeline.run_review.after_agent",
+                output_data={
+                    "hit_count": len(all_hits),
+                    "hits_preview": [
+                        {
+                            "category": h.category,
+                            "matter": h.matter,
+                            "summary": h.summary,
+                            "departments": h.departments,
+                        }
+                        for h in all_hits[:30]
+                    ],
+                    "agent_meta": agent_meta,
+                },
+            )
             trace.append({"stage": "audit_agent", "status": "ok", **agent_meta})
             skipped.append("hard_rule_fallback")
             if coverage_matters:
@@ -363,6 +392,11 @@ class AuditPipeline:
                 skipped.append("coverage_check")
         except Exception as exc:
             agent_error = str(exc)
+            log_pipeline_step(
+                "pipeline.run_review.agent_failed",
+                error=agent_error,
+                extra={"hard_rule_fallback": hard_rule_fallback_enabled()},
+            )
             if not hard_rule_fallback_enabled():
                 review.status = "blocked"
                 review.pipeline_trace = [

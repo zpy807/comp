@@ -45,7 +45,7 @@ def test_raci_vacuum_multi_dept_no_lead():
 
 
 def test_catchall_other_tasks_not_vacuum():
-    """交办其他任务类套话：即使两家都写不明，也不报真空难落责。"""
+    """交办其他任务类套话：即使两家都写不明，也不报真空难定责。"""
     items = [
         _item(
             id=1,
@@ -101,6 +101,72 @@ def test_synonym_near_duplicate_and_cluster():
     overlap = [h for h in hits if h.category == "overlap"]
     assert overlap
     assert set(overlap[0].departments) == {"参谋部", "训练局"}
+
+
+def test_ban_lead_conflict_variants():
+    """「不得作为本局主责 / 不得由本局作为主责」应判冲突，不当模糊。"""
+    from ingest.docx_parser import _infer_role
+
+    assert _infer_role("「甲事项」不得作为本局主责事项，由相关部门依法实施。") == "不得主责"
+    assert _infer_role("「甲事项」不得由本局作为主责实施。") == "不得主责"
+    items = [
+        _item(
+            id=1,
+            department_name="农业农村局",
+            matter_title="甲事项",
+            duty_text="本局主责对「甲事项」实施行政处罚。",
+            role="主责",
+        ),
+        _item(
+            id=2,
+            department_name="农业农村局",
+            matter_title="甲事项",
+            duty_text="「甲事项」不得作为本局主责事项，由相关部门依法实施。",
+            role="不得主责",
+        ),
+    ]
+    findings = StructuralRuleEngine().run(items, enable_cluster=False)
+    assert any(f.category == "conflict" and "甲事项" in f.matter for f in findings)
+    assert not any(f.category == "vague" for f in findings)
+
+
+def test_weak_vague_you_guan_bumen():
+    """弱信号：有关部门 / 相关警务应检出模糊。"""
+    items = [
+        _item(
+            id=1,
+            department_name="县公安局",
+            matter_title="必要时协调有关部门处理相关警务保障事项",
+            duty_text="必要时协调有关部门处理相关警务保障事项。",
+            role="不明",
+        ),
+        _item(
+            id=2,
+            department_name="县公安局",
+            matter_title="对某违法行为的处罚",
+            duty_text="本局主责对「对某违法行为的处罚」实施行政处罚。",
+            role="主责",
+        ),
+    ]
+    findings = StructuralRuleEngine().run(items, enable_cluster=False)
+    vague = [f for f in findings if f.category == "vague"]
+    assert vague
+    assert any("有关部门" in (f.summary or "") or "相关警务" in (f.summary or "") for f in vague)
+
+
+def test_matter_title_you_guan_not_vague():
+    """事项名自带「有关部门」但正文是清晰主责句 → 不报模糊。"""
+    items = [
+        _item(
+            id=1,
+            department_name="县人社局",
+            matter_title="对阻挠有关部门监督检查的处罚",
+            duty_text="本局主责办理「对阻挠有关部门监督检查的处罚」。",
+            role="主责",
+        )
+    ]
+    findings = StructuralRuleEngine().run(items, enable_cluster=False)
+    assert not any(f.category == "vague" for f in findings)
 
 
 def test_field_level_provenance_parse():

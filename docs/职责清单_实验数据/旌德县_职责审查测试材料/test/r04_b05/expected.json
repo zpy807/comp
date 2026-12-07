@@ -1,0 +1,57 @@
+{
+  "fixtures": [
+    {
+      "id": "F01",
+      "file": "01_县生态环境分局_职责清单报送稿.docx",
+      "department": "县生态环境分局",
+      "planted_issues": [
+        "conflict"
+      ]
+    }
+  ],
+  "scenario": {
+    "id": "S1",
+    "name": "县生态环境分局：同一事项前后冲突",
+    "materials": [
+      "01_县生态环境分局_职责清单报送稿.docx"
+    ],
+    "upload_hint": "挂到县生态环境分局",
+    "must_hit": [
+      {
+        "category": "conflict",
+        "reason": "同一事项先主责后否定",
+        "matter": "对以欺骗、贿赂等不正当手段取得消耗臭氧层物质进出口配额、进出口审批单、进出口许可证的处罚",
+        "departments": [
+          "县生态环境分局"
+        ],
+        "evidence_contains_any": [
+          "主责对「对以欺骗、贿赂等不正当手段取得消耗臭氧层物质进出口配额、进出口审批单、进出口许可证的处罚」",
+          "不得作为本局主责",
+          "不得由本局作为主责"
+        ]
+      }
+    ],
+    "should_hit": [],
+    "must_not_hit": []
+  },
+  "meta": {
+    "batch_id": "r04_b05",
+    "round": 4,
+    "scenario": 5,
+    "name": "县生态环境分局：同一事项前后冲突",
+    "difficulty": "易",
+    "difficulty_tier": "mid",
+    "focus": "冲突",
+    "source_list": "旌德县2025年权责清单/旌德县县级权责清单.xlsx",
+    "material_dir": "docs/职责清单_实验数据/旌德县_职责审查测试材料/test/r04_b05",
+    "engine_categories": [
+      "overlap",
+      "vague",
+      "broken_handoff",
+      "hard_to_assign",
+      "omission",
+      "coverage",
+      "conflict"
+    ]
+  }
+}

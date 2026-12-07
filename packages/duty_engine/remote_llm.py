@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from typing import Any
 
 from common.adapters import NullLlmClient
+from weknora.logger.llm_logger import log_llm_exchange
 from weknora.models.runtime.config import RuntimeConfig
 from weknora.models.runtime.http_util import post_json
 
@@ -18,6 +20,15 @@ def duty_llm_enabled() -> bool:
 
 def hard_rule_fallback_enabled() -> bool:
     return os.getenv("DUTY_HARD_RULE_FALLBACK", "1") in {"1", "true", "True"}
+
+
+def hard_rule_assist_enabled() -> bool:
+    """
+    是否允许硬规则补漏 / run_hard_rule_assist。
+    默认关闭：联审以大模型主判，避免悄悄用硬规则“补全”结果。
+    需要时设 DUTY_HARD_RULE_ASSIST=1。
+    """
+    return os.getenv("DUTY_HARD_RULE_ASSIST", "0") in {"1", "true", "True"}
 
 
 def audit_agent_mode() -> str:
@@ -56,7 +67,7 @@ def resolve_runtime_config() -> RuntimeConfig | None:
 
 
 class OpenAICompatibleDutyClient:
-    """实现 suggest + chat（可带 tools）。"""
+    """实现 suggest + chat（可带 tools）。每次调用打印完整输入输出。"""
 
     def __init__(self, cfg: RuntimeConfig, *, timeout: float = 90.0):
         self.cfg = cfg
@@ -71,6 +82,7 @@ class OpenAICompatibleDutyClient:
             [{"role": "user", "content": prompt or ""}],
             temperature=0.2,
             max_tokens=512,
+            purpose="duty_suggest",
         )
         msg = ((resp.get("choices") or [{}])[0].get("message") or {})
         return str(msg.get("content") or "").strip()
@@ -83,6 +95,7 @@ class OpenAICompatibleDutyClient:
         temperature: float = 0.2,
         max_tokens: int | None = None,
         tool_choice: str | dict | None = None,
+        purpose: str = "duty_chat",
     ) -> dict[str, Any]:
         base = self.cfg.base_url.rstrip("/")
         if not base:
@@ -100,13 +113,40 @@ class OpenAICompatibleDutyClient:
         if tools:
             body["tools"] = tools
             body["tool_choice"] = tool_choice or "auto"
-        return post_json(
-            url,
-            body,
-            api_key=self.cfg.api_key,
-            headers=self.cfg.custom_headers,
-            timeout=self.timeout,
-        )
+
+        started = time.time()
+        error = ""
+        resp: dict[str, Any] | None = None
+        try:
+            resp = post_json(
+                url,
+                body,
+                api_key=self.cfg.api_key,
+                headers=self.cfg.custom_headers,
+                timeout=self.timeout,
+            )
+            return resp
+        except Exception as exc:  # noqa: BLE001
+            error = str(exc)
+            raise
+        finally:
+            log_llm_exchange(
+                call_type="DutyChat",
+                model=self.model_version,
+                messages=messages,
+                tools=tools,
+                response=resp,
+                duration=time.time() - started,
+                error=error,
+                purpose=purpose,
+                extra={
+                    "url": url,
+                    "temperature": temperature,
+                    "max_tokens": body.get("max_tokens"),
+                    "tool_choice": tool_choice,
+                    "message_count": len(messages or []),
+                },
+            )
 
 
 class MockDutyLlmClient:
@@ -118,11 +158,19 @@ class MockDutyLlmClient:
     model_version = "mock:audit-agent"
 
     def suggest(self, prompt: str) -> str:
-        return "【模拟模型】请结合证据人工确认；本条为联调占位建议。"
+        out = "【模拟模型】请结合证据人工确认；本条为联调占位建议。"
+        log_llm_exchange(
+            call_type="DutyMockSuggest",
+            model=self.model_version,
+            messages=[{"role": "user", "content": prompt or ""}],
+            response={"choices": [{"message": {"role": "assistant", "content": out}}]},
+            purpose="duty_mock_suggest",
+        )
+        return out
 
     def chat(self, messages: list[dict[str, Any]], **kwargs: Any) -> dict[str, Any]:
         # audit_agent 在 mock 模式不会依赖 chat 内容；保留可调用接口
-        return {
+        resp = {
             "id": "mock",
             "choices": [
                 {
@@ -133,6 +181,16 @@ class MockDutyLlmClient:
                 }
             ],
         }
+        log_llm_exchange(
+            call_type="DutyMockChat",
+            model=self.model_version,
+            messages=messages,
+            tools=kwargs.get("tools"),
+            response=resp,
+            purpose=str(kwargs.get("purpose") or "duty_mock_chat"),
+            extra={"kwargs_keys": sorted(kwargs.keys())},
+        )
+        return resp
 
 
 def get_duty_chat_client() -> OpenAICompatibleDutyClient | MockDutyLlmClient | NullLlmClient:

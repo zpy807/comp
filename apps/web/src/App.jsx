@@ -6,7 +6,7 @@ const DUTY_CHILDREN = [
   { id: "batches", label: "材料与联审" },
   { id: "workbench", label: "审核工作台" },
   { id: "reports", label: "报告中心" },
-  { id: "assign", label: "难落责查询" },
+  { id: "assign", label: "难定责查询" },
   { id: "improve", label: "规则管理" },
 ];
 

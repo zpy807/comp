@@ -1,0 +1,77 @@
+{
+  "fixtures": [
+    {
+      "id": "F01",
+      "file": "01_县市场监督管理局_职责清单报送稿.docx",
+      "department": "县市场监督管理局",
+      "planted_issues": [
+        "overlap"
+      ]
+    },
+    {
+      "id": "F02",
+      "file": "02_县住房和城乡建设局_职责清单报送稿.docx",
+      "department": "县住房和城乡建设局",
+      "planted_issues": [
+        "overlap"
+      ]
+    },
+    {
+      "id": "F03",
+      "file": "03_县公安局_职责清单报送稿.docx",
+      "department": "县公安局",
+      "planted_issues": [
+        "overlap"
+      ]
+    }
+  ],
+  "scenario": {
+    "id": "S1",
+    "name": "三部门同事项弱信号重叠",
+    "materials": [
+      "01_县市场监督管理局_职责清单报送稿.docx",
+      "02_县住房和城乡建设局_职责清单报送稿.docx",
+      "03_县公安局_职责清单报送稿.docx"
+    ],
+    "upload_hint": "三个部门材料一并联审",
+    "must_hit": [
+      {
+        "category": "overlap",
+        "reason": "三部门均写主办/主责",
+        "matter": "对网络餐饮服务第三方平台提供者未与入网餐饮服务提供者签订食品安全协议的处罚",
+        "departments": [
+          "县市场监督管理局",
+          "县住房和城乡建设局",
+          "县公安局"
+        ],
+        "evidence_contains_any": [
+          "主办「",
+          "对网络餐饮服务第三方平台提供者未与入网餐饮服务提供者签订食品安全协议的处罚",
+          "主责"
+        ]
+      }
+    ],
+    "should_hit": [],
+    "must_not_hit": []
+  },
+  "meta": {
+    "batch_id": "r07_b09",
+    "round": 7,
+    "scenario": 9,
+    "name": "三部门同事项弱信号重叠",
+    "difficulty": "难",
+    "difficulty_tier": "mid",
+    "focus": "三部门弱重叠",
+    "source_list": "旌德县2025年权责清单/旌德县县级权责清单.xlsx",
+    "material_dir": "docs/职责清单_实验数据/旌德县_职责审查测试材料/test/r07_b09",
+    "engine_categories": [
+      "overlap",
+      "vague",
+      "broken_handoff",
+      "hard_to_assign",
+      "omission",
+      "coverage",
+      "conflict"
+    ]
+  }
+}

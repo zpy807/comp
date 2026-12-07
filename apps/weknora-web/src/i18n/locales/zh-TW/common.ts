@@ -640,11 +640,11 @@ export default {
     knowledgeBase: '知識庫',
     dutyAudit: '職責審核',
     dutyScenes: '組織名錄',
-    dutyBatches: '材料與聯審',
-    dutyWorkbench: '審核工作台',
+    dutyBatches: '審核',
+    dutyWorkbench: '審核',
     dutyReports: '報告中心',
     dutyAssign: '難落責查詢',
-    dutyImprove: '規則與經驗',
+    dutyImprove: '規則管理',
     dutyRules: '規則治理',
     dutyEval: '金標評測',
     dutyAuditLog: '審核審計',
@@ -674,6 +674,10 @@ export default {
     logoutSuccess: '已登出',
     myChats: '我的對話',
     apiChats: 'API 會話',
-    noSessions: '暫無對話'
+    noSessions: '暫無對話',
+    chatHistory: '歷史對話',
+    chatHistoryHint: '依標題搜尋、依天檢視',
+    chatHistorySearch: '搜尋對話標題',
+    chatHistoryNoMatch: '沒有符合的對話'
   }
 }

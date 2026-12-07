@@ -510,7 +510,7 @@ const selectLanguage = async (lang: string) => {
       MessagePlugin.success(t('language.languageSaved'))
     }
   } catch (err) {
-    console.error('[xxxx] Failed to switch language:', err)
+    console.error('[weknora] Failed to switch language:', err)
     MessagePlugin.error(t('common.failed'))
   }
 }

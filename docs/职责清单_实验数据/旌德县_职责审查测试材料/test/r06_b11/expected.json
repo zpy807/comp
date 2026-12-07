@@ -1,0 +1,78 @@
+{
+  "fixtures": [
+    {
+      "id": "F01",
+      "file": "01_县应急管理局_职责清单报送稿.docx",
+      "department": "县应急管理局",
+      "planted_issues": [
+        "broken_handoff",
+        "overlap"
+      ]
+    },
+    {
+      "id": "F02",
+      "file": "02_县消防救援局_职责清单报送稿.docx",
+      "department": "县消防救援局",
+      "planted_issues": [
+        "overlap"
+      ]
+    }
+  ],
+  "scenario": {
+    "id": "S1",
+    "name": "县应急管理局+县消防救援局：衔接断裂与双主责",
+    "materials": [
+      "01_县应急管理局_职责清单报送稿.docx",
+      "02_县消防救援局_职责清单报送稿.docx"
+    ],
+    "upload_hint": "分别挂县应急管理局、县消防救援局",
+    "must_hit": [
+      {
+        "category": "overlap",
+        "reason": "双主责",
+        "matter": "矿山建设项目安全设施设计审查",
+        "departments": [
+          "县应急管理局",
+          "县消防救援局"
+        ],
+        "evidence_contains_any": [
+          "主责办理「矿山建设项目安全设施设计审查」",
+          "双主责"
+        ]
+      },
+      {
+        "category": "broken_handoff",
+        "reason": "呈报后无审批",
+        "departments": [
+          "县应急管理局"
+        ],
+        "evidence_contains_any": [
+          "呈报",
+          "有关科室"
+        ]
+      }
+    ],
+    "should_hit": [],
+    "must_not_hit": []
+  },
+  "meta": {
+    "batch_id": "r06_b11",
+    "round": 6,
+    "scenario": 11,
+    "name": "县应急管理局+县消防救援局：衔接断裂与双主责",
+    "difficulty": "中",
+    "difficulty_tier": "mid",
+    "focus": "衔接+重叠",
+    "source_list": "旌德县2025年权责清单/旌德县县级权责清单.xlsx",
+    "material_dir": "docs/职责清单_实验数据/旌德县_职责审查测试材料/test/r06_b11",
+    "engine_categories": [
+      "overlap",
+      "vague",
+      "broken_handoff",
+      "hard_to_assign",
+      "omission",
+      "coverage",
+      "conflict"
+    ]
+  }
+}

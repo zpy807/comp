@@ -1,0 +1,75 @@
+{
+  "fixtures": [
+    {
+      "id": "F01",
+      "file": "01_县人力资源和社会保障局_职责清单报送稿.docx",
+      "department": "县人力资源和社会保障局",
+      "planted_issues": [
+        "vague"
+      ]
+    },
+    {
+      "id": "F02",
+      "file": "02_县气象局_职责清单报送稿.docx",
+      "department": "县气象局",
+      "planted_issues": []
+    }
+  ],
+  "scenario": {
+    "id": "S1",
+    "name": "县人力资源和社会保障局模糊 + 县气象局干净对照",
+    "materials": [
+      "01_县人力资源和社会保障局_职责清单报送稿.docx",
+      "02_县气象局_职责清单报送稿.docx"
+    ],
+    "upload_hint": "分别挂县人力资源和社会保障局、县气象局",
+    "must_hit": [
+      {
+        "category": "vague",
+        "reason": "空泛",
+        "departments": [
+          "县人力资源和社会保障局"
+        ],
+        "evidence_contains_any": [
+          "有关",
+          "相关",
+          "配合做好"
+        ]
+      }
+    ],
+    "should_hit": [],
+    "must_not_hit": [
+      {
+        "category": "vague",
+        "reason": "干净部门不应报模糊",
+        "departments": [
+          "县气象局"
+        ]
+      },
+      {
+        "category": "overlap",
+        "reason": "事项无共用主责"
+      }
+    ]
+  },
+  "meta": {
+    "batch_id": "r03_b17",
+    "round": 3,
+    "scenario": 17,
+    "name": "县人力资源和社会保障局模糊 + 县气象局干净对照",
+    "difficulty": "中",
+    "difficulty_tier": "easy",
+    "focus": "模糊+干净对照",
+    "source_list": "旌德县2025年权责清单/旌德县县级权责清单.xlsx",
+    "material_dir": "docs/职责清单_实验数据/旌德县_职责审查测试材料/test/r03_b17",
+    "engine_categories": [
+      "overlap",
+      "vague",
+      "broken_handoff",
+      "hard_to_assign",
+      "omission",
+      "coverage",
+      "conflict"
+    ]
+  }
+}

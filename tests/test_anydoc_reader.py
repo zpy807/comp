@@ -26,14 +26,14 @@ def _skip_pkg_init(name: str, path: Path) -> None:
         setattr(sys.modules[parent], child, mod)
 
 
-_root = Path(__file__).resolve().parents[1] / "packages" / "weknora"
-import weknora  # noqa: E402
+_root = Path(__file__).resolve().parents[1] / "packages" / "ragbase"
+import ragbase  # noqa: E402
 
-_skip_pkg_init("weknora.docreader", _root / "docreader")
-_skip_pkg_init("weknora.docparser", _root / "docparser")
+_skip_pkg_init("ragbase.docreader", _root / "docreader")
+_skip_pkg_init("ragbase.docparser", _root / "docparser")
 
-from weknora.docparser import anydoc_adapter, anydoc_binding  # noqa: E402
-from weknora.docreader.models import Document
+from ragbase.docparser import anydoc_adapter, anydoc_binding  # noqa: E402
+from ragbase.docreader.models import Document
 
 
 class _Fallback:

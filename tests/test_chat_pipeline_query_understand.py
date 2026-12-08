@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-from weknora.chat_pipeline.manager import EventManager
-from weknora.chat_pipeline.progress import should_emit_query_understand_progress
-from weknora.chat_pipeline.query_understand import (
+from ragbase.chat_pipeline.manager import EventManager
+from ragbase.chat_pipeline.progress import should_emit_query_understand_progress
+from ragbase.chat_pipeline.query_understand import (
     PluginQueryUnderstand,
     merge_image_desc_and_ocr,
     parse_structured_query_output,
 )
-from weknora.chat_pipeline.search_parallel import PluginSearchParallel
-from weknora.chat_pipeline.types import (
+from ragbase.chat_pipeline.search_parallel import PluginSearchParallel
+from ragbase.chat_pipeline.types import (
     INTENT_GREETING,
     INTENT_KB_SEARCH,
     INTENT_WEB_SEARCH,
@@ -19,7 +19,7 @@ from weknora.chat_pipeline.types import (
     intent_needs_kb_retrieval,
     normalize_query_intent,
 )
-from weknora.types.search_scope import build_search_targets
+from ragbase.types.search_scope import build_search_targets
 
 
 def test_parse_rewrite_intent_and_image():
@@ -137,7 +137,7 @@ def test_local_summary_keeps_original_query():
 
 
 def test_parse_sets_image_description_on_chat():
-    import weknora.chat_pipeline.query_understand as qu
+    import ragbase.chat_pipeline.query_understand as qu
 
     class _Fake:
         def chat(self, messages, **kwargs):
@@ -178,7 +178,7 @@ def test_parse_sets_image_description_on_chat():
 
 def test_vlm_path_sends_multimodal_messages():
     """有图 + vlm_model_id：走视觉模型，user content 带 image_url。"""
-    import weknora.chat_pipeline.query_understand as qu
+    import ragbase.chat_pipeline.query_understand as qu
 
     captured: dict = {}
 
@@ -231,9 +231,9 @@ def test_vlm_path_sends_multimodal_messages():
 
 
 def test_select_model_prefers_vlm_when_chat_not_vision(monkeypatch):
-    from weknora.chat_pipeline.query_understand import select_understand_model
-    from weknora.models.runtime.config import RuntimeConfig
-    from weknora.models.runtime.vlm import VLMClient
+    from ragbase.chat_pipeline.query_understand import select_understand_model
+    from ragbase.models.runtime.config import RuntimeConfig
+    from ragbase.models.runtime.vlm import VLMClient
 
     class _Svc:
         def GetModelByID(self, mid: str):
@@ -247,7 +247,7 @@ def test_select_model_prefers_vlm_when_chat_not_vision(monkeypatch):
             )
 
     monkeypatch.setattr(
-        "weknora.services.model.ModelService",
+        "ragbase.services.model.ModelService",
         lambda session: _Svc(),
     )
     chat = ChatManage(
@@ -263,8 +263,8 @@ def test_select_model_prefers_vlm_when_chat_not_vision(monkeypatch):
 
 
 def test_local_vlm_returns_structured_image_description():
-    from weknora.models.runtime.config import RuntimeConfig
-    from weknora.models.runtime.vlm import VLMClient
+    from ragbase.models.runtime.config import RuntimeConfig
+    from ragbase.models.runtime.vlm import VLMClient
 
     client = VLMClient(
         RuntimeConfig(model_id="local-vlm", model_name="local-vlm", source="local")

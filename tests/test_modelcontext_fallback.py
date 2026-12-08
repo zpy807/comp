@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from weknora.chat_pipeline.fallback import prepare_fallback_messages
-from weknora.chat_pipeline.types import ChatManage
-from weknora.modelcontext import new_registry
+from ragbase.chat_pipeline.fallback import prepare_fallback_messages
+from ragbase.chat_pipeline.types import ChatManage
+from ragbase.modelcontext import new_registry
 
 
 def test_protocol_prompt_mentions_ref_when_citations_on():

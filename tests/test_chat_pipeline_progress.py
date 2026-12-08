@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from weknora.agent.events import EventBus
-from weknora.chat_pipeline.errors import ErrSearchNothing
-from weknora.chat_pipeline.progress import (
+from ragbase.agent.events import EventBus
+from ragbase.chat_pipeline.errors import ErrSearchNothing
+from ragbase.chat_pipeline.progress import (
     RETRIEVAL_PROGRESS_TOOL,
     begin_retrieval_progress,
     end_retrieval_progress,
@@ -13,7 +13,7 @@ from weknora.chat_pipeline.progress import (
     should_close_retrieval_progress,
     should_emit_query_understand_progress,
 )
-from weknora.chat_pipeline.types import ChatManage, EventType
+from ragbase.chat_pipeline.types import ChatManage, EventType
 
 
 def test_consolidated_stages():

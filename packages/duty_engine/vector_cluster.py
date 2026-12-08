@@ -49,8 +49,11 @@ def cluster_by_vector(items: list[DutyItem], threshold: float = 0.62) -> dict[st
     ids = [i.id for i in items]
     parent = {i: i for i in ids}
     item_by = {i.id: i for i in items}
+    # 聚类以事项标题为主；正文只作极轻补充，避免短正文把近义标题相似度拉垮
     vectors = {
-        i.id: embed_text(f"{i.matter_title} {i.duty_text[:80]}")
+        i.id: embed_text(
+            f"{i.matter_title} {(i.duty_text or '')[:12]}".strip()
+        )
         for i in items
     }
 

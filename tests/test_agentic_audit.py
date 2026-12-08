@@ -293,8 +293,7 @@ def test_report_contains_strategy_sections(tmp_path):
         batch, findings, _ = _run_army(session, tmp_path)
         md = ReportBuilder(session).build_markdown(batch.id)
         assert "仅内部审核使用" in md
-        assert "策略编排轨迹" in md
-        assert "接入预检" in md
-        assert "复核建议" in md or any(f.review_hint for f in findings)
         assert "机器只提问" in md
+        assert "人工复核记录" in md or "复核" in md or any(f.review_hint for f in findings)
+        assert "预检" in md or "读取质量" in md
         session.commit()

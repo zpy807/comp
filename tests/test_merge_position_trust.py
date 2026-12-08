@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from weknora.chat_pipeline.merge import group_and_merge_current_content
+from ragbase.chat_pipeline.merge import group_and_merge_current_content
 
 
 def _range_text(seed: str, n: int) -> str:

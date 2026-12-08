@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from weknora.services.session_busy_gate import (
+from ragbase.services.session_busy_gate import (
     ErrRewindSourceBusy,
     ErrSessionRewindLocked,
     SessionBusyGate,
 )
-from weknora.services.session_knowledge_qa import knowledge_qa
-from weknora.services.session_turn import hold_session_turn, reject_send_if_rewinding
+from ragbase.services.session_knowledge_qa import knowledge_qa
+from ragbase.services.session_turn import hold_session_turn, reject_send_if_rewinding
 
 
 def test_hold_send_blocks_rewind():
@@ -60,15 +60,15 @@ def test_knowledge_qa_holds_and_releases_turn(monkeypatch):
         yield 'data: {"response_type":"answer","content":"ok"}\n\n'
 
     monkeypatch.setattr(
-        "weknora.services.session_knowledge_qa.run_knowledge_qa_pipeline",
+        "ragbase.services.session_knowledge_qa.run_knowledge_qa_pipeline",
         fake_pipeline,
     )
     monkeypatch.setattr(
-        "weknora.services.session_knowledge_qa.hold_session_turn",
+        "ragbase.services.session_knowledge_qa.hold_session_turn",
         lambda session_id, config_id="": gate.HoldSend(session_id),
     )
     monkeypatch.setattr(
-        "weknora.services.session_knowledge_qa.reject_send_if_rewinding",
+        "ragbase.services.session_knowledge_qa.reject_send_if_rewinding",
         lambda session_id: reject_send_if_rewinding(session_id, gate=gate),
     )
 
@@ -96,10 +96,10 @@ def test_knowledge_qa_skips_hold_when_lease_already_held(monkeypatch):
         return gate.HoldSend(session_id)
 
     monkeypatch.setattr(
-        "weknora.services.session_knowledge_qa.hold_session_turn", fake_hold
+        "ragbase.services.session_knowledge_qa.hold_session_turn", fake_hold
     )
     monkeypatch.setattr(
-        "weknora.services.session_knowledge_qa.run_knowledge_qa_pipeline",
+        "ragbase.services.session_knowledge_qa.run_knowledge_qa_pipeline",
         lambda **kwargs: iter(['data: {"response_type":"answer","content":"x"}\n\n']),
     )
     list(

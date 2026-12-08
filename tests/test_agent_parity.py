@@ -8,28 +8,28 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from weknora.agent.errors import ConfigError
-from weknora.agent.engine import AgentEngine, is_smart_reasoning
-from weknora.agent.checkpoint import reset_checkpoints_for_tests
-from weknora.agent.hitl import reset_prompts_for_tests
-from weknora.agent.stream_queue import reset_resume_hub_for_tests
-from weknora.agent.tools.registry import ToolContext, build_registry
-from weknora.agent.types import (
+from ragbase.agent.errors import ConfigError
+from ragbase.agent.engine import AgentEngine, is_smart_reasoning
+from ragbase.agent.checkpoint import reset_checkpoints_for_tests
+from ragbase.agent.hitl import reset_prompts_for_tests
+from ragbase.agent.stream_queue import reset_resume_hub_for_tests
+from ragbase.agent.tools.registry import ToolContext, build_registry
+from ragbase.agent.types import (
     CustomAgentConfig,
     effective_allowed_tools,
     ensure_defaults,
     normalize_allowed_tools,
 )
-from weknora.api.model_routes import mount_model_routes
-from weknora.api.page_flow_routes import mount_page_flow
-from weknora.api.soft_compat_routes import mount_soft_compat
-from weknora.api.v1_routes import mount_weknora_v1
-from weknora.services.model import (
+from ragbase.api.model_routes import mount_model_routes
+from ragbase.api.page_flow_routes import mount_page_flow
+from ragbase.api.soft_compat_routes import mount_soft_compat
+from ragbase.api.v1_routes import mount_ragbase_v1
+from ragbase.services.model import (
     reset_default_settings_for_tests,
     reset_memory_agents_for_tests,
     reset_memory_config_for_tests,
 )
-from weknora.store.db import make_weknora_session_factory
+from ragbase.store.db import make_ragbase_session_factory
 
 
 def _app(tmp_path: Path) -> TestClient:
@@ -39,10 +39,10 @@ def _app(tmp_path: Path) -> TestClient:
     reset_prompts_for_tests()
     reset_checkpoints_for_tests()
     reset_resume_hub_for_tests()
-    SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'agent.db').as_posix()}")
+    SessionLocal = make_ragbase_session_factory(f"sqlite:///{(tmp_path / 'agent.db').as_posix()}")
     app = FastAPI()
     mount_soft_compat(app)
-    mount_weknora_v1(app, SessionLocal, tmp_path)
+    mount_ragbase_v1(app, SessionLocal, tmp_path)
     mount_page_flow(app, SessionLocal, tmp_path)
     mount_model_routes(app, SessionLocal, tmp_path)
     app.state.session_factory = SessionLocal
@@ -183,7 +183,7 @@ def test_smart_reasoning_mocked_chat_tool_events(tmp_path: Path):
     # 手动入库一点内容方便检索
     c.post(
         f"/api/v1/knowledge-bases/{kb['id']}/knowledge/manual",
-        json={"title": "产品说明", "content": "WeKnora 是知识库问答系统，支持智能体推理。"},
+        json={"title": "产品说明", "content": "Ragbase 是知识库问答系统，支持智能体推理。"},
     )
 
     calls = {"n": 0}
@@ -197,24 +197,24 @@ def test_smart_reasoning_mocked_chat_tool_events(tmp_path: Path):
                     {
                         "id": "call_sk_1",
                         "name": "search_knowledge",
-                        "arguments": {"query": "WeKnora", "knowledge_base_ids": [kb["id"]]},
+                        "arguments": {"query": "Ragbase", "knowledge_base_ids": [kb["id"]]},
                     }
                 ],
                 "finish_reason": "tool_calls",
             }
         return {
-            "content": "WeKnora 支持智能体推理。",
+            "content": "Ragbase 支持智能体推理。",
             "tool_calls": [],
             "finish_reason": "stop",
         }
 
     with SessionLocal() as session:
         from common.adapters import LocalFileStore
-        from weknora.services.chunk import ChunkService
-        from weknora.services.knowledge import KnowledgeService
-        from weknora.services.retriever import HybridSearchService
+        from ragbase.services.chunk import ChunkService
+        from ragbase.services.knowledge import KnowledgeService
+        from ragbase.services.retriever import HybridSearchService
 
-        store = LocalFileStore(tmp_path / "weknora_files")
+        store = LocalFileStore(tmp_path / "ragbase_files")
         engine = AgentEngine(
             session=session,
             knowledge=KnowledgeService(session, store),
@@ -231,7 +231,7 @@ def test_smart_reasoning_mocked_chat_tool_events(tmp_path: Path):
             knowledge_base_ids=[kb["id"]],
             chat_fn=chat_fn,
         )
-        lines = list(engine.run("WeKnora 是什么", req_id="r1", assistant_message_id="a1"))
+        lines = list(engine.run("Ragbase 是什么", req_id="r1", assistant_message_id="a1"))
 
     blob = "".join(lines)
     assert "tool_call" in blob
@@ -260,9 +260,9 @@ def test_agent_forces_knowledge_search_before_direct_answer(tmp_path: Path):
 
     with SessionLocal() as session:
         from common.adapters import LocalFileStore
-        from weknora.services.chunk import ChunkService
-        from weknora.services.knowledge import KnowledgeService
-        from weknora.services.retriever import HybridSearchService
+        from ragbase.services.chunk import ChunkService
+        from ragbase.services.knowledge import KnowledgeService
+        from ragbase.services.retriever import HybridSearchService
 
         engine = AgentEngine(
             session=session,
@@ -305,7 +305,7 @@ def test_allowed_tools_empty_blocks_retrieval():
     )
     # 无模型时 extractive：没有 search_knowledge → 直接文本回答
     bus_events = []
-    from weknora.agent.events import EventBus
+    from ragbase.agent.events import EventBus
 
     bus = EventBus(request_id="x")
     bus.subscribe(bus_events.append)
@@ -342,8 +342,8 @@ def test_mcp_sandbox_execute_raises_config_error():
 
 def test_access_level_confirm_creates_pending_prompt(tmp_path: Path):
     reset_prompts_for_tests()
-    SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'hitl.db').as_posix()}")
-    from weknora.api.agent_routes import get_pending_store
+    SessionLocal = make_ragbase_session_factory(f"sqlite:///{(tmp_path / 'hitl.db').as_posix()}")
+    from ragbase.api.agent_routes import get_pending_store
 
     store = get_pending_store()
 
@@ -362,9 +362,9 @@ def test_access_level_confirm_creates_pending_prompt(tmp_path: Path):
 
     with SessionLocal() as session:
         from common.adapters import LocalFileStore
-        from weknora.services.chunk import ChunkService
-        from weknora.services.knowledge import KnowledgeService
-        from weknora.services.retriever import HybridSearchService
+        from ragbase.services.chunk import ChunkService
+        from ragbase.services.knowledge import KnowledgeService
+        from ragbase.services.retriever import HybridSearchService
 
         store_fs = LocalFileStore(tmp_path / "files")
         engine = AgentEngine(
@@ -393,7 +393,7 @@ def test_access_level_confirm_creates_pending_prompt(tmp_path: Path):
 
     # 先起 HTTP 再答复（注意 _app 会清空 prompt，需重新挂一条）
     c = _app(tmp_path)
-    from weknora.api.agent_routes import get_pending_store as gps
+    from ragbase.api.agent_routes import get_pending_store as gps
 
     gps().create(
         {

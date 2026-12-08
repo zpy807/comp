@@ -10,19 +10,19 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from weknora.api.v1_routes import mount_weknora_v1
-from weknora.evaluation.dataset import load_dataset
-from weknora.evaluation.metric.bleu import BLEU1Gram, BLEU2Gram, BLEU4Gram, BLEUMetric
-from weknora.evaluation.metric.map_metric import MAPMetric
-from weknora.evaluation.metric.mrr import MRRMetric
-from weknora.evaluation.metric.ndcg import NDCGMetric
-from weknora.evaluation.metric.precision import PrecisionMetric
-from weknora.evaluation.metric.recall import RecallMetric
-from weknora.evaluation.metric.rouge import RougeMetric
-from weknora.evaluation.service import EvaluationService, reset_evaluation_store
-from weknora.evaluation.types import MetricInput
-from weknora.store.db import make_weknora_session_factory
-from weknora.types.models import API_KEY_CAPABILITIES
+from ragbase.api.v1_routes import mount_ragbase_v1
+from ragbase.evaluation.dataset import load_dataset
+from ragbase.evaluation.metric.bleu import BLEU1Gram, BLEU2Gram, BLEU4Gram, BLEUMetric
+from ragbase.evaluation.metric.map_metric import MAPMetric
+from ragbase.evaluation.metric.mrr import MRRMetric
+from ragbase.evaluation.metric.ndcg import NDCGMetric
+from ragbase.evaluation.metric.precision import PrecisionMetric
+from ragbase.evaluation.metric.recall import RecallMetric
+from ragbase.evaluation.metric.rouge import RougeMetric
+from ragbase.evaluation.service import EvaluationService, reset_evaluation_store
+from ragbase.evaluation.types import MetricInput
+from ragbase.store.db import make_ragbase_session_factory
+from ragbase.types.models import API_KEY_CAPABILITIES
 
 
 def _approx(a: float, b: float, abs_tol: float = 1e-9) -> None:
@@ -161,11 +161,11 @@ def _app(tmp_path: Path):
     EvaluationService._chat_fn = None
     EvaluationService._skip_ingest = False
     EvaluationService._max_workers = 2
-    SessionLocal = make_weknora_session_factory(
+    SessionLocal = make_ragbase_session_factory(
         f"sqlite:///{(tmp_path / 'eval_parity.db').as_posix()}"
     )
     app = FastAPI()
-    mount_weknora_v1(app, SessionLocal, tmp_path)
+    mount_ragbase_v1(app, SessionLocal, tmp_path)
     return TestClient(app), SessionLocal, app
 
 

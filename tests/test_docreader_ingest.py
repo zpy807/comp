@@ -9,16 +9,16 @@ sys.path.insert(0, str(ROOT / "packages"))
 from sqlalchemy.orm import Session
 
 from common.adapters import LocalFileStore
-from weknora.docreader.parser import Parser
-from weknora.services.knowledge import KnowledgeService
-from weknora.services.knowledge_base import KnowledgeBaseService
-from weknora.store.db import make_weknora_session_factory
+from ragbase.docreader.parser import Parser
+from ragbase.services.knowledge import KnowledgeService
+from ragbase.services.knowledge_base import KnowledgeBaseService
+from ragbase.store.db import make_ragbase_session_factory
 
 FIXTURES = ROOT / "tests" / "fixtures" / "docreader"
 
 
 def _session(tmp_path: Path) -> Session:
-    factory = make_weknora_session_factory(f"sqlite:///{tmp_path / 't.db'}")
+    factory = make_ragbase_session_factory(f"sqlite:///{tmp_path / 't.db'}")
     return factory()
 
 
@@ -35,12 +35,12 @@ def test_process_txt_writes_locators(tmp_path: Path):
     out = kn_svc.ProcessKnowledge(kn.id)
     session.commit()
     assert out.parse_status == "completed"
-    from weknora.store.db import WekChunk
+    from ragbase.store.db import RagbaseChunk
 
     chunks = (
-        session.query(WekChunk)
+        session.query(RagbaseChunk)
         .filter_by(knowledge_id=kn.id)
-        .filter(WekChunk.deleted_at.is_(None))
+        .filter(RagbaseChunk.deleted_at.is_(None))
         .all()
     )
     assert chunks
@@ -77,13 +77,13 @@ def test_xlsx_header_rule(tmp_path: Path):
     out = kn_svc.ProcessKnowledge(kn.id)
     session.commit()
     assert out.parse_status == "completed"
-    from weknora.store.db import WekChunk
+    from ragbase.store.db import RagbaseChunk
 
     text = "\n".join(
         c.content
-        for c in session.query(WekChunk)
+        for c in session.query(RagbaseChunk)
         .filter_by(knowledge_id=kn.id)
-        .filter(WekChunk.deleted_at.is_(None))
+        .filter(RagbaseChunk.deleted_at.is_(None))
         .all()
     )
     assert "张三" in text
@@ -99,8 +99,8 @@ def test_pdf_force_scanned_override():
 
 
 def test_image_pipeline_remote_noop_without_backend():
-    from weknora.docparser.image_pipeline import run_image_pipeline
-    from weknora.docreader.models import Document
+    from ragbase.docparser.image_pipeline import run_image_pipeline
+    from ragbase.docreader.models import Document
 
     doc = Document(content="hello", images={})
     out = run_image_pipeline(doc, kb_config={"image_processing_config": {"image_pipeline": "default"}})
@@ -108,7 +108,7 @@ def test_image_pipeline_remote_noop_without_backend():
 
 
 def test_engines_check_marks_missing_backends():
-    from weknora.docparser.engines import list_all_engines
+    from ragbase.docparser.engines import list_all_engines
 
     rows = {e["name"]: e for e in list_all_engines({})}
     assert rows["mineru"]["available"] is False

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from weknora.storageurl.mode import (
+from ragbase.storageurl.mode import (
     MODE_HANDLE,
     MODE_PUBLIC,
     DefaultMode,
@@ -13,8 +13,8 @@ from weknora.storageurl.mode import (
     ParseModeError,
     ResolveMode,
 )
-from weknora.storageurl.rewriter import IsHTTPURL, NewRequestRewriter, NewRewriter
-from weknora.storageurl.stream import (
+from ragbase.storageurl.rewriter import IsHTTPURL, NewRequestRewriter, NewRewriter
+from ragbase.storageurl.stream import (
     MAX_INCOMPLETE_IMAGE_BYTES,
     FindIncompleteMarkdownImage,
     FindIncompleteRef,
@@ -167,7 +167,7 @@ def test_disabled_passthrough():
 
 def test_continue_stream_rejects_invalid_resource_urls(tmp_path):
     from tests.test_agent_advanced_parity import _app
-    from weknora.agent.stream_queue import get_resume_hub
+    from ragbase.agent.stream_queue import get_resume_hub
 
     c = _app(tmp_path)
     get_resume_hub().create(session_id="sess-ru", message_id="asst-ru")

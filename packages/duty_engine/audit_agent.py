@@ -25,7 +25,7 @@ from duty_engine.remote_llm import (
 from duty_engine.rules import LEAD_ROLES, StructuralRuleEngine, _CATCHALL_MATTER
 from duty_engine.severity import explain_severity, normalize_severity
 from duty_engine.types import StrategyHit
-from weknora.logger.llm_logger import log_pipeline_step
+from ragbase.logger.llm_logger import log_pipeline_step
 
 
 def _case_severity(
@@ -1661,7 +1661,7 @@ def run_audit_agent(
 
 
 def label_hard_rule_fallback_hits(hits: list[StrategyHit]) -> list[StrategyHit]:
-    """给硬规则兜底结果打标，便于告知用户。"""
+    """给硬规则兜底结果打标，便于告知用户。保留原 strategy（如 coverage_rule）以便溯源。"""
     out: list[StrategyHit] = []
     for h in hits:
         summary = h.summary or ""
@@ -1682,7 +1682,8 @@ def label_hard_rule_fallback_hits(hits: list[StrategyHit]) -> list[StrategyHit]:
                         "source_display": "硬规则兜底",
                     }
                 ],
-                channel="structural",
+                # 保留原 channel/strategy（如 coverage / coverage_rule），便于定稿来源区分
+                channel=h.channel or "structural",
                 confidence=h.confidence,
                 severity=h.severity
                 or _case_severity(
@@ -1692,7 +1693,7 @@ def label_hard_rule_fallback_hits(hits: list[StrategyHit]) -> list[StrategyHit]:
                 ),
                 conflict_type=h.conflict_type,
                 cluster_key=h.cluster_key,
-                strategy="hard_rule_fallback",
+                strategy=h.strategy or "hard_rule_fallback",
                 score=h.score,
             )
         )

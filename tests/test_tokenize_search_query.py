@@ -1,4 +1,4 @@
-from weknora.services.util import expand_search_queries, tokenize
+from ragbase.services.util import expand_search_queries, tokenize
 
 
 def test_chinese_tokenize_shares_entity_terms():

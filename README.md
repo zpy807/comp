@@ -15,8 +15,8 @@ comp 是一个围绕“职责清单智能审核”建设的项目文档仓库，
 ## 应用骨架（模块化单体）
 
 - 后端：`apps/api`（FastAPI）
-- 统一前台：`apps/weknora-web`（照抄 WeKnora 官方 Vue；职责审核为侧栏菜单+子菜单，同源挂 `apps/web` 职责页）
-- 职责页源码：`apps/web`（React，由 weknora-web 同源托管，日常不必单独起）
+- 统一前台：`apps/ragbase-web`（照抄 Ragbase 官方 Vue；职责审核为侧栏菜单+子菜单，同源挂 `apps/web` 职责页）
+- 职责页源码：`apps/web`（React，由 ragbase-web 同源托管，日常不必单独起）
 - 知识底座：`packages/auth` / `knowledge` / `retrieve` / `agent_core` / `ingest`
 - 审核竖切：`packages/duty_engine` 等（阶段 2 挂底座）
 - 规则包：`rules/`

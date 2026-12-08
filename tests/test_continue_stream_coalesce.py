@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from weknora.agent.continue_stream_coalesce import coalesce_replay_events
+from ragbase.agent.continue_stream_coalesce import coalesce_replay_events
 
 
 def _chunk(eid: str, rtype: str, content: str, *, done: bool = False, **extra) -> dict:

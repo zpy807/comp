@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Knowledge base parity tests against WeKnora docs/source contracts."""
+"""Knowledge base parity tests against Ragbase docs/source contracts."""
 
 from __future__ import annotations
 
@@ -9,25 +9,25 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from common.adapters import LocalFileStore
-from weknora.api.knowledge_mgmt_routes import mount_knowledge_mgmt
-from weknora.api.v1_routes import mount_weknora_v1
-from weknora.services.knowledge import KnowledgeService
-from weknora.services.knowledge_base import KnowledgeBaseService
-from weknora.services.tag import TagService
-from weknora.store.db import make_weknora_session_factory
-from weknora.types.folder import normalize_knowledge_folder_path, rewrite_folder_prefix
-from weknora.types.models import KnowledgeListFilter
+from ragbase.api.knowledge_mgmt_routes import mount_knowledge_mgmt
+from ragbase.api.v1_routes import mount_ragbase_v1
+from ragbase.services.knowledge import KnowledgeService
+from ragbase.services.knowledge_base import KnowledgeBaseService
+from ragbase.services.tag import TagService
+from ragbase.store.db import make_ragbase_session_factory
+from ragbase.types.folder import normalize_knowledge_folder_path, rewrite_folder_prefix
+from ragbase.types.models import KnowledgeListFilter
 
 
 def _app(tmp_path: Path):
-    from weknora.services.quota import reset_tenant_quota
+    from ragbase.services.quota import reset_tenant_quota
 
     reset_tenant_quota()
-    SessionLocal = make_weknora_session_factory(
+    SessionLocal = make_ragbase_session_factory(
         f"sqlite:///{(tmp_path / 'kb.db').as_posix()}"
     )
     app = FastAPI()
-    mount_weknora_v1(app, SessionLocal, tmp_path)
+    mount_ragbase_v1(app, SessionLocal, tmp_path)
     mount_knowledge_mgmt(app, SessionLocal, tmp_path)
     return app, SessionLocal
 
@@ -195,7 +195,7 @@ def test_kb_config_tags_folders_activity_spans_copy_move(tmp_path: Path):
 
 
 def test_list_filter_and_batch_delete_service(tmp_path: Path):
-    SessionLocal = make_weknora_session_factory(
+    SessionLocal = make_ragbase_session_factory(
         f"sqlite:///{(tmp_path / 'svc.db').as_posix()}"
     )
     with SessionLocal() as session:
@@ -231,12 +231,12 @@ def test_list_filter_and_batch_delete_service(tmp_path: Path):
 
 
 def test_chunk_edit_gates_faq_quota_search_preview(tmp_path: Path):
-    from weknora.services.chunk import ChunkConflictError, ChunkService
-    from weknora.services.faq import FAQService
-    from weknora.services.preview_security import preview_headers_and_media
-    from weknora.services.quota import ensure_quota, set_tenant_quota
-    from weknora.services.retriever import HybridSearchService
-    from weknora.types.models import SearchParams
+    from ragbase.services.chunk import ChunkConflictError, ChunkService
+    from ragbase.services.faq import FAQService
+    from ragbase.services.preview_security import preview_headers_and_media
+    from ragbase.services.quota import ensure_quota, set_tenant_quota
+    from ragbase.services.retriever import HybridSearchService
+    from ragbase.types.models import SearchParams
 
     app, SessionLocal = _app(tmp_path)
     c = TestClient(app)
@@ -304,7 +304,7 @@ def test_chunk_edit_gates_faq_quota_search_preview(tmp_path: Path):
             assert False, "quota should fail"
         except ValueError as exc:
             assert "quota" in str(exc)
-        from weknora.services.quota import reset_tenant_quota
+        from ragbase.services.quota import reset_tenant_quota
 
         reset_tenant_quota(1)
 
@@ -324,18 +324,18 @@ def test_chunk_edit_gates_match_official(tmp_path: Path):
     """对照 UpdateDocumentChunk：可编辑类型 / 空内容 / 禁增图 / OCR 回写 / 删图停用子块。"""
     import json
 
-    from weknora.services.chunk import ChunkService
-    from weknora.services.util import new_id
-    from weknora.store.db import WekChunk
+    from ragbase.services.chunk import ChunkService
+    from ragbase.services.util import new_id
+    from ragbase.store.db import RagbaseChunk
 
-    SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'chunk-edit.db').as_posix()}")
+    SessionLocal = make_ragbase_session_factory(f"sqlite:///{(tmp_path / 'chunk-edit.db').as_posix()}")
     with SessionLocal() as session:
         kb = KnowledgeBaseService(session).CreateKnowledgeBase("edit-kb")
         parent_id = new_id()
         ocr_id = new_id()
         faq_id = new_id()
         session.add(
-            WekChunk(
+            RagbaseChunk(
                 id=parent_id,
                 tenant_id=1,
                 knowledge_id="kn-1",
@@ -347,7 +347,7 @@ def test_chunk_edit_gates_match_official(tmp_path: Path):
             )
         )
         session.add(
-            WekChunk(
+            RagbaseChunk(
                 id=ocr_id,
                 tenant_id=1,
                 knowledge_id="kn-1",
@@ -366,7 +366,7 @@ def test_chunk_edit_gates_match_official(tmp_path: Path):
             )
         )
         session.add(
-            WekChunk(
+            RagbaseChunk(
                 id=faq_id,
                 tenant_id=1,
                 knowledge_id="kn-1",
@@ -403,13 +403,13 @@ def test_chunk_edit_gates_match_official(tmp_path: Path):
         edited_ocr = svc.UpdateChunk(ocr_id, "  new ocr text  ")
         assert edited_ocr.content == "new ocr text"
         assert edited_ocr.content_revision == 1
-        ocr_row = session.get(WekChunk, ocr_id)
+        ocr_row = session.get(RagbaseChunk, ocr_id)
         info = json.loads((ocr_row.metadata_json or {}).get("image_info") or "[]")
         assert info[0]["ocr_text"] == "new ocr text"
 
         stripped = svc.UpdateChunk(parent_id, "plain text without image")
         assert stripped.content_revision == 1
-        child = session.get(WekChunk, ocr_id)
+        child = session.get(RagbaseChunk, ocr_id)
         assert child.is_enabled is False
         session.commit()
 

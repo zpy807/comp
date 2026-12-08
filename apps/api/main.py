@@ -38,26 +38,26 @@ except ImportError:  # uvicorn 以 apps.api.main 加载时
     from platform_routes import mount_platform_routes  # noqa: E402
 from common.models import make_session_factory  # noqa: E402
 from rules_gov.service import RulePackGov  # noqa: E402
-from weknora.api.knowledge_mgmt_routes import mount_knowledge_mgmt  # noqa: E402
-from weknora.api.model_routes import mount_model_routes  # noqa: E402
-from weknora.api.chat_experience_routes import mount_chat_experience_routes  # noqa: E402
-from weknora.api.automation_routes import mount_automation_routes  # noqa: E402
-from weknora.api.memory_routes import mount_memory_routes  # noqa: E402
-from weknora.api.observability_routes import mount_observability_routes  # noqa: E402
-from weknora.api.page_flow_routes import mount_page_flow  # noqa: E402
-from weknora.api.organization_routes import mount_organization_routes  # noqa: E402
-from weknora.api.soft_compat_routes import mount_soft_compat  # noqa: E402
-from weknora.api.v1_routes import mount_weknora_v1  # noqa: E402
-from weknora.logger.llm_logger import configure_llm_debug_log  # noqa: E402
-from weknora.middleware.auth_public_ratelimit import PublicAuthRateLimitMiddleware  # noqa: E402
-from weknora.middleware.request_logger import RequestIDMiddleware  # noqa: E402
-from weknora.runtime.server import MarkServerStarted  # noqa: E402
-from weknora.runtime.startup import print_startup_env_banner  # noqa: E402
-from weknora.services.audit_log import AuditLogService  # noqa: E402
-from weknora.services.audit_log_retention import AuditLogRetentionRunner  # noqa: E402
-from weknora.store.db import make_weknora_session_factory  # noqa: E402
-from weknora.tracing.langfuse import Init as InitLangfuse  # noqa: E402
-from weknora.tracing.langfuse.middleware import FastAPIMiddleware as LangfuseMiddleware  # noqa: E402
+from ragbase.api.knowledge_mgmt_routes import mount_knowledge_mgmt  # noqa: E402
+from ragbase.api.model_routes import mount_model_routes  # noqa: E402
+from ragbase.api.chat_experience_routes import mount_chat_experience_routes  # noqa: E402
+from ragbase.api.automation_routes import mount_automation_routes  # noqa: E402
+from ragbase.api.memory_routes import mount_memory_routes  # noqa: E402
+from ragbase.api.observability_routes import mount_observability_routes  # noqa: E402
+from ragbase.api.page_flow_routes import mount_page_flow  # noqa: E402
+from ragbase.api.organization_routes import mount_organization_routes  # noqa: E402
+from ragbase.api.soft_compat_routes import mount_soft_compat  # noqa: E402
+from ragbase.api.v1_routes import mount_ragbase_v1  # noqa: E402
+from ragbase.logger.llm_logger import configure_llm_debug_log  # noqa: E402
+from ragbase.middleware.auth_public_ratelimit import PublicAuthRateLimitMiddleware  # noqa: E402
+from ragbase.middleware.request_logger import RequestIDMiddleware  # noqa: E402
+from ragbase.runtime.server import MarkServerStarted  # noqa: E402
+from ragbase.runtime.startup import print_startup_env_banner  # noqa: E402
+from ragbase.services.audit_log import AuditLogService  # noqa: E402
+from ragbase.services.audit_log_retention import AuditLogRetentionRunner  # noqa: E402
+from ragbase.store.db import make_ragbase_session_factory  # noqa: E402
+from ragbase.tracing.langfuse import Init as InitLangfuse  # noqa: E402
+from ragbase.tracing.langfuse.middleware import FastAPIMiddleware as LangfuseMiddleware  # noqa: E402
 
 DATA_DIR = ROOT / "data"
 DATA_DIR.mkdir(exist_ok=True)
@@ -65,9 +65,9 @@ DB_URL = os.getenv("DUTY_DB_URL", f"sqlite:///{(DATA_DIR / 'duty_platform.db').a
 # 本地 SQLite 时默认走内存/分块检索，避免误用未配置的 postgres 检索引擎
 if DB_URL.startswith("sqlite") and not os.getenv("RETRIEVE_DRIVER"):
     os.environ["RETRIEVE_DRIVER"] = "memory"
-    os.environ.setdefault("WEKNORA_RETRIEVE_DEV_FALLBACK", "1")
+    os.environ.setdefault("RAGBASE_RETRIEVE_DEV_FALLBACK", "1")
 SessionLocal = make_session_factory(DB_URL)
-WekSessionLocal = make_weknora_session_factory(DB_URL)
+RagbaseSessionLocal = make_ragbase_session_factory(DB_URL)
 FRAMEWORK_CONFIG = ROOT / "rules" / "framework_config.yaml"
 
 
@@ -86,7 +86,7 @@ MarkServerStarted()
 
 
 def _purge_audit_older_than(days: int) -> int:
-    with WekSessionLocal() as session:
+    with RagbaseSessionLocal() as session:
         n = AuditLogService(session).PurgeOlderThanDays(days)
         session.commit()
         return n
@@ -111,15 +111,15 @@ mount_kb_routes(app, SessionLocal, DATA_DIR)
 mount_platform_routes(app, SessionLocal, ROOT, FRAMEWORK_CONFIG)
 mount_duty_routes(app, SessionLocal, DATA_DIR, RULE_PACK, ROOT)
 mount_soft_compat(app)
-mount_organization_routes(app, WekSessionLocal)
-mount_page_flow(app, WekSessionLocal, DATA_DIR)
-mount_chat_experience_routes(app, WekSessionLocal, DATA_DIR)
-mount_memory_routes(app, WekSessionLocal)
-mount_automation_routes(app, WekSessionLocal)
-mount_weknora_v1(app, WekSessionLocal, DATA_DIR)
-mount_model_routes(app, WekSessionLocal, DATA_DIR)
-mount_knowledge_mgmt(app, WekSessionLocal, DATA_DIR)
-mount_observability_routes(app, WekSessionLocal)
+mount_organization_routes(app, RagbaseSessionLocal)
+mount_page_flow(app, RagbaseSessionLocal, DATA_DIR)
+mount_chat_experience_routes(app, RagbaseSessionLocal, DATA_DIR)
+mount_memory_routes(app, RagbaseSessionLocal)
+mount_automation_routes(app, RagbaseSessionLocal)
+mount_ragbase_v1(app, RagbaseSessionLocal, DATA_DIR)
+mount_model_routes(app, RagbaseSessionLocal, DATA_DIR)
+mount_knowledge_mgmt(app, RagbaseSessionLocal, DATA_DIR)
+mount_observability_routes(app, RagbaseSessionLocal)
 
 
 @app.get("/api/health")

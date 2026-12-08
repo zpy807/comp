@@ -89,7 +89,7 @@ def mount_platform_routes(app, session_factory, root: Path, framework_config: Pa
                 "user": {"username": user.username, "role": user.role},
                 "scopes": sorted(AuthService(session).effective_scopes(user, scopes)),
                 "plugins": {"apps": list_apps(), "material_types": list_material_types()},
-                "weknora_api": "/api/v1",
+                "ragbase_api": "/api/v1",
             }
 
     @router.get("/api/plugins")

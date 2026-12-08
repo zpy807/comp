@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from weknora.chat_pipeline.merge import (
+from ragbase.chat_pipeline.merge import (
     filter_history_results,
     inject_history_results,
     remove_partial_overlaps,
 )
-from weknora.chat_pipeline.types import ChatManage
+from ragbase.chat_pipeline.types import ChatManage
 
 
 def test_filter_history_keeps_reference_covering_query():

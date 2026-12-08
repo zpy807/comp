@@ -1,8 +1,8 @@
-# Python 知识底座（范围 A：WeKnora 相关能力重写）
+# Python 知识底座（范围 A：Ragbase 相关能力重写）
 
-> 配套：[architecture-overview.md](./architecture-overview.md)、[weknora-capability-absorb.md](./weknora-capability-absorb.md)、[weknora-migration-map.md](./weknora-migration-map.md)。  
-> **已拍板**：不是薄知识库；用 Python 完整实现范围 A 能力；**先知识底座，再挂职责审核**。不 fork WeKnora Go 主仓。  
-> 本地对照源码：`D:\project\WeKnora`。
+> 配套：[architecture-overview.md](./architecture-overview.md)、[ragbase-capability-absorb.md](./ragbase-capability-absorb.md)、[ragbase-migration-map.md](./ragbase-migration-map.md)。  
+> **已拍板**：不是薄知识库；用 Python 完整实现范围 A 能力；**先知识底座，再挂职责审核**。不 fork Ragbase Go 主仓。  
+> 本地对照源码：`D:\project\Ragbase`。
 
 ---
 
@@ -17,7 +17,7 @@
 | agent_core | 工具注册、建库质检/检索编排、写操作须人确认 |
 | adapters | 模型/向量/文件可替换；默认零外网 |
 
-**不做**：公网搜索、IM 全家桶、公网技能市场、浏览器操控、独立图库（先关系表）、整站 WeKnora 壳。
+**不做**：公网搜索、IM 全家桶、公网技能市场、浏览器操控、独立图库（先关系表）、整站 Ragbase 壳。
 
 ---
 

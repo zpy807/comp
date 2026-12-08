@@ -8,9 +8,9 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from weknora.api.knowledge_mgmt_routes import mount_knowledge_mgmt
-from weknora.api.v1_routes import mount_weknora_v1
-from weknora.chunker import (
+from ragbase.api.knowledge_mgmt_routes import mount_knowledge_mgmt
+from ragbase.api.v1_routes import mount_ragbase_v1
+from ragbase.chunker import (
     DEFAULT_CHUNK_OVERLAP,
     DEFAULT_CHUNK_SIZE,
     CharsForTokenLimit,
@@ -29,7 +29,7 @@ from weknora.chunker import (
     build_splitter_config_from_chunking,
     ensure_defaults,
 )
-from weknora.store.db import WekChunk, make_weknora_session_factory
+from ragbase.store.db import RagbaseChunk, make_ragbase_session_factory
 
 
 def _heading_doc() -> str:
@@ -149,14 +149,14 @@ def test_token_limit_clamp():
 
 
 def _app(tmp_path: Path):
-    from weknora.services.quota import reset_tenant_quota
+    from ragbase.services.quota import reset_tenant_quota
 
     reset_tenant_quota()
-    SessionLocal = make_weknora_session_factory(
+    SessionLocal = make_ragbase_session_factory(
         f"sqlite:///{(tmp_path / 'chunker.db').as_posix()}"
     )
     app = FastAPI()
-    mount_weknora_v1(app, SessionLocal, tmp_path)
+    mount_ragbase_v1(app, SessionLocal, tmp_path)
     mount_knowledge_mgmt(app, SessionLocal, tmp_path)
     return app, SessionLocal
 
@@ -231,9 +231,9 @@ def test_process_knowledge_parent_child(tmp_path: Path):
 
     with SessionLocal() as session:
         rows = (
-            session.query(WekChunk)
+            session.query(RagbaseChunk)
             .filter_by(knowledge_id=kid)
-            .filter(WekChunk.deleted_at.is_(None))
+            .filter(RagbaseChunk.deleted_at.is_(None))
             .all()
         )
         parents = [r for r in rows if r.chunk_type == "parent_text"]

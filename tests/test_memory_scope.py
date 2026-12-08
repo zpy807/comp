@@ -4,15 +4,15 @@ from __future__ import annotations
 
 import pytest
 
-from weknora.services.memory_scope import ErrNoMemoryScope, resolve_scope
-from weknora.types.caller_context import (
+from ragbase.services.memory_scope import ErrNoMemoryScope, resolve_scope
+from ragbase.types.caller_context import (
     Caller,
     clear_access_context,
     with_caller,
     with_execution_tenant,
     with_tenant_id,
 )
-from weknora.types.principal import (
+from ragbase.types.principal import (
     PRINCIPAL_EMBED_VISITOR,
     PRINCIPAL_WEB_USER,
     Principal,
@@ -39,14 +39,14 @@ def test_resolve_scope_uses_caller_workspace_across_execution_tenant():
         try:
             scope = resolve_scope()
         finally:
-            from weknora.types.caller_context import reset_tenant_id
+            from ragbase.types.caller_context import reset_tenant_id
 
             reset_tenant_id(t_tid)
         assert scope.tenant_id == 7
         assert scope.subject_id == "web_user:alice"
     finally:
-        from weknora.types.caller_context import reset_caller, reset_execution_tenant
-        from weknora.types.principal import reset_principal
+        from ragbase.types.caller_context import reset_caller, reset_execution_tenant
+        from ragbase.types.principal import reset_principal
 
         reset_execution_tenant(t_exec)
         reset_principal(t_principal)
@@ -61,8 +61,8 @@ def test_resolve_scope_falls_back_to_tenant_without_caller():
         assert scope.tenant_id == 42
         assert scope.subject_id == "embed_visitor:visitor-1"
     finally:
-        from weknora.types.caller_context import reset_tenant_id
-        from weknora.types.principal import reset_principal
+        from ragbase.types.caller_context import reset_tenant_id
+        from ragbase.types.principal import reset_principal
 
         reset_principal(t_principal)
         reset_tenant_id(t_tid)

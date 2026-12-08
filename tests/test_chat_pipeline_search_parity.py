@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from weknora.chat_pipeline.errors import ErrSearchNothing
-from weknora.chat_pipeline.query_expansion import expand_queries
-from weknora.chat_pipeline.search import PluginSearch
-from weknora.chat_pipeline.types import ChatManage
-from weknora.types.models import SearchParams
-from weknora.types.search_scope import SEARCH_TARGET_KB, SearchTarget, build_search_targets
+from ragbase.chat_pipeline.errors import ErrSearchNothing
+from ragbase.chat_pipeline.query_expansion import expand_queries
+from ragbase.chat_pipeline.search import PluginSearch
+from ragbase.chat_pipeline.types import ChatManage
+from ragbase.types.models import SearchParams
+from ragbase.types.search_scope import SEARCH_TARGET_KB, SearchTarget, build_search_targets
 
 
 class _CaptureRetrieve:

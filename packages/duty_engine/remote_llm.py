@@ -9,9 +9,9 @@ import time
 from typing import Any
 
 from common.adapters import NullLlmClient
-from weknora.logger.llm_logger import log_llm_exchange
-from weknora.models.runtime.config import RuntimeConfig
-from weknora.models.runtime.http_util import post_json
+from ragbase.logger.llm_logger import log_llm_exchange
+from ragbase.models.runtime.config import RuntimeConfig
+from ragbase.models.runtime.http_util import post_json
 
 
 def duty_llm_enabled() -> bool:

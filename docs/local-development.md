@@ -3,7 +3,7 @@
 **目录：** `D:\project\comp`  
 **仓库：** https://github.com/zpy807/comp  
 **架构：** 见 [architecture-overview.md](./architecture-overview.md)  
-**WeKnora 对照源码：** `D:\project\WeKnora`（迁移对照见 [weknora-migration-map.md](./weknora-migration-map.md)）
+**Ragbase 对照源码：** `D:\project\Ragbase`（迁移对照见 [ragbase-migration-map.md](./ragbase-migration-map.md)）
 
 ## 1. 克隆
 
@@ -63,8 +63,8 @@ uvicorn apps.api.main:app --host 127.0.0.1 --port 8000
 # uvicorn apps.api.main:app --host 127.0.0.1 --port 8001
 # 前端：$env:VITE_DEV_PROXY_TARGET="http://127.0.0.1:8001"; npm run dev -- --host 127.0.0.1 --port 5174
 
-# 终端 2：统一前台（WeKnora + 职责审核菜单，只起这一个）
-cd apps\weknora-web
+# 终端 2：统一前台（Ragbase + 职责审核菜单，只起这一个）
+cd apps\ragbase-web
 npm install
 npm run dev -- --host 127.0.0.1 --port 5173
 ```
@@ -81,7 +81,7 @@ python scripts/configure_remote_models.py
 会写入：对话用 DeepSeek；向量与重排用 SiliconFlow（`BAAI/bge-m3`、`BAAI/bge-reranker-v2-m3`），并设为空间默认模型。
 
 - 统一前台：http://127.0.0.1:5173 （知识库/对话/智能体/设置 + 侧栏「职责审核」子菜单；代理默认打到 API；浏览器联调会软登录 `admin@local` / `admin`）
-- 职责页源码仍在 `apps/web`，由 weknora-web 同源托管 `/duty.html`，**不必再单独起 5173/5174 两个前台**
+- 职责页源码仍在 `apps/web`，由 ragbase-web 同源托管 `/duty.html`，**不必再单独起 5173/5174 两个前台**
 
 ## 5. Git 与 Project Context
 

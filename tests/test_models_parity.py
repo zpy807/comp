@@ -9,18 +9,18 @@ from unittest import mock
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from weknora.api.model_routes import mount_model_routes
-from weknora.api.page_flow_routes import mount_page_flow
-from weknora.api.soft_compat_routes import mount_soft_compat
-from weknora.api.v1_routes import mount_weknora_v1
-from weknora.models.runtime.ollama_client import reset_download_tasks_for_tests
-from weknora.services.model import (
+from ragbase.api.model_routes import mount_model_routes
+from ragbase.api.page_flow_routes import mount_page_flow
+from ragbase.api.soft_compat_routes import mount_soft_compat
+from ragbase.api.v1_routes import mount_ragbase_v1
+from ragbase.models.runtime.ollama_client import reset_download_tasks_for_tests
+from ragbase.services.model import (
     reset_default_settings_for_tests,
     reset_memory_agents_for_tests,
     reset_memory_config_for_tests,
 )
-from weknora.services.model_catalog import reset_catalog_cache_for_tests
-from weknora.store.db import make_weknora_session_factory
+from ragbase.services.model_catalog import reset_catalog_cache_for_tests
+from ragbase.store.db import make_ragbase_session_factory
 
 
 def _app(tmp_path: Path) -> TestClient:
@@ -29,10 +29,10 @@ def _app(tmp_path: Path) -> TestClient:
     reset_memory_agents_for_tests()
     reset_download_tasks_for_tests()
     reset_catalog_cache_for_tests()
-    SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'models.db').as_posix()}")
+    SessionLocal = make_ragbase_session_factory(f"sqlite:///{(tmp_path / 'models.db').as_posix()}")
     app = FastAPI()
     mount_soft_compat(app)
-    mount_weknora_v1(app, SessionLocal, tmp_path)
+    mount_ragbase_v1(app, SessionLocal, tmp_path)
     mount_page_flow(app, SessionLocal, tmp_path)
     mount_model_routes(app, SessionLocal, tmp_path)
     return TestClient(app)
@@ -265,8 +265,8 @@ def test_catalog_resolve_returns_protocol_fields(tmp_path: Path):
 
 
 def test_generated_catalog_loaded_for_all_providers():
-    from weknora.models.providers.builtins import list_providers
-    from weknora.models.providers.catalog_loader import load_generated_catalog
+    from ragbase.models.providers.builtins import list_providers
+    from ragbase.models.providers.catalog_loader import load_generated_catalog
 
     catalog = load_generated_catalog()
     assert catalog and "openai" in catalog and "aliyun" in catalog
@@ -278,7 +278,7 @@ def test_generated_catalog_loaded_for_all_providers():
 
 def test_local_create_download_success(tmp_path: Path):
     c = _app(tmp_path)
-    with mock.patch("weknora.models.runtime.ollama_client.pull_model") as pull:
+    with mock.patch("ragbase.models.runtime.ollama_client.pull_model") as pull:
         pull.return_value = None
         r = c.post(
             "/api/v1/models",
@@ -299,7 +299,7 @@ def test_local_create_download_success(tmp_path: Path):
 
 def test_local_create_download_failed(tmp_path: Path):
     c = _app(tmp_path)
-    with mock.patch("weknora.models.runtime.ollama_client.pull_model") as pull:
+    with mock.patch("ragbase.models.runtime.ollama_client.pull_model") as pull:
         pull.side_effect = RuntimeError("ollama unreachable")
         r = c.post(
             "/api/v1/models",
@@ -324,9 +324,9 @@ def test_ollama_download_task_progress(tmp_path: Path):
             on_progress(40.0, "downloading")
             on_progress(100.0, "success")
 
-    with mock.patch("weknora.models.runtime.ollama_client.pull_model", side_effect=fake_pull):
+    with mock.patch("ragbase.models.runtime.ollama_client.pull_model", side_effect=fake_pull):
         with mock.patch(
-            "weknora.models.runtime.ollama_client.check_models_installed",
+            "ragbase.models.runtime.ollama_client.check_models_installed",
             return_value={"demo:latest": False},
         ):
             started = c.post(
@@ -488,7 +488,7 @@ def test_delete_succeeds_when_unused(tmp_path: Path):
 def test_ollama_status_unavailable_when_unreachable(tmp_path: Path):
     c = _app(tmp_path)
     with mock.patch(
-        "weknora.models.runtime.ollama_client._http_get_json",
+        "ragbase.models.runtime.ollama_client._http_get_json",
         side_effect=OSError("refused"),
     ):
         r = c.get("/api/v1/initialization/ollama/status")
@@ -497,8 +497,8 @@ def test_ollama_status_unavailable_when_unreachable(tmp_path: Path):
 
 
 def test_tenant_kv_persists_defaults_and_memory(tmp_path: Path):
-    """空间默认 / 长期记忆配置写入 wek_tenant_kv，清空进程缓存后仍能读回。"""
-    from weknora.services.model import (
+    """空间默认 / 长期记忆配置写入 ragbase_tenant_kv，清空进程缓存后仍能读回。"""
+    from ragbase.services.model import (
         reset_default_settings_for_tests,
         reset_memory_config_for_tests,
     )

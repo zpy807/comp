@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from weknora.chat_pipeline.data_analysis import (
+from ragbase.chat_pipeline.data_analysis import (
     MATCH_TYPE_DATA_ANALYSIS,
     PluginDataAnalysis,
     filter_out_table_chunks,
@@ -13,12 +13,12 @@ from weknora.chat_pipeline.data_analysis import (
     parse_data_analysis_plan,
     run_data_analysis,
 )
-from weknora.chat_pipeline.into_chat import PluginIntoChatMessage, append_data_analysis_failure_note
-from weknora.chat_pipeline.manager import EventManager
-from weknora.chat_pipeline.runner import assemble_pipeline, _build_manager
-from weknora.chat_pipeline.types import ChatManage, EventType
-from weknora.services.util import new_id
-from weknora.store.db import WekKnowledge, WekKnowledgeBase, make_weknora_session_factory
+from ragbase.chat_pipeline.into_chat import PluginIntoChatMessage, append_data_analysis_failure_note
+from ragbase.chat_pipeline.manager import EventManager
+from ragbase.chat_pipeline.runner import assemble_pipeline, _build_manager
+from ragbase.chat_pipeline.types import ChatManage, EventType
+from ragbase.services.util import new_id
+from ragbase.store.db import RagbaseKnowledge, RagbaseKnowledgeBase, make_ragbase_session_factory
 
 
 def test_is_data_file():
@@ -112,15 +112,15 @@ def test_run_data_analysis_not_needed():
 def test_plugin_appends_analysis_hit(tmp_path: Path):
     csv_path = tmp_path / "sales.csv"
     csv_path.write_text("name,amount\nfoo,10\nbar,20\n", encoding="utf-8")
-    SessionLocal = make_weknora_session_factory(
+    SessionLocal = make_ragbase_session_factory(
         f"sqlite:///{(tmp_path / 'da.db').as_posix()}"
     )
     with SessionLocal() as session:
         kb_id = new_id()
         kid = new_id()
-        session.add(WekKnowledgeBase(id=kb_id, name="kb", type="document", tenant_id=1))
+        session.add(RagbaseKnowledgeBase(id=kb_id, name="kb", type="document", tenant_id=1))
         session.add(
-            WekKnowledge(
+            RagbaseKnowledge(
                 id=kid,
                 knowledge_base_id=kb_id,
                 title="sales",
@@ -133,7 +133,7 @@ def test_plugin_appends_analysis_hit(tmp_path: Path):
         )
         session.commit()
 
-        import weknora.chat_pipeline.data_analysis as da_mod
+        import ragbase.chat_pipeline.data_analysis as da_mod
 
         orig = da_mod.run_data_analysis
 
@@ -183,15 +183,15 @@ def test_plugin_appends_analysis_hit(tmp_path: Path):
 
 
 def test_plugin_records_load_failure(tmp_path: Path):
-    SessionLocal = make_weknora_session_factory(
+    SessionLocal = make_ragbase_session_factory(
         f"sqlite:///{(tmp_path / 'da2.db').as_posix()}"
     )
     with SessionLocal() as session:
         kb_id = new_id()
         kid = new_id()
-        session.add(WekKnowledgeBase(id=kb_id, name="kb", type="document", tenant_id=1))
+        session.add(RagbaseKnowledgeBase(id=kb_id, name="kb", type="document", tenant_id=1))
         session.add(
-            WekKnowledge(
+            RagbaseKnowledge(
                 id=kid,
                 knowledge_base_id=kb_id,
                 title="missing",

@@ -92,9 +92,9 @@ def _brand_ui_text(text: str) -> str:
         return text
     return (
         str(text)
-        .replace("WeKnora", "职责审核系统")
-        .replace("WEKNORA", "职责审核系统")
-        .replace("weknora", "职责审核系统")
+        .replace("Ragbase", "职责审核系统")
+        .replace("RAGBASE", "职责审核系统")
+        .replace("ragbase", "职责审核系统")
         .replace("Xxxx", "职责审核系统")
         .replace("XXXX", "职责审核系统")
         .replace("xxxx", "职责审核系统")
@@ -229,8 +229,31 @@ class ReportBuilder:
             f"- **规则包版本**：{batch.rule_pack_version}",
             f"- **模型**：{_brand_ui_text(batch.model_version or '未启用外网模型')}",
             "",
+            "## 二、材料读取质量",
+            "",
         ]
-        lines.extend(self._finding_sections_by_category(findings, require_source=False, start_index=2))
+        pre = batch.precheck_report or {}
+        if pre.get("ready") is False:
+            issues = pre.get("issues") or []
+            if issues:
+                for issue in issues[:8]:
+                    if isinstance(issue, dict):
+                        lines.append(
+                            f"- 预检未通过：{_brand_ui_text(issue.get('message') or issue.get('code') or '见预检详情')}"
+                        )
+                    else:
+                        lines.append(f"- 预检未通过：{_brand_ui_text(issue)}")
+            else:
+                lines.append(f"- 预检未通过：{_brand_ui_text(pre.get('message') or '见预检详情')}")
+        else:
+            tips = pre.get("tips") or []
+            if tips:
+                for tip in tips[:6]:
+                    lines.append(f"- {_brand_ui_text(tip)}")
+            else:
+                lines.append("- 参审材料预检通过，职责条目已入库，未见影响联审开展的读取障碍。")
+        lines.append("")
+        lines.extend(self._finding_sections_by_category(findings, require_source=False, start_index=3))
         return "\n".join(lines)
 
     def build_review_manifest(self, review_id: int) -> dict[str, Any]:

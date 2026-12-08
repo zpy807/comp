@@ -5,14 +5,14 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from weknora.api.organization_routes import mount_organization_routes
-from weknora.services.util import new_id
-from weknora.store.db import WekKnowledgeBase, make_weknora_session_factory
-from weknora.types.org_roles import ORG_ROLE_ADMIN, ORG_ROLE_EDITOR, ORG_ROLE_VIEWER
+from ragbase.api.organization_routes import mount_organization_routes
+from ragbase.services.util import new_id
+from ragbase.store.db import RagbaseKnowledgeBase, make_ragbase_session_factory
+from ragbase.types.org_roles import ORG_ROLE_ADMIN, ORG_ROLE_EDITOR, ORG_ROLE_VIEWER
 
 
 def _app(db_path: str):
-    factory = make_weknora_session_factory(f"sqlite:///{db_path}")
+    factory = make_ragbase_session_factory(f"sqlite:///{db_path}")
     app = FastAPI()
     mount_organization_routes(app, factory)
     return app, factory
@@ -47,7 +47,7 @@ def test_create_list_org_share_and_shared_kb_list(tmp_path):
     session = factory()
     kb_id = new_id()
     session.add(
-        WekKnowledgeBase(
+        RagbaseKnowledgeBase(
             id=kb_id,
             name="源库",
             type="document",
@@ -86,11 +86,11 @@ def test_create_list_org_share_and_shared_kb_list(tmp_path):
     # 租户 2 加入组织为 viewer，应能看到共享库且剥离 vector_store_id
     from datetime import datetime, timezone
 
-    from weknora.store.db import WekOrgTenantMember
+    from ragbase.store.db import RagbaseOrgTenantMember
 
     session = factory()
     session.add(
-        WekOrgTenantMember(
+        RagbaseOrgTenantMember(
             id=new_id(),
             organization_id=org_id,
             tenant_id=2,
@@ -133,7 +133,7 @@ def test_create_list_org_share_and_shared_kb_list(tmp_path):
 
 
 def test_capabilities_organizations_supported():
-    from weknora.api.soft_compat_routes import mount_soft_compat
+    from ragbase.api.soft_compat_routes import mount_soft_compat
 
     app = FastAPI()
     mount_soft_compat(app)

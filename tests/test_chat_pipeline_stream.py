@@ -5,17 +5,17 @@ from __future__ import annotations
 import json
 from typing import Any, Iterator
 
-from weknora.chat_pipeline.completion import (
+from ragbase.chat_pipeline.completion import (
     EMPTY_TRUNCATED_ANSWER_FALLBACK,
     PluginChatCompletion,
     is_length_finish_reason,
 )
-from weknora.chat_pipeline.manager import EventManager
-from weknora.chat_pipeline.runner import assemble_pipeline, run_knowledge_qa_pipeline
-from weknora.chat_pipeline.types import ChatManage, EventType
-from weknora.agent.types import CustomAgentConfig
-from weknora.models.runtime.chat import ChatClient
-from weknora.models.runtime.config import RuntimeConfig
+from ragbase.chat_pipeline.manager import EventManager
+from ragbase.chat_pipeline.runner import assemble_pipeline, run_knowledge_qa_pipeline
+from ragbase.chat_pipeline.types import ChatManage, EventType
+from ragbase.agent.types import CustomAgentConfig
+from ragbase.models.runtime.chat import ChatClient
+from ragbase.models.runtime.config import RuntimeConfig
 
 
 def test_is_length_finish_reason():
@@ -77,7 +77,7 @@ def test_plugin_truncated_empty_fallback():
         chat_model_id="local-summary",
         token_sink=lambda *a, **k: None,
     )
-    from weknora.chat_pipeline import completion as comp_mod
+    from ragbase.chat_pipeline import completion as comp_mod
 
     orig = comp_mod._resolve_chat_model
     comp_mod._resolve_chat_model = lambda session, chat: _FakeModel()  # type: ignore

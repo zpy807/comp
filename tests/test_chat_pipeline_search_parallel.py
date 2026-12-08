@@ -5,16 +5,16 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from weknora.chat_pipeline.errors import ErrSearchNothing
-from weknora.chat_pipeline.manager import EventManager
-from weknora.chat_pipeline.merge import remove_duplicate_results
-from weknora.chat_pipeline.runner import assemble_pipeline, _build_manager
-from weknora.chat_pipeline.search_entity import MATCH_TYPE_GRAPH, PluginSearchEntity
-from weknora.chat_pipeline.search_parallel import PluginSearchParallel
-from weknora.chat_pipeline.types import ChatManage, EventType
-from weknora.services.util import new_id
-from weknora.store.db import WekChunk, WekKnowledge, WekKnowledgeBase, make_weknora_session_factory
-from weknora.types.search_scope import build_search_targets
+from ragbase.chat_pipeline.errors import ErrSearchNothing
+from ragbase.chat_pipeline.manager import EventManager
+from ragbase.chat_pipeline.merge import remove_duplicate_results
+from ragbase.chat_pipeline.runner import assemble_pipeline, _build_manager
+from ragbase.chat_pipeline.search_entity import MATCH_TYPE_GRAPH, PluginSearchEntity
+from ragbase.chat_pipeline.search_parallel import PluginSearchParallel
+from ragbase.chat_pipeline.types import ChatManage, EventType
+from ragbase.services.util import new_id
+from ragbase.store.db import RagbaseChunk, RagbaseKnowledge, RagbaseKnowledgeBase, make_ragbase_session_factory
+from ragbase.types.search_scope import build_search_targets
 
 
 class _FakeRetrieve:
@@ -47,15 +47,15 @@ def test_build_manager_registers_parallel_and_entity():
 
 
 def test_parallel_merges_chunk_and_entity_hits(tmp_path: Path):
-    SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'sp.db').as_posix()}")
+    SessionLocal = make_ragbase_session_factory(f"sqlite:///{(tmp_path / 'sp.db').as_posix()}")
     with SessionLocal() as session:
         kb_id = new_id()
         kid = new_id()
         chunk_hit_id = new_id()
         entity_chunk_id = new_id()
-        session.add(WekKnowledgeBase(id=kb_id, name="kb", type="document", tenant_id=1))
+        session.add(RagbaseKnowledgeBase(id=kb_id, name="kb", type="document", tenant_id=1))
         session.add(
-            WekKnowledge(
+            RagbaseKnowledge(
                 id=kid,
                 knowledge_base_id=kb_id,
                 title="doc",
@@ -66,7 +66,7 @@ def test_parallel_merges_chunk_and_entity_hits(tmp_path: Path):
             )
         )
         session.add(
-            WekChunk(
+            RagbaseChunk(
                 id=chunk_hit_id,
                 knowledge_id=kid,
                 knowledge_base_id=kb_id,
@@ -77,7 +77,7 @@ def test_parallel_merges_chunk_and_entity_hits(tmp_path: Path):
             )
         )
         session.add(
-            WekChunk(
+            RagbaseChunk(
                 id=entity_chunk_id,
                 knowledge_id=kid,
                 knowledge_base_id=kb_id,
@@ -100,7 +100,7 @@ def test_parallel_merges_chunk_and_entity_hits(tmp_path: Path):
         )
 
         # 必须 patch 插件模块内已绑定的符号，不能只改 graphrag 包属性
-        import weknora.chat_pipeline.search_entity as se_mod
+        import ragbase.chat_pipeline.search_entity as se_mod
 
         def _fake_search(**kwargs):
             _ = kwargs

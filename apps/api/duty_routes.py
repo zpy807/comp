@@ -598,13 +598,16 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
     @router.delete("/api/org-nodes/{node_id}")
     def delete_org_node(
         node_id: int,
+        allow_with_children: bool = False,
         authorization: Annotated[str | None, Header()] = None,
         x_api_key: Annotated[str | None, Header()] = None,
     ):
         with session_factory() as session:
             auth_deps(authorization, x_api_key, session, "duty:write")
             try:
-                result = OrgService(session).delete_node(node_id)
+                result = OrgService(session).delete_node(
+                    node_id, allow_with_children=allow_with_children
+                )
             except ValueError as exc:
                 raise HTTPException(400, str(exc)) from exc
             session.commit()
@@ -961,7 +964,7 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
         x_api_key: Annotated[str | None, Header()] = None,
     ):
         """上传职责清单：优先按文件名认部门；没有则按所选归属。同部门再传视为改稿。"""
-        # 用原文件名落盘，避免列表里出现 tmpWEKNORA.docx
+        # 用原文件名落盘，避免列表里出现 tmpRAGBASE.docx
         original_name = Path(file.filename or "upload.bin").name.replace("\\", "_").replace("/", "_")
         if not original_name.strip():
             original_name = "upload.bin"
@@ -1384,9 +1387,9 @@ def mount_duty_routes(app, session_factory, data_dir: Path, rule_pack: Path, roo
             def _ui(text: str | None) -> str:
                 raw = text or ""
                 return (
-                    raw.replace("WeKnora", "职责审核系统")
-                    .replace("WEKNORA", "职责审核系统")
-                    .replace("weknora", "职责审核系统")
+                    raw.replace("Ragbase", "职责审核系统")
+                    .replace("RAGBASE", "职责审核系统")
+                    .replace("ragbase", "职责审核系统")
                     .replace("Xxxx", "职责审核系统")
                     .replace("XXXX", "职责审核系统")
                     .replace("xxxx", "职责审核系统")

@@ -7,11 +7,11 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from weknora.api.memory_routes import mount_memory_routes
-from weknora.agent.tools.memory_tools import search_memory
-from weknora.agent.tools.registry import ToolContext, build_registry
-from weknora.store.db import make_weknora_session_factory
-from weknora.types.memory import (
+from ragbase.api.memory_routes import mount_memory_routes
+from ragbase.agent.tools.memory_tools import search_memory
+from ragbase.agent.tools.registry import ToolContext, build_registry
+from ragbase.store.db import make_ragbase_session_factory
+from ragbase.types.memory import (
     detect_explicit_memory,
     memory_fingerprint,
     normalize_memory_config,
@@ -21,7 +21,7 @@ from weknora.types.memory import (
 
 
 def _app(tmp_path: Path) -> TestClient:
-    SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'mem.db').as_posix()}")
+    SessionLocal = make_ragbase_session_factory(f"sqlite:///{(tmp_path / 'mem.db').as_posix()}")
     app = FastAPI()
     mount_memory_routes(app, SessionLocal)
     return TestClient(app)
@@ -237,9 +237,9 @@ def test_clear_and_conflict_on_confirm(tmp_path: Path):
 
 
 def test_search_memory_tool(tmp_path: Path):
-    SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'tool.db').as_posix()}")
+    SessionLocal = make_ragbase_session_factory(f"sqlite:///{(tmp_path / 'tool.db').as_posix()}")
     with SessionLocal() as session:
-        from weknora.services.memory import MemoryService
+        from ragbase.services.memory import MemoryService
 
         svc = MemoryService(session)
         svc.SetWorkspaceConfig({"enabled": True})

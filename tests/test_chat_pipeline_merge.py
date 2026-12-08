@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from weknora.chat_pipeline.merge import (
+from ragbase.chat_pipeline.merge import (
     PluginMerge,
     expand_short_context_with_neighbors,
     group_and_merge_current_content,
@@ -13,10 +13,10 @@ from weknora.chat_pipeline.merge import (
     resolve_parent_chunks,
     select_input_results,
 )
-from weknora.chat_pipeline.types import ChatManage
-from weknora.searchutil.content import build_content_signature, join_chunk_content
-from weknora.store.db import WekChunk, WekKnowledge, WekKnowledgeBase, make_weknora_session_factory
-from weknora.services.util import new_id
+from ragbase.chat_pipeline.types import ChatManage
+from ragbase.searchutil.content import build_content_signature, join_chunk_content
+from ragbase.store.db import RagbaseChunk, RagbaseKnowledge, RagbaseKnowledgeBase, make_ragbase_session_factory
+from ragbase.services.util import new_id
 
 
 def test_build_content_signature_matches_normalize_md5():
@@ -76,13 +76,13 @@ def test_group_merge_joins_adjacent_indexes():
 
 
 def test_parent_neighbor_faq_with_db(tmp_path: Path):
-    SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'm.db').as_posix()}")
+    SessionLocal = make_ragbase_session_factory(f"sqlite:///{(tmp_path / 'm.db').as_posix()}")
     with SessionLocal() as session:
-        kb = WekKnowledgeBase(id=new_id(), name="kb", type="document", tenant_id=1)
+        kb = RagbaseKnowledgeBase(id=new_id(), name="kb", type="document", tenant_id=1)
         session.add(kb)
         kid = new_id()
         session.add(
-            WekKnowledge(
+            RagbaseKnowledge(
                 id=kid,
                 knowledge_base_id=kb.id,
                 tenant_id=1,
@@ -98,7 +98,7 @@ def test_parent_neighbor_faq_with_db(tmp_path: Path):
         c2 = new_id()
         session.add_all(
             [
-                WekChunk(
+                RagbaseChunk(
                     id=parent_id,
                     tenant_id=1,
                     knowledge_base_id=kb.id,
@@ -107,7 +107,7 @@ def test_parent_neighbor_faq_with_db(tmp_path: Path):
                     chunk_type="parent_text",
                     chunk_index=0,
                 ),
-                WekChunk(
+                RagbaseChunk(
                     id=c0,
                     tenant_id=1,
                     knowledge_base_id=kb.id,
@@ -118,7 +118,7 @@ def test_parent_neighbor_faq_with_db(tmp_path: Path):
                     parent_chunk_id=parent_id,
                     next_chunk_id=c1,
                 ),
-                WekChunk(
+                RagbaseChunk(
                     id=c1,
                     tenant_id=1,
                     knowledge_base_id=kb.id,
@@ -129,7 +129,7 @@ def test_parent_neighbor_faq_with_db(tmp_path: Path):
                     pre_chunk_id=c0,
                     next_chunk_id=c2,
                 ),
-                WekChunk(
+                RagbaseChunk(
                     id=c2,
                     tenant_id=1,
                     knowledge_base_id=kb.id,
@@ -143,7 +143,7 @@ def test_parent_neighbor_faq_with_db(tmp_path: Path):
         )
         faq_id = new_id()
         session.add(
-            WekChunk(
+            RagbaseChunk(
                 id=faq_id,
                 tenant_id=1,
                 knowledge_base_id=kb.id,

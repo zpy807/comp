@@ -7,28 +7,28 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from weknora.agent.quick_answer import run_quick_answer
-from weknora.agent.types import CustomAgentConfig
-from weknora.api.model_routes import mount_model_routes
-from weknora.api.page_flow_routes import mount_page_flow
-from weknora.api.soft_compat_routes import mount_soft_compat
-from weknora.api.v1_routes import mount_weknora_v1
-from weknora.services.model import (
+from ragbase.agent.quick_answer import run_quick_answer
+from ragbase.agent.types import CustomAgentConfig
+from ragbase.api.model_routes import mount_model_routes
+from ragbase.api.page_flow_routes import mount_page_flow
+from ragbase.api.soft_compat_routes import mount_soft_compat
+from ragbase.api.v1_routes import mount_ragbase_v1
+from ragbase.services.model import (
     reset_default_settings_for_tests,
     reset_memory_agents_for_tests,
     reset_memory_config_for_tests,
 )
-from weknora.store.db import make_weknora_session_factory
+from ragbase.store.db import make_ragbase_session_factory
 
 
 def _app(tmp_path: Path) -> TestClient:
     reset_default_settings_for_tests()
     reset_memory_config_for_tests()
     reset_memory_agents_for_tests()
-    SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'rag.db').as_posix()}")
+    SessionLocal = make_ragbase_session_factory(f"sqlite:///{(tmp_path / 'rag.db').as_posix()}")
     app = FastAPI()
     mount_soft_compat(app)
-    mount_weknora_v1(app, SessionLocal, tmp_path)
+    mount_ragbase_v1(app, SessionLocal, tmp_path)
     mount_page_flow(app, SessionLocal, tmp_path)
     mount_model_routes(app, SessionLocal, tmp_path)
     app.state.session_factory = SessionLocal
@@ -85,8 +85,8 @@ def test_zero_hit_fallback_fixed_strategy(tmp_path: Path):
 
 
 def test_pipeline_assembles_rag_stages():
-    from weknora.chat_pipeline.runner import assemble_pipeline, chat_manage_from_agent
-    from weknora.chat_pipeline.types import EventType
+    from ragbase.chat_pipeline.runner import assemble_pipeline, chat_manage_from_agent
+    from ragbase.chat_pipeline.types import EventType
 
     chat = chat_manage_from_agent(
         query="q",
@@ -182,14 +182,14 @@ def test_references_event_emitted_before_answer(tmp_path: Path):
 
 def test_conversation_defaults_then_agent_override():
     """官方：先 conversation（top_k=30 等），智能体 >0 才覆盖。"""
-    from weknora.config.conversation import load_conversation_config, reset_conversation_config_for_tests
-    from weknora.services.session_qa_helpers import (
+    from ragbase.config.conversation import load_conversation_config, reset_conversation_config_for_tests
+    from ragbase.services.session_qa_helpers import (
         apply_agent_overrides_to_chat_manage,
         chat_manage_from_conversation,
     )
 
     reset_conversation_config_for_tests()
-    from weknora.config.prompt_templates import reset_prompt_templates_for_tests
+    from ragbase.config.prompt_templates import reset_prompt_templates_for_tests
 
     reset_prompt_templates_for_tests()
     conv = load_conversation_config(force=True)

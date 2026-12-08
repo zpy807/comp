@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from weknora.agent.types import CustomAgentConfig
-from weknora.chat_pipeline.types import ChatManage, EventType
-from weknora.services.session_qa_helpers import (
+from ragbase.agent.types import CustomAgentConfig
+from ragbase.chat_pipeline.types import ChatManage, EventType
+from ragbase.services.session_qa_helpers import (
     resolve_chat_model_supports_vision,
     resolve_retrieval_tenant_id,
     resolve_web_fetch_enabled,
@@ -54,7 +54,7 @@ def test_resolve_retrieval_tenant_id_priority():
 
 
 def test_knowledge_qa_passes_prebuilt_chat(monkeypatch):
-    from weknora.services import session_knowledge_qa as mod
+    from ragbase.services import session_knowledge_qa as mod
 
     captured: dict = {}
 
@@ -114,7 +114,7 @@ def test_knowledge_qa_passes_prebuilt_chat(monkeypatch):
 
 
 def test_knowledge_qa_web_search_blocked_when_agent_off(monkeypatch):
-    from weknora.services import session_knowledge_qa as mod
+    from ragbase.services import session_knowledge_qa as mod
 
     captured: dict = {}
 
@@ -145,10 +145,10 @@ def test_knowledge_qa_web_search_blocked_when_agent_off(monkeypatch):
 
 
 def test_resolve_vision_from_model(tmp_path):
-    from weknora.services.model import ModelService
-    from weknora.store.db import make_weknora_session_factory
+    from ragbase.services.model import ModelService
+    from ragbase.store.db import make_ragbase_session_factory
 
-    factory = make_weknora_session_factory(f"sqlite:///{tmp_path / 'v.db'}")
+    factory = make_ragbase_session_factory(f"sqlite:///{tmp_path / 'v.db'}")
     session = factory()
     svc = ModelService(session)
     svc.EnsureSeedBuiltins(1)
@@ -167,8 +167,8 @@ def test_resolve_vision_from_model(tmp_path):
 
 
 def test_pipeline_uses_prebuilt_chat_without_rebuild(monkeypatch):
-    from weknora.chat_pipeline import runner as runner_mod
-    from weknora.chat_pipeline.runner import assemble_pipeline, run_knowledge_qa_pipeline
+    from ragbase.chat_pipeline import runner as runner_mod
+    from ragbase.chat_pipeline.runner import assemble_pipeline, run_knowledge_qa_pipeline
 
     pre = ChatManage(
         query="纯聊天",

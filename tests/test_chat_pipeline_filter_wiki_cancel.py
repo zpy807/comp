@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-from weknora.chat_pipeline.errors import ErrPipelineCancelled, ErrSearchNothing
-from weknora.chat_pipeline.filter_top_k import (
+from ragbase.chat_pipeline.errors import ErrPipelineCancelled, ErrSearchNothing
+from ragbase.chat_pipeline.filter_top_k import (
     PluginFilterTopK,
     collapse_parent_slots,
     top_k_keeping_kept,
 )
-from weknora.chat_pipeline.memory_affinity import PluginMemoryAffinity, affinity_factor
-from weknora.chat_pipeline.runner import _build_manager, pipeline_cancelled, run_pipeline_stages
-from weknora.chat_pipeline.types import ChatManage, EventType
-from weknora.chat_pipeline.wiki_boost import PluginWikiBoost, WIKI_BOOST_FACTOR
+from ragbase.chat_pipeline.memory_affinity import PluginMemoryAffinity, affinity_factor
+from ragbase.chat_pipeline.runner import _build_manager, pipeline_cancelled, run_pipeline_stages
+from ragbase.chat_pipeline.types import ChatManage, EventType
+from ragbase.chat_pipeline.wiki_boost import PluginWikiBoost, WIKI_BOOST_FACTOR
 
 
 def test_collapse_parent_slots_one_slot_per_parent():
@@ -110,8 +110,8 @@ def test_pipeline_cancelled_skips_fallback():
 
 
 def test_search_nothing_still_fallback_when_not_cancelled():
-    from weknora.chat_pipeline.manager import EventManager
-    from weknora.chat_pipeline.search_parallel import PluginSearchParallel
+    from ragbase.chat_pipeline.manager import EventManager
+    from ragbase.chat_pipeline.search_parallel import PluginSearchParallel
 
     # 最小检索链：并行检索直接无结果 → fallback
     chat = ChatManage(

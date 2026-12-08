@@ -1,4 +1,4 @@
-"""可替换适配器协议。实现可换成 Postgres / WeKnora / 内网对象存储等。"""
+"""可替换适配器协议。实现可换成 Postgres / Ragbase / 内网对象存储等。"""
 
 from __future__ import annotations
 

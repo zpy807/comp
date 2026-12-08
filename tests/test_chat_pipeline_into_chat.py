@@ -2,20 +2,20 @@
 
 from __future__ import annotations
 
-from weknora.chat_pipeline.into_chat import (
+from ragbase.chat_pipeline.into_chat import (
     PluginIntoChatMessage,
     build_document_header,
     build_rendered_contexts,
     prepare_system_prompt,
     pre_boost_score,
 )
-from weknora.chat_pipeline.types import INTENT_GREETING, ChatManage, SummaryConfig
-from weknora.config.prompt_templates import (
+from ragbase.chat_pipeline.types import INTENT_GREETING, ChatManage, SummaryConfig
+from ragbase.config.prompt_templates import (
     DEFAULT_CONTEXT_TEMPLATE,
     SOURCE_DATA_BOUNDARY_PROMPT,
     resolve_context_template,
 )
-from weknora.types.placeholders import render_prompt_placeholders
+from ragbase.types.placeholders import render_prompt_placeholders
 
 
 def test_render_placeholders_autofill_time():
@@ -140,7 +140,7 @@ def test_system_prompt_appends_memory_after_boundary():
 
 
 def test_into_chat_rejects_xss_query():
-    from weknora.chat_pipeline.errors import ErrTemplateExecute
+    from ragbase.chat_pipeline.errors import ErrTemplateExecute
 
     chat = ChatManage(
         query='<script>alert(1)</script>',
@@ -152,7 +152,7 @@ def test_into_chat_rejects_xss_query():
 
 
 def test_attach_context_images_for_vision_model():
-    from weknora.chat_pipeline.into_chat import attach_context_images, prepare_chat_messages
+    from ragbase.chat_pipeline.into_chat import attach_context_images, prepare_chat_messages
 
     png = (
         b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
@@ -181,12 +181,12 @@ def test_attach_context_images_for_vision_model():
 
 
 def test_persist_rendered_content(tmp_path):
-    from weknora.chat_pipeline.into_chat import persist_rendered_content
-    from weknora.services.session import SessionService
-    from weknora.services.util import new_id
-    from weknora.store.db import make_weknora_session_factory
+    from ragbase.chat_pipeline.into_chat import persist_rendered_content
+    from ragbase.services.session import SessionService
+    from ragbase.services.util import new_id
+    from ragbase.store.db import make_ragbase_session_factory
 
-    factory = make_weknora_session_factory(f"sqlite:///{tmp_path / 'm.db'}")
+    factory = make_ragbase_session_factory(f"sqlite:///{tmp_path / 'm.db'}")
     session = factory()
     svc = SessionService(session)
     sid = new_id()

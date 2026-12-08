@@ -7,22 +7,22 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "packages"))
 
-from weknora.docparser.router import parse_with_engines
-from weknora.docreader.app_env import load_app_env
-from weknora.docreader.models import Document
-from weknora.docreader.parser import Parser
-from weknora.docreader.utils.ssrf import is_ssrf_safe_url
-from weknora.docparser.image_pipeline import preprocess_image, run_image_pipeline
-from weknora.docparser.mineru import _split_pdf_for_cloud
-from weknora.docparser.simple_reader import parse_simple
+from ragbase.docparser.router import parse_with_engines
+from ragbase.docreader.app_env import load_app_env
+from ragbase.docreader.models import Document
+from ragbase.docreader.parser import Parser
+from ragbase.docreader.utils.ssrf import is_ssrf_safe_url
+from ragbase.docparser.image_pipeline import preprocess_image, run_image_pipeline
+from ragbase.docparser.mineru import _split_pdf_for_cloud
+from ragbase.docparser.simple_reader import parse_simple
 
 
 FIXTURES = ROOT / "tests" / "fixtures" / "docreader"
 
 
 def test_document_process_timeout_env(monkeypatch):
-    monkeypatch.setenv("WEKNORA_DOCUMENT_PROCESS_TIMEOUT", "30m")
-    monkeypatch.setenv("WEKNORA_DOCREADER_CALL_TIMEOUT", "10m")
+    monkeypatch.setenv("RAGBASE_DOCUMENT_PROCESS_TIMEOUT", "30m")
+    monkeypatch.setenv("RAGBASE_DOCREADER_CALL_TIMEOUT", "10m")
     cfg = load_app_env()
     assert cfg.document_process_timeout_sec == 1800
     assert cfg.docreader_call_timeout_sec == 600

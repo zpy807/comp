@@ -35,7 +35,7 @@ from duty_engine.types import StrategyHit
 from framework.store import ConfigFrameworkStore
 from knowledge.store import KnowledgeStoreAdapter
 from org.service import collect_coverage_matters, load_rules_for_material
-from weknora.logger.llm_logger import log_pipeline_step
+from ragbase.logger.llm_logger import log_pipeline_step
 
 
 class AuditPipeline:
@@ -483,10 +483,14 @@ class AuditPipeline:
         saved: list[Finding] = []
         for ff in fused:
             channels = list(ff.channels or [])
-            if judge_mode == "hard_rule_fallback" or "hard_rule_fallback" in channels:
-                source_kind = "hard_rule_fallback"
-            elif "coverage" in channels or (ff.strategy or "") == "coverage_rule":
+            # 覆盖规则命中优先标 coverage_rule（硬规则兜底下也要能区分）
+            if "coverage" in channels or (ff.strategy or "") in {
+                "coverage_rule",
+                "framework_coverage",
+            }:
                 source_kind = "coverage_rule"
+            elif judge_mode == "hard_rule_fallback" or "hard_rule_fallback" in channels:
+                source_kind = "hard_rule_fallback"
             elif (
                 "agent" in channels
                 or "llm" in channels

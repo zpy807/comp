@@ -254,7 +254,7 @@ sequenceDiagram
 4. 联审创建、跑批、结果确认  
 5. 报告查看  
 
-具体路由以 `apps/weknora-web` 与 `apps/web` 实现为准。
+具体路由以 `apps/ragbase-web` 与 `apps/web` 实现为准。
 
 ---
 

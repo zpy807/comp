@@ -10,32 +10,32 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from weknora.agent.tools.graph_tools import query_knowledge_graph, seed_entity, seed_relation
-from weknora.agent.tools.registry import ToolContext, build_registry
-from weknora.api.model_routes import mount_model_routes
-from weknora.api.soft_compat_routes import mount_soft_compat
-from weknora.api.v1_routes import mount_weknora_v1
-from weknora.graph.client import reset_memory_repository
-from weknora.graph.config import graph_database_engine, neo4j_enabled
-from weknora.graph.kb_flags import is_graph_enabled
-from weknora.graph.memory import MemoryGraphRepository
-from weknora.graph.repository import (
+from ragbase.agent.tools.graph_tools import query_knowledge_graph, seed_entity, seed_relation
+from ragbase.agent.tools.registry import ToolContext, build_registry
+from ragbase.api.model_routes import mount_model_routes
+from ragbase.api.soft_compat_routes import mount_soft_compat
+from ragbase.api.v1_routes import mount_ragbase_v1
+from ragbase.graph.client import reset_memory_repository
+from ragbase.graph.config import graph_database_engine, neo4j_enabled
+from ragbase.graph.kb_flags import is_graph_enabled
+from ragbase.graph.memory import MemoryGraphRepository
+from ragbase.graph.repository import (
     NullGraphRepository,
     get_graph_repository,
     reset_graph_repository,
     set_graph_repository,
 )
-from weknora.graph.types import GraphData, GraphNode, GraphRelation, NameSpace
-from weknora.services.knowledge import KnowledgeService
-from weknora.services.knowledge_base import IsGraphEnabled, KnowledgeBaseService
-from weknora.services.util import new_id
-from weknora.store.db import WekChunk, make_weknora_session_factory
+from ragbase.graph.types import GraphData, GraphNode, GraphRelation, NameSpace
+from ragbase.services.knowledge import KnowledgeService
+from ragbase.services.knowledge_base import IsGraphEnabled, KnowledgeBaseService
+from ragbase.services.util import new_id
+from ragbase.store.db import RagbaseChunk, make_ragbase_session_factory
 
 
 @pytest.fixture(autouse=True)
 def _graph_env_isolation(monkeypatch):
     monkeypatch.delenv("NEO4J_ENABLE", raising=False)
-    monkeypatch.delenv("WEKNORA_GRAPH_BACKEND", raising=False)
+    monkeypatch.delenv("RAGBASE_GRAPH_BACKEND", raising=False)
     reset_graph_repository()
     reset_memory_repository()
     KnowledgeService._graph_chat_fn = None
@@ -43,23 +43,23 @@ def _graph_env_isolation(monkeypatch):
     KnowledgeService._graph_chat_fn = None
     reset_graph_repository()
     monkeypatch.delenv("NEO4J_ENABLE", raising=False)
-    monkeypatch.delenv("WEKNORA_GRAPH_BACKEND", raising=False)
+    monkeypatch.delenv("RAGBASE_GRAPH_BACKEND", raising=False)
 
 
 def _app(tmp_path: Path) -> tuple[TestClient, any]:
-    SessionLocal = make_weknora_session_factory(
+    SessionLocal = make_ragbase_session_factory(
         f"sqlite:///{(tmp_path / 'graph_parity.db').as_posix()}"
     )
     app = FastAPI()
     mount_soft_compat(app)
-    mount_weknora_v1(app, SessionLocal, tmp_path)
+    mount_ragbase_v1(app, SessionLocal, tmp_path)
     mount_model_routes(app, SessionLocal, tmp_path)
     return TestClient(app), SessionLocal
 
 
 def test_neo4j_disabled_system_info_and_graph_search_503(tmp_path: Path, monkeypatch):
     monkeypatch.delenv("NEO4J_ENABLE", raising=False)
-    monkeypatch.delenv("WEKNORA_GRAPH_BACKEND", raising=False)
+    monkeypatch.delenv("RAGBASE_GRAPH_BACKEND", raising=False)
     reset_graph_repository()
     assert neo4j_enabled() is False
     assert graph_database_engine() == "Not Enabled"
@@ -82,7 +82,7 @@ def test_neo4j_disabled_system_info_and_graph_search_503(tmp_path: Path, monkeyp
 
 
 def test_memory_backend_add_search_del(monkeypatch):
-    monkeypatch.setenv("WEKNORA_GRAPH_BACKEND", "memory")
+    monkeypatch.setenv("RAGBASE_GRAPH_BACKEND", "memory")
     reset_graph_repository()
     repo = get_graph_repository()
     assert isinstance(repo, MemoryGraphRepository)
@@ -141,7 +141,7 @@ def test_is_graph_enabled_dual_switch():
 
 
 def test_process_knowledge_extract_and_delete(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("WEKNORA_GRAPH_BACKEND", "memory")
+    monkeypatch.setenv("RAGBASE_GRAPH_BACKEND", "memory")
     reset_graph_repository()
     repo = reset_memory_repository()
     set_graph_repository(repo)
@@ -160,7 +160,7 @@ def test_process_knowledge_extract_and_delete(tmp_path: Path, monkeypatch):
         )
 
     KnowledgeService._graph_chat_fn = fake_chat
-    SessionLocal = make_weknora_session_factory(
+    SessionLocal = make_ragbase_session_factory(
         f"sqlite:///{(tmp_path / 'proc.db').as_posix()}"
     )
     from common.adapters import LocalFileStore
@@ -200,7 +200,7 @@ def test_process_knowledge_extract_and_delete(tmp_path: Path, monkeypatch):
 
 
 def test_graph_search_happy_path_with_evidence(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("WEKNORA_GRAPH_BACKEND", "memory")
+    monkeypatch.setenv("RAGBASE_GRAPH_BACKEND", "memory")
     reset_graph_repository()
     repo = reset_memory_repository()
     set_graph_repository(repo)
@@ -218,10 +218,10 @@ def test_graph_search_happy_path_with_evidence(tmp_path: Path, monkeypatch):
         )
         chunk_id = new_id()
         kn_id = new_id()
-        from weknora.store.db import WekKnowledge
+        from ragbase.store.db import RagbaseKnowledge
 
         session.add(
-            WekKnowledge(
+            RagbaseKnowledge(
                 id=kn_id,
                 knowledge_base_id=kb.id,
                 title="People Doc",
@@ -231,7 +231,7 @@ def test_graph_search_happy_path_with_evidence(tmp_path: Path, monkeypatch):
             )
         )
         session.add(
-            WekChunk(
+            RagbaseChunk(
                 id=chunk_id,
                 tenant_id=1,
                 knowledge_id=kn_id,
@@ -270,12 +270,12 @@ def test_graph_search_happy_path_with_evidence(tmp_path: Path, monkeypatch):
 
 
 def test_query_knowledge_graph_tool(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("WEKNORA_GRAPH_BACKEND", "memory")
+    monkeypatch.setenv("RAGBASE_GRAPH_BACKEND", "memory")
     reset_graph_repository()
     repo = reset_memory_repository()
     set_graph_repository(repo)
 
-    SessionLocal = make_weknora_session_factory(
+    SessionLocal = make_ragbase_session_factory(
         f"sqlite:///{(tmp_path / 'tool.db').as_posix()}"
     )
     with SessionLocal() as session:
@@ -335,16 +335,16 @@ def test_null_repo_search_graph_is_none():
 
 def test_hybrid_search_merges_graph_hits(tmp_path: Path, monkeypatch):
     """检索侧 GraphRAG：启用图谱的库会把 SearchNode 证据分块并入 HybridSearch。"""
-    monkeypatch.setenv("WEKNORA_GRAPH_BACKEND", "memory")
+    monkeypatch.setenv("RAGBASE_GRAPH_BACKEND", "memory")
     reset_graph_repository()
     repo = reset_memory_repository()
     set_graph_repository(repo)
 
     from common.adapters import LocalFileStore
-    from weknora.services.retriever import HybridSearchService
-    from weknora.types.models import SearchParams
+    from ragbase.services.retriever import HybridSearchService
+    from ragbase.types.models import SearchParams
 
-    SessionLocal = make_weknora_session_factory(
+    SessionLocal = make_ragbase_session_factory(
         f"sqlite:///{(tmp_path / 'hybrid_graph.db').as_posix()}"
     )
     with SessionLocal() as session:
@@ -369,9 +369,9 @@ def test_hybrid_search_merges_graph_hits(tmp_path: Path, monkeypatch):
         )
         kn = kn_svc.ProcessKnowledge(kn.id)
         chunks = (
-            session.query(WekChunk)
+            session.query(RagbaseChunk)
             .filter_by(knowledge_id=kn.id)
-            .filter(WekChunk.deleted_at.is_(None))
+            .filter(RagbaseChunk.deleted_at.is_(None))
             .all()
         )
         assert chunks

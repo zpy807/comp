@@ -1,15 +1,15 @@
-"""Rerank 对照 WeKnora：诊断、FAQ 加权、图像保留、parent_slot 默认。"""
+"""Rerank 对照 Ragbase：诊断、FAQ 加权、图像保留、parent_slot 默认。"""
 
 from __future__ import annotations
 
 import json
 from unittest.mock import MagicMock, patch
 
-from weknora.chat_pipeline.errors import ErrSearchNothing
-from weknora.chat_pipeline.filter_top_k import PluginFilterTopK, collapse_parent_slots
-from weknora.chat_pipeline.rerank import PluginRerank
-from weknora.chat_pipeline.types import ChatManage
-from weknora.reranking.core import Options, PreBoostScore, RerankOutcome, rerank
+from ragbase.chat_pipeline.errors import ErrSearchNothing
+from ragbase.chat_pipeline.filter_top_k import PluginFilterTopK, collapse_parent_slots
+from ragbase.chat_pipeline.rerank import PluginRerank
+from ragbase.chat_pipeline.types import ChatManage
+from ragbase.reranking.core import Options, PreBoostScore, RerankOutcome, rerank
 
 
 class FixedReranker:
@@ -106,8 +106,8 @@ def test_rerank_keeps_pictorial_images_rejected_by_threshold():
     assert res.diagnostics.images_kept == 2
 
 
-@patch("weknora.services.model.ModelService")
-@patch("weknora.models.runtime.get_reranker")
+@patch("ragbase.services.model.ModelService")
+@patch("ragbase.models.runtime.get_reranker")
 def test_plugin_rerank_sets_diagnostics_and_err_search_nothing(mock_get, mock_ms):
     mock_ms.return_value.GetModelByID.return_value = object()
     mock_get.return_value = FixedReranker([0.05, 0.1])
@@ -134,8 +134,8 @@ def test_plugin_rerank_sets_diagnostics_and_err_search_nothing(mock_get, mock_ms
     assert diag.get("candidate_count") == 2
 
 
-@patch("weknora.services.model.ModelService")
-@patch("weknora.models.runtime.get_reranker")
+@patch("ragbase.services.model.ModelService")
+@patch("ragbase.models.runtime.get_reranker")
 def test_plugin_rerank_records_retrieval_cut(mock_get, mock_ms):
     mock_ms.return_value.GetModelByID.return_value = object()
     mock_get.return_value = FixedReranker([0.9, 0.85, 0.82])

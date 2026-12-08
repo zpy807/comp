@@ -9,7 +9,7 @@ import pytest
 
 
 def test_parse_storage_and_provider_paths():
-    from weknora.storageurl import (
+    from ragbase.storageurl import (
         BuildStorageBackendPath,
         ParseProviderScheme,
         ParseResourcePath,
@@ -35,7 +35,7 @@ def test_parse_storage_and_provider_paths():
 
 
 def test_local_file_service_normalize_and_get(tmp_path, monkeypatch):
-    from weknora.storageurl import LocalFileService
+    from ragbase.storageurl import LocalFileService
 
     root = tmp_path / "files"
     target = root / "10000" / "doc1" / "file.md"
@@ -52,25 +52,25 @@ def test_local_file_service_normalize_and_get(tmp_path, monkeypatch):
     assert svc.GetFile(scoped) == b"hello-img"
     assert svc.GetFileURL("local://1/abc/img.png") == "local://1/abc/img.png"
 
-    monkeypatch.setenv("APP_EXTERNAL_URL", "https://weknora.example.com")
+    monkeypatch.setenv("APP_EXTERNAL_URL", "https://ragbase.example.com")
     monkeypatch.delenv("SYSTEM_SIGNING_KEY", raising=False)
     monkeypatch.delenv("SYSTEM_AES_KEY", raising=False)
     # 无签名密钥：对照官方退回 local://
-    svc_no_key = LocalFileService(str(root), "https://weknora.example.com")
+    svc_no_key = LocalFileService(str(root), "https://ragbase.example.com")
     assert svc_no_key.GetFileURL("local://7/abc/img.png") == "local://7/abc/img.png"
 
-    monkeypatch.setenv("SYSTEM_AES_KEY", "weknora-test-aes-key-32bytes!!!")
-    svc2 = LocalFileService(str(root), "https://weknora.example.com")
+    monkeypatch.setenv("SYSTEM_AES_KEY", "ragbase-test-aes-key-32bytes!!!")
+    svc2 = LocalFileService(str(root), "https://ragbase.example.com")
     url = svc2.GetFileURL("local://7/abc/img.png")
-    assert url.startswith("https://weknora.example.com/api/v1/files/presigned?")
+    assert url.startswith("https://ragbase.example.com/api/v1/files/presigned?")
     assert "file_path=" in url and "tenant_id=7" in url and "sig=" in url
 
 
 def test_file_service_resolver_local_and_storage_backend(monkeypatch):
-    from weknora.storageurl import LocalFileService, NewFileServiceResolver, NewRewriter
+    from ragbase.storageurl import LocalFileService, NewFileServiceResolver, NewRewriter
 
     monkeypatch.setenv("APP_EXTERNAL_URL", "https://cdn.example")
-    monkeypatch.setenv("SYSTEM_AES_KEY", "weknora-test-aes-key-32bytes!!!")
+    monkeypatch.setenv("SYSTEM_AES_KEY", "ragbase-test-aes-key-32bytes!!!")
     default = LocalFileService("/data/files", "https://cdn.example")
     calls: list[tuple] = []
 
@@ -107,8 +107,8 @@ def test_file_service_resolver_local_and_storage_backend(monkeypatch):
 
 
 def test_read_chunk_image_reads_first_from_file_service(tmp_path):
-    from weknora.services.knowledge_base import KnowledgeBaseService
-    from weknora.store.db import make_weknora_session_factory
+    from ragbase.services.knowledge_base import KnowledgeBaseService
+    from ragbase.store.db import make_ragbase_session_factory
 
     reads: list[str] = []
 
@@ -117,7 +117,7 @@ def test_read_chunk_image_reads_first_from_file_service(tmp_path):
             reads.append(path)
             return b"png bytes"
 
-    factory = make_weknora_session_factory(f"sqlite:///{tmp_path / 'kb.db'}")
+    factory = make_ragbase_session_factory(f"sqlite:///{tmp_path / 'kb.db'}")
     session = factory()
     svc = KnowledgeBaseService(session, file_svc=Files())
     result = {
@@ -134,8 +134,8 @@ def test_read_chunk_image_reads_first_from_file_service(tmp_path):
 
 
 def test_read_chunk_image_refuses_oversized_and_empty(tmp_path):
-    from weknora.services.knowledge_base import KnowledgeBaseService
-    from weknora.store.db import make_weknora_session_factory
+    from ragbase.services.knowledge_base import KnowledgeBaseService
+    from ragbase.store.db import make_ragbase_session_factory
 
     max_bytes = 32 << 20
 
@@ -143,7 +143,7 @@ def test_read_chunk_image_refuses_oversized_and_empty(tmp_path):
         def GetFile(self, path: str) -> bytes:
             return b"\x01" * (max_bytes + 1)
 
-    factory = make_weknora_session_factory(f"sqlite:///{tmp_path / 'kb2.db'}")
+    factory = make_ragbase_session_factory(f"sqlite:///{tmp_path / 'kb2.db'}")
     session = factory()
     svc = KnowledgeBaseService(session, file_svc=Huge())
     with pytest.raises(ValueError, match="larger than"):
@@ -164,8 +164,8 @@ def test_read_chunk_image_refuses_oversized_and_empty(tmp_path):
 
 
 def test_read_chunk_image_storage_scoped_local_path(tmp_path, monkeypatch):
-    from weknora.services.knowledge_base import KnowledgeBaseService
-    from weknora.store.db import make_weknora_session_factory
+    from ragbase.services.knowledge_base import KnowledgeBaseService
+    from ragbase.store.db import make_ragbase_session_factory
 
     root = tmp_path / "store"
     f = root / "1" / "exports" / "a.png"
@@ -173,7 +173,7 @@ def test_read_chunk_image_storage_scoped_local_path(tmp_path, monkeypatch):
     f.write_bytes(b"scoped-png")
     monkeypatch.setenv("LOCAL_STORAGE_BASE_DIR", str(root))
 
-    factory = make_weknora_session_factory(f"sqlite:///{tmp_path / 'kb3.db'}")
+    factory = make_ragbase_session_factory(f"sqlite:///{tmp_path / 'kb3.db'}")
     session = factory()
     svc = KnowledgeBaseService(session)
     data = svc.ReadChunkImage(
@@ -190,10 +190,10 @@ def test_read_chunk_image_storage_scoped_local_path(tmp_path, monkeypatch):
 
 
 def test_new_request_rewriter_uses_default_local_svc(monkeypatch):
-    from weknora.storageurl import LocalFileService, NewRequestRewriter
+    from ragbase.storageurl import LocalFileService, NewRequestRewriter
 
     monkeypatch.setenv("APP_EXTERNAL_URL", "https://app.example")
-    monkeypatch.setenv("SYSTEM_AES_KEY", "weknora-test-aes-key-32bytes!!!")
+    monkeypatch.setenv("SYSTEM_AES_KEY", "ragbase-test-aes-key-32bytes!!!")
     svc = LocalFileService("/data/files", "https://app.example")
     w = NewRequestRewriter("public", default_svc=svc)
     assert w.Enabled()

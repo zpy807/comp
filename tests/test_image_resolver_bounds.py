@@ -8,12 +8,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "packages"))
 
-from weknora.docparser.image_resolver import (
+from ragbase.docparser.image_resolver import (
     HasUnresolvedInlineImagePayload,
     ImageResolver,
     is_icon_image,
 )
-from weknora.docparser.image_resolver_bounds import (
+from ragbase.docparser.image_resolver_bounds import (
     ErrAmbiguousInlineImage,
     has_large_metafile_bounds,
     validate_inline_image_data,

@@ -5,8 +5,8 @@ from __future__ import annotations
 import threading
 import time
 
-from weknora.agent.tools.registry import ToolContext, build_registry
-from weknora.agent.tools.web import (
+from ragbase.agent.tools.registry import ToolContext, build_registry
+from ragbase.agent.tools.web import (
     MemoryWebPageSource,
     reset_web_fetch_cache_for_tests,
     set_web_fetch_loader_for_tests,

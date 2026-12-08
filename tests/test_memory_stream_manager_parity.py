@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from weknora.stream import (
+from ragbase.stream import (
     ErrLiveRunExists,
     MemoryStreamManager,
     NewMemoryStreamManager,
@@ -121,7 +121,7 @@ def test_drop_message_streams():
 def test_continue_stream_reads_memory_stream_manager(tmp_path):
     """对照官方：continue-stream 从 StreamManager.GetEvents 回放，不依赖队列唤醒。"""
     from tests.test_agent_advanced_parity import _app
-    from weknora.stream import (
+    from ragbase.stream import (
         StreamEvent,
         get_stream_manager,
         reset_stream_manager_for_tests,

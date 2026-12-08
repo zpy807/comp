@@ -93,11 +93,17 @@ def test_scenes_isolated_in_org_tree(client):
 
 
 def test_rule_enable_without_scope_returns_422(client):
+    headers = {"Authorization": "Bearer admin"}
     client.post(
         "/api/scenes",
         json={"code": "rule-s", "name": "规则场景", "framework_mounted": False},
-        headers={"Authorization": "Bearer admin"},
+        headers=headers,
     )
+    root = client.post(
+        "/api/scenes/rule-s/org-nodes",
+        json={"code": "r", "name": "规则根", "level_type": "root"},
+        headers=headers,
+    ).json()
     bad = client.post(
         "/api/scenes/rule-s/rules",
         json={
@@ -109,7 +115,7 @@ def test_rule_enable_without_scope_returns_422(client):
             "enabled": True,
             "definition": {},
         },
-        headers={"Authorization": "Bearer admin"},
+        headers=headers,
     )
     assert bad.status_code == 422
     ok = client.post(
@@ -119,14 +125,15 @@ def test_rule_enable_without_scope_returns_422(client):
             "check_type": "vague",
             "scope_level": "*",
             "enabled": True,
+            "owner_dept_id": root["id"],
             "definition": {"vague_patterns": ["有关"]},
         },
-        headers={"Authorization": "Bearer admin"},
+        headers=headers,
     )
     assert ok.status_code == 200, ok.text
     listed = client.get(
         "/api/scenes/rule-s/rules",
-        headers={"Authorization": "Bearer admin"},
+        headers=headers,
     )
     assert listed.status_code == 200
     assert any(x["rule_key"] == "vague.star" for x in listed.json())
@@ -273,7 +280,9 @@ def test_delete_org_node_cascades_materials_and_kb(client, tmp_path):
         session.add(KbChunk(kb_id=kb.id, document_id=doc.id, ordinal=0, content="片段"))
         session.commit()
 
-    deleted = client.delete(f"/api/org-nodes/{dept['id']}", headers=headers)
+    deleted = client.delete(
+        f"/api/org-nodes/{dept['id']}?allow_with_children=true", headers=headers
+    )
     assert deleted.status_code == 200, deleted.text
     body = deleted.json()
     assert dept["id"] in body["deleted_node_ids"]

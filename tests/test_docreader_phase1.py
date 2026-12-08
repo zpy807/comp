@@ -7,10 +7,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "packages"))
 
-from weknora.docreader.engine_rules import resolve_parser_engine
-from weknora.docreader.parser import Parser, registry
-from weknora.docparser.engines import list_all_engines
-from weknora.docparser.router import parse_with_engines
+from ragbase.docreader.engine_rules import resolve_parser_engine
+from ragbase.docreader.parser import Parser, registry
+from ragbase.docparser.engines import list_all_engines
+from ragbase.docparser.router import parse_with_engines
 
 
 def test_registry_has_core_engines():
@@ -32,7 +32,7 @@ def test_list_all_engines_includes_remote():
         "mineru_cloud",
         "paddleocr_vl",
         "paddleocr_vl_cloud",
-        "weknoracloud",
+        "ragbasecloud",
     ):
         assert n in names
 
@@ -107,7 +107,7 @@ def test_resolve_parser_engine_rules():
 
 
 def test_ssrf_blocks_localhost():
-    from weknora.docreader.utils.ssrf import is_ssrf_safe_url
+    from ragbase.docreader.utils.ssrf import is_ssrf_safe_url
 
     assert is_ssrf_safe_url("http://127.0.0.1/x")[0] is False
     assert is_ssrf_safe_url("http://169.254.169.254/latest")[0] is False

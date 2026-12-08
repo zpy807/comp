@@ -4,16 +4,16 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from weknora.chat_pipeline.load_history import (
+from ragbase.chat_pipeline.load_history import (
     PluginLoadHistory,
     load_and_process_history,
 )
-from weknora.chat_pipeline.runner import assemble_pipeline, chat_manage_from_agent
-from weknora.chat_pipeline.types import ChatManage, EventType
-from weknora.agent.types import CustomAgentConfig
-from weknora.services.session import SessionService
-from weknora.store.db import make_weknora_session_factory
-from weknora.services.util import new_id
+from ragbase.chat_pipeline.runner import assemble_pipeline, chat_manage_from_agent
+from ragbase.chat_pipeline.types import ChatManage, EventType
+from ragbase.agent.types import CustomAgentConfig
+from ragbase.services.session import SessionService
+from ragbase.store.db import make_ragbase_session_factory
+from ragbase.services.util import new_id
 
 
 def test_load_and_process_history_pairs_and_limits():
@@ -72,7 +72,7 @@ def test_plugin_skips_when_max_rounds_zero():
 
 
 def test_plugin_loads_from_session_db(tmp_path: Path):
-    SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'h.db').as_posix()}")
+    SessionLocal = make_ragbase_session_factory(f"sqlite:///{(tmp_path / 'h.db').as_posix()}")
     sid = new_id()
     with SessionLocal() as session:
         svc = SessionService(session)

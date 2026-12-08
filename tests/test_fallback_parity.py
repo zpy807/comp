@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-from weknora.agent.events import EventBus
-from weknora.chat_pipeline.fallback import (
+from ragbase.agent.events import EventBus
+from ragbase.chat_pipeline.fallback import (
     build_fallback_messages,
     handle_fallback_response,
     handle_fixed_fallback,
     handle_model_fallback,
     render_fallback_prompt,
 )
-from weknora.chat_pipeline.types import ChatManage
+from ragbase.chat_pipeline.types import ChatManage
 
 
 def test_fixed_fallback_emits_is_fallback():
@@ -58,7 +58,7 @@ def test_build_fallback_messages_includes_history():
         query="现在还能继续讲吗？",
         knowledge_base_ids=[],
         history=[
-            {"query": "先介绍一下 WeKnora", "answer": "WeKnora 是一个知识库问答系统。"}
+            {"query": "先介绍一下 Ragbase", "answer": "Ragbase 是一个知识库问答系统。"}
         ],
         language="zh-CN",
     )
@@ -70,9 +70,9 @@ def test_build_fallback_messages_includes_history():
     assert "Answer the latest user question" in messages[0]["content"]
     assert "Source data boundary" in messages[0]["content"]
     assert messages[1]["role"] == "user"
-    assert messages[1]["content"] == "先介绍一下 WeKnora"
+    assert messages[1]["content"] == "先介绍一下 Ragbase"
     assert messages[2]["role"] == "assistant"
-    assert messages[2]["content"] == "WeKnora 是一个知识库问答系统。"
+    assert messages[2]["content"] == "Ragbase 是一个知识库问答系统。"
     assert messages[3]["role"] == "user"
     assert "现在还能继续讲吗？" in messages[3]["content"]
 
@@ -107,7 +107,7 @@ def test_handle_fallback_strategy_dispatch(monkeypatch):
         return "model-ans"
 
     monkeypatch.setattr(
-        "weknora.chat_pipeline.fallback.handle_model_fallback", _model
+        "ragbase.chat_pipeline.fallback.handle_model_fallback", _model
     )
     chat2 = ChatManage(
         query="q",
@@ -129,7 +129,7 @@ def test_model_fallback_uses_history_shaped_messages(monkeypatch):
             return {"choices": [{"message": {"content": "兜底回答"}}]}
 
     monkeypatch.setattr(
-        "weknora.models.runtime.get_chat",
+        "ragbase.models.runtime.get_chat",
         lambda *_a, **_k: _Model(),
     )
     bus = EventBus()
@@ -140,7 +140,7 @@ def test_model_fallback_uses_history_shaped_messages(monkeypatch):
         fallback_strategy="model",
         fallback_prompt="Answer the latest user question: {{query}}",
         history=[
-            {"query": "先介绍一下 WeKnora", "answer": "WeKnora 是一个知识库问答系统。"}
+            {"query": "先介绍一下 Ragbase", "answer": "Ragbase 是一个知识库问答系统。"}
         ],
         event_bus=bus,
     )

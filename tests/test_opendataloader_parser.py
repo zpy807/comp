@@ -1,4 +1,4 @@
-"""OpenDataLoader 辅助函数。从 weknora/docreader/tests 移植，不启动 JVM。"""
+"""OpenDataLoader 辅助函数。从 ragbase/docreader/tests 移植，不启动 JVM。"""
 
 from __future__ import annotations
 
@@ -24,14 +24,14 @@ def _skip_pkg_init(name: str, path: Path) -> None:
         setattr(sys.modules[parent], child, mod)
 
 
-_root = Path(__file__).resolve().parents[1] / "packages" / "weknora"
-import weknora  # noqa: E402
+_root = Path(__file__).resolve().parents[1] / "packages" / "ragbase"
+import ragbase  # noqa: E402
 
-_skip_pkg_init("weknora.docreader", _root / "docreader")
-_skip_pkg_init("weknora.docreader.parser", _root / "docreader" / "parser")
+_skip_pkg_init("ragbase.docreader", _root / "docreader")
+_skip_pkg_init("ragbase.docreader.parser", _root / "docreader" / "parser")
 
-from weknora.docreader.parser import opendataloader_parser as odl  # noqa: E402
-from weknora.docreader.parser.opendataloader_parser import (  # noqa: E402
+from ragbase.docreader.parser import opendataloader_parser as odl  # noqa: E402
+from ragbase.docreader.parser.opendataloader_parser import (  # noqa: E402
     OpenDataLoaderParser,
     _collect_images_under_output,
     _find_markdown_file,
@@ -45,7 +45,7 @@ from weknora.docreader.parser.opendataloader_parser import (  # noqa: E402
 
 def test_hybrid_health_probe_blocks_private_url_before_request():
     with mock.patch(
-        "weknora.docreader.parser.opendataloader_parser.is_ssrf_safe_url",
+        "ragbase.docreader.parser.opendataloader_parser.is_ssrf_safe_url",
         return_value=(False, "restricted test address"),
     ), mock.patch("urllib.request.build_opener") as build_opener:
         ok, msg = _ping_hybrid("http://127.0.0.1:8080", retries=1)
@@ -125,13 +125,13 @@ def test_short_text_falls_back_to_scanned_parser(monkeypatch):
             seen["file_name"] = file_name
 
         def parse_into_text(self, content):
-            from weknora.docreader.models.document import Document
+            from ragbase.docreader.models.document import Document
 
             return Document(content="scanned", metadata={"parser": "pdf_scanned"})
 
-    fake_pdf = types.ModuleType("weknora.docreader.parser.pdf_parser")
+    fake_pdf = types.ModuleType("ragbase.docreader.parser.pdf_parser")
     fake_pdf.PDFScannedParser = _Scan
-    monkeypatch.setitem(sys.modules, "weknora.docreader.parser.pdf_parser", fake_pdf)
+    monkeypatch.setitem(sys.modules, "ragbase.docreader.parser.pdf_parser", fake_pdf)
     doc = OpenDataLoaderParser(file_name="doc.pdf", file_type="pdf").parse_into_text(b"%PDF")
     assert doc.content == "scanned"
     assert seen["file_name"] == "doc.pdf"

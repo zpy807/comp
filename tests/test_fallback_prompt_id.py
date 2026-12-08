@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
-from weknora.config.conversation import (
+from ragbase.config.conversation import (
     load_conversation_config,
     reset_conversation_config_for_tests,
 )
-from weknora.config.prompt_templates import (
+from ragbase.config.prompt_templates import (
     DEFAULT_FALLBACK_PROMPT,
     find_template_by_id,
     reset_prompt_templates_for_tests,
     resolve_fallback_prompt,
 )
-from weknora.services.session_qa_helpers import chat_manage_from_conversation
+from ragbase.services.session_qa_helpers import chat_manage_from_conversation
 
 
 def setup_function():
@@ -37,7 +37,7 @@ def test_resolve_fallback_prompt_prefers_explicit_content():
     assert resolve_fallback_prompt(content="custom {{query}}") == "custom {{query}}"
     got = resolve_fallback_prompt(content="", template_id="default_fallback_prompt")
     assert "{{query}}" in got
-    assert "knowledge base" in got.lower() or "WeKnora" in got
+    assert "knowledge base" in got.lower() or "Ragbase" in got
 
 
 def test_conversation_loads_fallback_prompt_from_id():
@@ -69,7 +69,7 @@ def test_builtin_fallback_when_yaml_missing(monkeypatch):
         return []
 
     monkeypatch.setattr(
-        "weknora.config.prompt_templates._prompt_template_dirs", _empty_dirs
+        "ragbase.config.prompt_templates._prompt_template_dirs", _empty_dirs
     )
     reset_prompt_templates_for_tests()
     got = resolve_fallback_prompt(template_id="default_fallback_prompt")

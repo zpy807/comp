@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from weknora.chat_pipeline.manager import EventManager
-from weknora.chat_pipeline.runner import assemble_pipeline, _build_manager
-from weknora.chat_pipeline.search import PluginSearch
-from weknora.chat_pipeline.types import ChatManage, EventType
-from weknora.chat_pipeline.web_fetch import PluginWebFetch, _truncate_runes
-from weknora.searchutil.web import MATCH_TYPE_WEB_SEARCH, convert_web_search_results
-from weknora.services.session_qa_helpers import apply_agent_overrides_to_chat_manage
-from weknora.agent.types import CustomAgentConfig
+from ragbase.chat_pipeline.manager import EventManager
+from ragbase.chat_pipeline.runner import assemble_pipeline, _build_manager
+from ragbase.chat_pipeline.search import PluginSearch
+from ragbase.chat_pipeline.types import ChatManage, EventType
+from ragbase.chat_pipeline.web_fetch import PluginWebFetch, _truncate_runes
+from ragbase.searchutil.web import MATCH_TYPE_WEB_SEARCH, convert_web_search_results
+from ragbase.services.session_qa_helpers import apply_agent_overrides_to_chat_manage
+from ragbase.agent.types import CustomAgentConfig
 
 
 def test_convert_web_search_results_shape():
@@ -151,7 +151,7 @@ def test_search_merges_web_hits_with_kb():
         web_search_provider_id="any",
         embedding_top_k=5,
     )
-    from weknora.types.search_scope import build_search_targets
+    from ragbase.types.search_scope import build_search_targets
 
     chat.search_targets = build_search_targets(knowledge_base_ids=["kb"])
     err = mgr.trigger(EventType.CHUNK_SEARCH, chat, retrieve=_Retrieve())
@@ -184,7 +184,7 @@ def test_build_manager_has_web_fetch():
 
 
 def test_web_fetch_uses_registered_provider_then_falls_back():
-    from weknora.services.web_search import WebSearchService
+    from ragbase.services.web_search import WebSearchService
 
     svc = WebSearchService()
     svc.RegisterFn("prov-a", lambda url: f"PROV::{url}")

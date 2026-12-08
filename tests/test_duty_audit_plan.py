@@ -115,8 +115,8 @@ def test_duty_api_auth_and_workbench(duty_db):
     r = client.get("/api/nav", headers=headers)
     assert r.status_code == 200
     mods = [m["id"] for m in r.json()["modules"]]
-    assert "auditDuty" in mods
-    assert r.json()["modules"][mods.index("auditDuty")]["label"] == "职责审核"
+    assert "dutyAudit" in mods
+    assert r.json()["modules"][mods.index("dutyAudit")]["label"] == "职责审核"
 
     r = client.post(
         "/api/scenes",
@@ -172,7 +172,7 @@ def test_duty_api_auth_and_workbench(duty_db):
     r = client.get(f"/api/batches/{batch_id}/report.md", headers=headers)
     assert "仅内部审核使用" in r.json()["markdown"]
 
-    # 红档未处理不能定稿
+    # 待人审未处理不能定稿
     r = client.post(
         f"/api/batches/{batch_id}/finalize",
         headers={"Authorization": "Bearer approver"},

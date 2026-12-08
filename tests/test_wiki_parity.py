@@ -8,22 +8,22 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from weknora.agent.tools.registry import ToolContext, build_registry
-from weknora.api.soft_compat_routes import mount_soft_compat
-from weknora.api.v1_routes import mount_weknora_v1
-from weknora.services.knowledge import KnowledgeService
-from weknora.services.knowledge_base import KnowledgeBaseService
-from weknora.services.wiki import WikiService
-from weknora.store.db import make_weknora_session_factory
+from ragbase.agent.tools.registry import ToolContext, build_registry
+from ragbase.api.soft_compat_routes import mount_soft_compat
+from ragbase.api.v1_routes import mount_ragbase_v1
+from ragbase.services.knowledge import KnowledgeService
+from ragbase.services.knowledge_base import KnowledgeBaseService
+from ragbase.services.wiki import WikiService
+from ragbase.store.db import make_ragbase_session_factory
 
 
 def _app(tmp_path: Path):
-    SessionLocal = make_weknora_session_factory(
+    SessionLocal = make_ragbase_session_factory(
         f"sqlite:///{(tmp_path / 'wiki_parity.db').as_posix()}"
     )
     app = FastAPI()
     mount_soft_compat(app)
-    mount_weknora_v1(app, SessionLocal, tmp_path)
+    mount_ragbase_v1(app, SessionLocal, tmp_path)
     return TestClient(app), SessionLocal
 
 
@@ -271,7 +271,7 @@ def test_issues_service_and_status_http(tmp_path: Path):
 
 
 def test_process_knowledge_wiki_ingest_and_cleanup(tmp_path: Path, monkeypatch):
-    SessionLocal = make_weknora_session_factory(
+    SessionLocal = make_ragbase_session_factory(
         f"sqlite:///{(tmp_path / 'wiki_ingest.db').as_posix()}"
     )
 
@@ -324,12 +324,12 @@ def test_process_knowledge_wiki_ingest_and_cleanup(tmp_path: Path, monkeypatch):
 
             kn = KnowledgeService(session, LocalFileStore(store_dir))
             # 写一份极简文本知识，走 ProcessKnowledge
-            from weknora.store.db import WekKnowledge
-            from weknora.services.util import new_id
+            from ragbase.store.db import RagbaseKnowledge
+            from ragbase.services.util import new_id
             from common.models import _utcnow
 
             kid = new_id()
-            row = WekKnowledge(
+            row = RagbaseKnowledge(
                 id=kid,
                 knowledge_base_id=kb_id,
                 tenant_id=1,
@@ -345,10 +345,10 @@ def test_process_knowledge_wiki_ingest_and_cleanup(tmp_path: Path, monkeypatch):
             session.add(row)
             session.flush()
             # 直接塞分块后调用 wiki 钩子，避免完整解析依赖
-            from weknora.store.db import WekChunk
+            from ragbase.store.db import RagbaseChunk
 
             session.add(
-                WekChunk(
+                RagbaseChunk(
                     id=new_id(),
                     knowledge_id=kid,
                     knowledge_base_id=kb_id,
@@ -358,9 +358,9 @@ def test_process_knowledge_wiki_ingest_and_cleanup(tmp_path: Path, monkeypatch):
                 )
             )
             session.flush()
-            from weknora.store.db import WekKnowledgeBase
+            from ragbase.store.db import RagbaseKnowledgeBase
 
-            kb_row = session.get(WekKnowledgeBase, kb_id)
+            kb_row = session.get(RagbaseKnowledgeBase, kb_id)
             KnowledgeService(session, LocalFileStore(store_dir))._maybe_wiki_ingest(row, kb_row)
             session.commit()
 
@@ -379,7 +379,7 @@ def test_process_knowledge_wiki_ingest_and_cleanup(tmp_path: Path, monkeypatch):
 
 
 def test_agent_wiki_roundtrip_title_compat(tmp_path: Path):
-    SessionLocal = make_weknora_session_factory(
+    SessionLocal = make_ragbase_session_factory(
         f"sqlite:///{(tmp_path / 'wiki_agent.db').as_posix()}"
     )
     reg = build_registry(["wiki_write_page", "wiki_search", "wiki_read_page"])

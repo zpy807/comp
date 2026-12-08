@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from weknora.agent.collaboration import (
+from ragbase.agent.collaboration import (
     CollaborationRuntime,
     ErrClosed,
     ErrConflict,

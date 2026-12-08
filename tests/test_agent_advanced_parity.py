@@ -10,26 +10,26 @@ from unittest.mock import patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from weknora.agent.checkpoint import get_checkpoint_store, reset_checkpoints_for_tests
-from weknora.agent.collaboration import reset_collaboration_for_tests
-from weknora.agent.engine import AgentEngine
-from weknora.agent.events import EventBus
-from weknora.agent.hitl import reset_prompts_for_tests
-from weknora.agent.stream_queue import reset_resume_hub_for_tests
-from weknora.agent.tools.graph_tools import seed_entity, seed_relation
-from weknora.agent.tools.registry import ToolContext, build_registry
-from weknora.agent.types import CustomAgentConfig, ToolResult
-from weknora.api.agent_routes import get_pending_store
-from weknora.api.model_routes import mount_model_routes
-from weknora.api.page_flow_routes import mount_page_flow
-from weknora.api.soft_compat_routes import mount_soft_compat
-from weknora.api.v1_routes import mount_weknora_v1
-from weknora.services.model import (
+from ragbase.agent.checkpoint import get_checkpoint_store, reset_checkpoints_for_tests
+from ragbase.agent.collaboration import reset_collaboration_for_tests
+from ragbase.agent.engine import AgentEngine
+from ragbase.agent.events import EventBus
+from ragbase.agent.hitl import reset_prompts_for_tests
+from ragbase.agent.stream_queue import reset_resume_hub_for_tests
+from ragbase.agent.tools.graph_tools import seed_entity, seed_relation
+from ragbase.agent.tools.registry import ToolContext, build_registry
+from ragbase.agent.types import CustomAgentConfig, ToolResult
+from ragbase.api.agent_routes import get_pending_store
+from ragbase.api.model_routes import mount_model_routes
+from ragbase.api.page_flow_routes import mount_page_flow
+from ragbase.api.soft_compat_routes import mount_soft_compat
+from ragbase.api.v1_routes import mount_ragbase_v1
+from ragbase.services.model import (
     reset_default_settings_for_tests,
     reset_memory_agents_for_tests,
     reset_memory_config_for_tests,
 )
-from weknora.store.db import make_weknora_session_factory
+from ragbase.store.db import make_ragbase_session_factory
 
 
 def _app(tmp_path: Path) -> TestClient:
@@ -40,10 +40,10 @@ def _app(tmp_path: Path) -> TestClient:
     reset_checkpoints_for_tests()
     reset_resume_hub_for_tests()
     reset_collaboration_for_tests()
-    SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'adv.db').as_posix()}")
+    SessionLocal = make_ragbase_session_factory(f"sqlite:///{(tmp_path / 'adv.db').as_posix()}")
     app = FastAPI()
     mount_soft_compat(app)
-    mount_weknora_v1(app, SessionLocal, tmp_path)
+    mount_ragbase_v1(app, SessionLocal, tmp_path)
     mount_page_flow(app, SessionLocal, tmp_path)
     mount_model_routes(app, SessionLocal, tmp_path)
     app.state.session_factory = SessionLocal
@@ -79,9 +79,9 @@ def test_hitl_ask_user_resolve_continue_stream(tmp_path: Path):
 
     with SessionLocal() as session:
         from common.adapters import LocalFileStore
-        from weknora.services.chunk import ChunkService
-        from weknora.services.knowledge import KnowledgeService
-        from weknora.services.retriever import HybridSearchService
+        from ragbase.services.chunk import ChunkService
+        from ragbase.services.knowledge import KnowledgeService
+        from ragbase.services.retriever import HybridSearchService
 
         engine = AgentEngine(
             session=session,
@@ -132,16 +132,16 @@ def test_hitl_ask_user_resolve_continue_stream(tmp_path: Path):
 def test_confirm_write_approve_and_reject(tmp_path: Path):
     reset_prompts_for_tests()
     reset_checkpoints_for_tests()
-    SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'write.db').as_posix()}")
+    SessionLocal = make_ragbase_session_factory(f"sqlite:///{(tmp_path / 'write.db').as_posix()}")
     store = get_pending_store()
 
     # 准备一条可编辑分块
     with SessionLocal() as session:
         from common.adapters import LocalFileStore
-        from weknora.services.chunk import ChunkService
-        from weknora.services.knowledge import KnowledgeService
-        from weknora.services.knowledge_base import KnowledgeBaseService
-        from weknora.services.retriever import HybridSearchService
+        from ragbase.services.chunk import ChunkService
+        from ragbase.services.knowledge import KnowledgeService
+        from ragbase.services.knowledge_base import KnowledgeBaseService
+        from ragbase.services.retriever import HybridSearchService
 
         kb = KnowledgeBaseService(session).CreateKnowledgeBase("kb-write")
         kn = KnowledgeService(session, LocalFileStore(tmp_path / "files")).CreateManualKnowledge(
@@ -214,9 +214,9 @@ def test_confirm_write_approve_and_reject(tmp_path: Path):
     reset_checkpoints_for_tests()
     with SessionLocal() as session:
         from common.adapters import LocalFileStore
-        from weknora.services.chunk import ChunkService
-        from weknora.services.knowledge import KnowledgeService
-        from weknora.services.retriever import HybridSearchService
+        from ragbase.services.chunk import ChunkService
+        from ragbase.services.knowledge import KnowledgeService
+        from ragbase.services.retriever import HybridSearchService
 
         chunks = ChunkService(session).ListKnowledgeChunks(knowledge_id)
         chunk_id = chunks[0].id
@@ -271,7 +271,7 @@ def test_confirm_write_approve_and_reject(tmp_path: Path):
 
 
 def test_web_search_and_fetch_mocked():
-    from weknora.agent.tools.web import reset_web_fetch_cache_for_tests
+    from ragbase.agent.tools.web import reset_web_fetch_cache_for_tests
 
     reset_web_fetch_cache_for_tests()
     reg = build_registry(["web_search", "web_fetch"])
@@ -283,15 +283,15 @@ def test_web_search_and_fetch_mocked():
     def fake_get(url, *, timeout=15.0):
         return 200, url, "<html><body><p>Hello Page</p></body></html>"
 
-    with patch("weknora.agent.tools.web.duckduckgo_search", side_effect=fake_search):
-        r = reg.execute(ctx, "web_search", {"query": "weknora"})
+    with patch("ragbase.agent.tools.web.duckduckgo_search", side_effect=fake_search):
+        r = reg.execute(ctx, "web_search", {"query": "ragbase"})
     assert r.success
     assert "url://1" in r.output
     rows = (r.data or {}).get("results") or []
     assert rows and rows[0].get("url") == "url://1"
     assert rows[0].get("source_url") == "https://example.com/a"
 
-    with patch("weknora.agent.tools.web._http_get", side_effect=fake_get) as mocked:
+    with patch("ragbase.agent.tools.web._http_get", side_effect=fake_get) as mocked:
         # 对照官方：搜到的 url://N 可被 web_fetch 还原成真实 URL
         by_handle = reg.execute(ctx, "web_fetch", {"items": [{"url": "url://1"}]})
         assert by_handle.success, by_handle.error
@@ -305,7 +305,7 @@ def test_web_search_and_fetch_mocked():
 
 def test_web_fetch_items_batch_offset_and_gates():
     """对照官方 WebFetch：items 批量、offset/limit、重复跳过、句柄拒绝。"""
-    from weknora.agent.tools.web import reset_web_fetch_cache_for_tests
+    from ragbase.agent.tools.web import reset_web_fetch_cache_for_tests
 
     reset_web_fetch_cache_for_tests()
     reg = build_registry(["web_fetch"])
@@ -315,7 +315,7 @@ def test_web_fetch_items_batch_offset_and_gates():
     def fake_get(url, *, timeout=15.0):
         return 200, url, f"<html><body>{long_body}</body></html>"
 
-    with patch("weknora.agent.tools.web._http_get", side_effect=fake_get):
+    with patch("ragbase.agent.tools.web._http_get", side_effect=fake_get):
         empty = reg.execute(ctx, "web_fetch", {"items": []})
         assert not empty.success
         assert "1 to 8" in (empty.error or empty.output)
@@ -364,7 +364,7 @@ def test_web_fetch_items_batch_offset_and_gates():
 
 
 def test_wiki_write_search_read_roundtrip(tmp_path: Path):
-    SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'wiki.db').as_posix()}")
+    SessionLocal = make_ragbase_session_factory(f"sqlite:///{(tmp_path / 'wiki.db').as_posix()}")
     reg = build_registry(
         [
             "wiki_write_page",
@@ -391,13 +391,13 @@ def test_wiki_write_search_read_roundtrip(tmp_path: Path):
 
 
 def test_graph_seed_and_query(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("WEKNORA_GRAPH_BACKEND", "memory")
-    from weknora.graph.client import reset_memory_repository
-    from weknora.graph.repository import reset_graph_repository, set_graph_repository
+    monkeypatch.setenv("RAGBASE_GRAPH_BACKEND", "memory")
+    from ragbase.graph.client import reset_memory_repository
+    from ragbase.graph.repository import reset_graph_repository, set_graph_repository
 
     reset_graph_repository()
     set_graph_repository(reset_memory_repository())
-    SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'graph.db').as_posix()}")
+    SessionLocal = make_ragbase_session_factory(f"sqlite:///{(tmp_path / 'graph.db').as_posix()}")
     reg = build_registry(["query_knowledge_graph"])
     with SessionLocal() as session:
         a = seed_entity(session, name="Alice", entity_type="person", knowledge_base_id="kb-g")
@@ -422,12 +422,12 @@ def test_graph_seed_and_query(tmp_path: Path, monkeypatch):
 
 
 def test_data_schema_and_select_csv(tmp_path: Path):
-    SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'data.db').as_posix()}")
+    SessionLocal = make_ragbase_session_factory(f"sqlite:///{(tmp_path / 'data.db').as_posix()}")
     csv_bytes = b"name,score\nAda,10\nBob,20\n"
     with SessionLocal() as session:
         from common.adapters import LocalFileStore
-        from weknora.services.knowledge import KnowledgeService
-        from weknora.services.knowledge_base import KnowledgeBaseService
+        from ragbase.services.knowledge import KnowledgeService
+        from ragbase.services.knowledge_base import KnowledgeBaseService
 
         store = LocalFileStore(tmp_path / "files")
         kb = KnowledgeBaseService(session).CreateKnowledgeBase("kb-data")
@@ -505,7 +505,7 @@ def test_spawn_wait_collaboration_status():
     assert waited.success, waited.error
     assert '"updated":true' in (waited.output or "")
     # wait 不投递正文；Poll 才推进 Seen
-    from weknora.agent.tools.collab_tools import _binding
+    from ragbase.agent.tools.collab_tools import _binding
 
     b = _binding(ctx)
     assert b.Seen == 0
@@ -526,8 +526,8 @@ def test_spawn_wait_collaboration_status():
 def test_child_send_message_reaches_parent_before_completion():
     """对照官方 TestChildSendMessageReachesParentBeforeCompletion。"""
     reset_collaboration_for_tests()
-    from weknora.agent.collaboration import Binding, get_collaboration_runtime
-    from weknora.agent.tools.collab_tools import _binding
+    from ragbase.agent.collaboration import Binding, get_collaboration_runtime
+    from ragbase.agent.tools.collab_tools import _binding
 
     reg = build_registry(["spawn_agent", "send_message", "wait_agent", "interrupt_agent"])
     parent_ctx = ToolContext(session_id="mail-parent", access_level="auto_write")
@@ -580,7 +580,7 @@ def test_child_send_message_reaches_parent_before_completion():
 def test_wait_only_returns_notification_and_poll_delivers_body():
     """对照官方 TestWaitOnlyReturnsNotificationAndRuntimeStillDeliversBody。"""
     reset_collaboration_for_tests()
-    from weknora.agent.tools.collab_tools import _binding
+    from ragbase.agent.tools.collab_tools import _binding
 
     reg = build_registry(["spawn_agent", "wait_agent", "interrupt_agent"])
     ctx = ToolContext(session_id="wait-flags", access_level="auto_write")
@@ -661,7 +661,7 @@ def test_system_capabilities_websearch_on(tmp_path: Path):
 
 def test_continue_stream_resume_pending_gates(tmp_path: Path):
     """对照官方 ContinueStreamWaitsForApprovedSegment：未就绪 409 / 有标记放行。"""
-    from weknora.agent.stream_queue import get_resume_hub, reset_resume_hub_for_tests
+    from ragbase.agent.stream_queue import get_resume_hub, reset_resume_hub_for_tests
 
     c = _app(tmp_path)
     reset_resume_hub_for_tests()

@@ -5,14 +5,14 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from weknora.chat_pipeline.into_chat import get_enriched_passage_for_chat
-from weknora.chat_pipeline.merge import resolve_parent_chunks
-from weknora.services.util import new_id
-from weknora.store.db import WekChunk, WekKnowledge, WekKnowledgeBase, make_weknora_session_factory
+from ragbase.chat_pipeline.into_chat import get_enriched_passage_for_chat
+from ragbase.chat_pipeline.merge import resolve_parent_chunks
+from ragbase.services.util import new_id
+from ragbase.store.db import RagbaseChunk, RagbaseKnowledge, RagbaseKnowledgeBase, make_ragbase_session_factory
 
 
 def test_resolve_image_grandchild_expands_parent_text(tmp_path: Path):
-    SessionLocal = make_weknora_session_factory(
+    SessionLocal = make_ragbase_session_factory(
         f"sqlite:///{(tmp_path / 'img.db').as_posix()}"
     )
     with SessionLocal() as session:
@@ -21,9 +21,9 @@ def test_resolve_image_grandchild_expands_parent_text(tmp_path: Path):
         parent_text_id = new_id()
         text_id = new_id()
         image_id = new_id()
-        session.add(WekKnowledgeBase(id=kb_id, name="kb", type="document", tenant_id=1))
+        session.add(RagbaseKnowledgeBase(id=kb_id, name="kb", type="document", tenant_id=1))
         session.add(
-            WekKnowledge(
+            RagbaseKnowledge(
                 id=kid,
                 knowledge_base_id=kb_id,
                 title="doc",
@@ -34,7 +34,7 @@ def test_resolve_image_grandchild_expands_parent_text(tmp_path: Path):
             )
         )
         session.add(
-            WekChunk(
+            RagbaseChunk(
                 id=parent_text_id,
                 knowledge_id=kid,
                 knowledge_base_id=kb_id,
@@ -45,7 +45,7 @@ def test_resolve_image_grandchild_expands_parent_text(tmp_path: Path):
             )
         )
         session.add(
-            WekChunk(
+            RagbaseChunk(
                 id=text_id,
                 knowledge_id=kid,
                 knowledge_base_id=kb_id,
@@ -57,7 +57,7 @@ def test_resolve_image_grandchild_expands_parent_text(tmp_path: Path):
             )
         )
         session.add(
-            WekChunk(
+            RagbaseChunk(
                 id=image_id,
                 knowledge_id=kid,
                 knowledge_base_id=kb_id,
@@ -111,7 +111,7 @@ def test_resolve_image_grandchild_expands_parent_text(tmp_path: Path):
 
 
 def test_resolve_text_child_scopes_image_info(tmp_path: Path):
-    SessionLocal = make_weknora_session_factory(
+    SessionLocal = make_ragbase_session_factory(
         f"sqlite:///{(tmp_path / 'img2.db').as_posix()}"
     )
     with SessionLocal() as session:
@@ -120,9 +120,9 @@ def test_resolve_text_child_scopes_image_info(tmp_path: Path):
         parent_id = new_id()
         text_id = new_id()
         img_child = new_id()
-        session.add(WekKnowledgeBase(id=kb_id, name="kb", type="document", tenant_id=1))
+        session.add(RagbaseKnowledgeBase(id=kb_id, name="kb", type="document", tenant_id=1))
         session.add(
-            WekKnowledge(
+            RagbaseKnowledge(
                 id=kid,
                 knowledge_base_id=kb_id,
                 title="doc",
@@ -133,7 +133,7 @@ def test_resolve_text_child_scopes_image_info(tmp_path: Path):
             )
         )
         session.add(
-            WekChunk(
+            RagbaseChunk(
                 id=parent_id,
                 knowledge_id=kid,
                 knowledge_base_id=kb_id,
@@ -144,7 +144,7 @@ def test_resolve_text_child_scopes_image_info(tmp_path: Path):
             )
         )
         session.add(
-            WekChunk(
+            RagbaseChunk(
                 id=text_id,
                 knowledge_id=kid,
                 knowledge_base_id=kb_id,
@@ -156,7 +156,7 @@ def test_resolve_text_child_scopes_image_info(tmp_path: Path):
             )
         )
         session.add(
-            WekChunk(
+            RagbaseChunk(
                 id=img_child,
                 knowledge_id=kid,
                 knowledge_base_id=kb_id,

@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from weknora.agent.events import EventBus
-from weknora.chat_pipeline.into_chat import PluginIntoChatMessage, prepare_chat_messages
-from weknora.chat_pipeline.memory_recall import PluginMemoryRecall, emit_memory_recalled
-from weknora.chat_pipeline.types import ChatManage, EventType
+from ragbase.agent.events import EventBus
+from ragbase.chat_pipeline.into_chat import PluginIntoChatMessage, prepare_chat_messages
+from ragbase.chat_pipeline.memory_recall import PluginMemoryRecall, emit_memory_recalled
+from ragbase.chat_pipeline.types import ChatManage, EventType
 
 
 class _StubMemory:
@@ -129,7 +129,7 @@ def test_memory_prompt_injected_into_system_via_session(monkeypatch):
                 "items": [{"id": "m1", "kind": "preference", "content": "用户喜欢简洁回答"}],
             }
 
-    monkeypatch.setattr("weknora.services.memory.MemoryService", _Mem)
+    monkeypatch.setattr("ragbase.services.memory.MemoryService", _Mem)
     bus = EventBus()
     chat.event_bus = bus
     PluginMemoryRecall().on_event("memory_recall", chat, lambda: None, session=_Sess())

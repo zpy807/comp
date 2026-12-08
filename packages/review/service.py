@@ -254,14 +254,14 @@ class ReviewService:
         batch = self.session.get(AuditBatch, batch_id)
         if batch is None:
             raise ValueError("batch not found")
-        # 红档未处理不得定稿
-        open_red = (
+        # 与联审定稿一致：凡待人审条目未处理不得定稿（风险等级可能全是黄档）
+        pending = (
             self.session.query(Finding)
-            .filter_by(batch_id=batch_id, severity="red", human_status="pending")
+            .filter_by(batch_id=batch_id, human_status="pending")
             .count()
         )
-        if open_red > 0:
-            raise ValueError(f"仍有 {open_red} 条红档待人审，不能定稿")
+        if pending > 0:
+            raise ValueError(f"仍有 {pending} 条问题未人审（采纳/不采纳），不能定稿")
         batch.status = "finalized"
         self.session.add(
             AuditEvent(

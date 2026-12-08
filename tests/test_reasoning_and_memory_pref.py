@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-from weknora.agent.types import CustomAgentConfig
-from weknora.chat_pipeline.memory_recall import PluginMemoryRecall
-from weknora.chat_pipeline.types import ChatManage, SummaryConfig
-from weknora.services.session_qa_helpers import (
+from ragbase.agent.types import CustomAgentConfig
+from ragbase.chat_pipeline.memory_recall import PluginMemoryRecall
+from ragbase.chat_pipeline.types import ChatManage, SummaryConfig
+from ragbase.services.session_qa_helpers import (
     apply_agent_overrides_to_chat_manage,
     apply_request_reasoning_effort,
     parse_reasoning_effort,
 )
-from weknora.types.memory import (
+from ragbase.types.memory import (
     apply_agent_memory_preference,
     clear_memory_disabled,
     memory_allowed_for_agent,

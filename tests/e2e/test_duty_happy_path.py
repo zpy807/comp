@@ -82,6 +82,7 @@ def test_duty_happy_path_create_org_upload_review_finalize_report(client):
             "check_type": "overlap",
             "scope_level": "*",
             "enabled": True,
+            "owner_dept_id": a["id"],
             "definition": {},
         },
         headers=headers,
@@ -150,14 +151,15 @@ def test_duty_happy_path_create_org_upload_review_finalize_report(client):
         session.commit()
         mid_a, mid_b = ma.id, mb.id
 
-    # 未选节点上传应失败
-    bad = client.post(
+    # 未选手动归属时，按文件名自动建/归部门，仍应入库
+    auto = client.post(
         "/api/materials",
         data={"scene_code": "e2e-army"},
         files={"file": ("x.csv", b"a,b\n1,2\n", "text/csv")},
         headers=headers,
     )
-    assert bad.status_code == 400
+    assert auto.status_code == 200, auto.text
+    assert auto.json().get("org_node_id")
 
     created = client.post(
         "/api/reviews",
@@ -283,6 +285,7 @@ def test_duty_happy_path_suggest_flywheel_topics(client):
             "matters": ["不该上线的事项"],
             "source_refs": [{"ref": "kb:reject"}],
             "scope_level": "*",
+            "owner_dept_id": a["id"],
         },
         headers=headers,
     )
@@ -303,6 +306,7 @@ def test_duty_happy_path_suggest_flywheel_topics(client):
             "matters": ["营区消防设施维护与演练组织"],
             "source_refs": [{"ref": "kb:fire", "excerpt": "应组织消防演练"}],
             "scope_level": "*",
+            "owner_dept_id": a["id"],
         },
         headers=headers,
     )

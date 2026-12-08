@@ -14,20 +14,20 @@ sys.path.insert(0, str(ROOT / "packages"))
 from common.adapters import LocalFileStore
 from sqlalchemy.orm import Session
 
-from weknora.docparser.engines import list_all_engines
-from weknora.docparser.router import parse_with_engines
-from weknora.docparser.tenant_config import set_parser_engine_config
-from weknora.docreader.parser import Parser
-from weknora.docreader.utils.ssrf import is_ssrf_safe_url
-from weknora.services.knowledge import KnowledgeService
-from weknora.services.knowledge_base import KnowledgeBaseService
-from weknora.store.db import make_weknora_session_factory
+from ragbase.docparser.engines import list_all_engines
+from ragbase.docparser.router import parse_with_engines
+from ragbase.docparser.tenant_config import set_parser_engine_config
+from ragbase.docreader.parser import Parser
+from ragbase.docreader.utils.ssrf import is_ssrf_safe_url
+from ragbase.services.knowledge import KnowledgeService
+from ragbase.services.knowledge_base import KnowledgeBaseService
+from ragbase.store.db import make_ragbase_session_factory
 
 FIXTURES = ROOT / "tests" / "fixtures" / "docreader"
 
 
 def _session(tmp_path: Path) -> Session:
-    return make_weknora_session_factory(f"sqlite:///{tmp_path / 'feat.db'}")()
+    return make_ragbase_session_factory(f"sqlite:///{tmp_path / 'feat.db'}")()
 
 
 def _parser() -> Parser:
@@ -281,7 +281,7 @@ def test_ssrf_policy():
 
 
 def test_tenant_config_affects_engine_list():
-    from weknora.docparser.tenant_config import get_parser_engine_config
+    from ragbase.docparser.tenant_config import get_parser_engine_config
 
     set_parser_engine_config({"mineru_endpoint": "http://127.0.0.1:9", "mineru_cloud_api_key": "k"})
     try:
@@ -318,12 +318,12 @@ def test_ingest_end_to_end_with_image_config(tmp_path: Path):
     out = kn_svc.ProcessKnowledge(kn.id)
     session.commit()
     assert out.parse_status == "completed"
-    from weknora.store.db import WekChunk
+    from ragbase.store.db import RagbaseChunk
 
     chunks = (
-        session.query(WekChunk)
+        session.query(RagbaseChunk)
         .filter_by(knowledge_id=kn.id)
-        .filter(WekChunk.deleted_at.is_(None))
+        .filter(RagbaseChunk.deleted_at.is_(None))
         .all()
     )
     assert chunks
@@ -331,7 +331,7 @@ def test_ingest_end_to_end_with_image_config(tmp_path: Path):
 
 
 def test_max_file_size_enforced(tmp_path: Path, monkeypatch):
-    from weknora.docreader import config as cfgmod
+    from ragbase.docreader import config as cfgmod
     from dataclasses import replace
 
     # 上游字段名带 mb，实际值为字节

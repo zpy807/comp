@@ -6,18 +6,18 @@ from urllib.parse import parse_qs, urlparse
 
 
 def test_sign_file_url_roundtrip(monkeypatch):
-    from weknora.utils.presign import SignFileURL, VerifyFileURLSig
+    from ragbase.utils.presign import SignFileURL, VerifyFileURLSig
 
     monkeypatch.setenv("SYSTEM_SIGNING_KEY", "")
-    monkeypatch.setenv("SYSTEM_AES_KEY", "weknora-test-aes-key-32bytes!!!")
+    monkeypatch.setenv("SYSTEM_AES_KEY", "ragbase-test-aes-key-32bytes!!!")
 
     signed = SignFileURL(
-        "https://weknora.example.com",
+        "https://ragbase.example.com",
         "local://1/abc/img.png",
         1,
         ttl_sec=3600,
     )
-    assert "https://weknora.example.com/api/v1/files/presigned" in signed
+    assert "https://ragbase.example.com/api/v1/files/presigned" in signed
     q = parse_qs(urlparse(signed).query)
     assert q["file_path"][0] == "local://1/abc/img.png"
     assert q["tenant_id"][0] == "1"
@@ -31,7 +31,7 @@ def test_sign_file_url_roundtrip(monkeypatch):
 
 
 def test_sign_file_url_no_key(monkeypatch):
-    from weknora.utils.presign import SignFileURL
+    from ragbase.utils.presign import SignFileURL
 
     monkeypatch.setenv("SYSTEM_SIGNING_KEY", "")
     monkeypatch.setenv("SYSTEM_AES_KEY", "")
@@ -43,11 +43,11 @@ def test_sign_file_url_no_key(monkeypatch):
 
 
 def test_verify_expired_and_tampered(monkeypatch):
-    from weknora.utils.presign import SystemHMACKey, VerifyFileURLSig, _sign_payload
+    from ragbase.utils.presign import SystemHMACKey, VerifyFileURLSig, _sign_payload
     import time
 
     monkeypatch.setenv("SYSTEM_SIGNING_KEY", "")
-    monkeypatch.setenv("SYSTEM_AES_KEY", "weknora-test-aes-key-32bytes!!!")
+    monkeypatch.setenv("SYSTEM_AES_KEY", "ragbase-test-aes-key-32bytes!!!")
     key = SystemHMACKey()
     assert key is not None
 
@@ -63,7 +63,7 @@ def test_verify_expired_and_tampered(monkeypatch):
 
 
 def test_parse_tenant_id_from_storage_path():
-    from weknora.utils.presign import ParseTenantIDFromStoragePath
+    from ragbase.utils.presign import ParseTenantIDFromStoragePath
 
     assert ParseTenantIDFromStoragePath("local://7/abc/img.png") == 7
     assert ParseTenantIDFromStoragePath(

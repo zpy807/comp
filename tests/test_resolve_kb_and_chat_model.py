@@ -4,15 +4,15 @@ from __future__ import annotations
 
 import pytest
 
-from weknora.agent.types import CustomAgentConfig
-from weknora.services.session_qa_helpers import (
+from ragbase.agent.types import CustomAgentConfig
+from ragbase.services.session_qa_helpers import (
     BUILTIN_WIKI_FIXER_ID,
     resolve_chat_model_id,
     resolve_knowledge_bases,
     resolve_knowledge_bases_from_agent,
     uses_workspace_model_fallback,
 )
-from weknora.types.caller_context import (
+from ragbase.types.caller_context import (
     TenantAPIKeyScope,
     clear_access_context,
     with_tenant_api_key_scope,
@@ -115,7 +115,7 @@ def test_api_key_scope_intersects_implicit_kbs():
         kb_ids, _ = resolve_knowledge_bases(agent=agent)
         assert kb_ids == ["kb-a"]
     finally:
-        from weknora.types.caller_context import reset_tenant_api_key_scope
+        from ragbase.types.caller_context import reset_tenant_api_key_scope
 
         reset_tenant_api_key_scope(token)
 
@@ -128,16 +128,16 @@ def test_api_key_rejects_knowledge_ids():
         with pytest.raises(PermissionError):
             resolve_knowledge_bases(knowledge_ids=["doc-1"])
     finally:
-        from weknora.types.caller_context import reset_tenant_api_key_scope
+        from ragbase.types.caller_context import reset_tenant_api_key_scope
 
         reset_tenant_api_key_scope(token)
 
 
 def test_chat_model_priority_override_then_agent(tmp_path):
-    from weknora.services.model import ModelService
-    from weknora.store.db import make_weknora_session_factory
+    from ragbase.services.model import ModelService
+    from ragbase.store.db import make_ragbase_session_factory
 
-    factory = make_weknora_session_factory(f"sqlite:///{tmp_path / 'm.db'}")
+    factory = make_ragbase_session_factory(f"sqlite:///{tmp_path / 'm.db'}")
     session = factory()
     ModelService(session).EnsureSeedBuiltins(1)
     session.commit()
@@ -179,12 +179,12 @@ def test_builtin_allows_workspace_fallback():
 
 
 def test_resolve_knowledge_qa_rerank_keeps_override(tmp_path):
-    from weknora.retrieve.types import RetrievalConfig
-    from weknora.services.model import ModelService
-    from weknora.services.session_qa_helpers import resolve_knowledge_qa_rerank_model
-    from weknora.store.db import make_weknora_session_factory
+    from ragbase.retrieve.types import RetrievalConfig
+    from ragbase.services.model import ModelService
+    from ragbase.services.session_qa_helpers import resolve_knowledge_qa_rerank_model
+    from ragbase.store.db import make_ragbase_session_factory
 
-    factory = make_weknora_session_factory(f"sqlite:///{tmp_path / 'rr.db'}")
+    factory = make_ragbase_session_factory(f"sqlite:///{tmp_path / 'rr.db'}")
     session = factory()
     ModelService(session).EnsureSeedBuiltins(1)
     session.commit()

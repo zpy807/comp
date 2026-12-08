@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-"""解析器注册表：能力形态对齐 WeKnora docreader/parser/registry.py。
+"""解析器注册表：能力形态对齐 Ragbase docreader/parser/registry.py。
 
-参考本地源码：D:\\project\\WeKnora\\docreader\\parser\\
+参考本地源码：D:\\project\\Ragbase\\docreader\\parser\\
 自行实现，不整文件拷贝。
 """
 
@@ -14,7 +14,7 @@ from typing import Callable
 
 @dataclass
 class ParsedDocument:
-    """对齐 WeKnora Document：正文 + 可选图片引用。"""
+    """对齐 Ragbase Document：正文 + 可选图片引用。"""
 
     content: str
     images: dict[str, str] = field(default_factory=dict)
@@ -80,7 +80,7 @@ class PdfParser(BaseParser):
 
 
 class PptxParser(BaseParser):
-    """PPTX：对齐 WeKnora 对 ppt/pptx 的支持面（其默认走 markitdown；此处用 python-pptx）。"""
+    """PPTX：对齐 Ragbase 对 ppt/pptx 的支持面（其默认走 markitdown；此处用 python-pptx）。"""
 
     def parse_into_text(self, content: bytes) -> ParsedDocument:
         try:
@@ -101,7 +101,7 @@ class PptxParser(BaseParser):
         return ParsedDocument(content="\n\n".join(parts))
 
 
-# WeKnora: 某类型在 builtin 不支持时的默认引擎
+# Ragbase: 某类型在 builtin 不支持时的默认引擎
 _DEFAULT_ENGINE_BY_TYPE = {
     "ppt": "office",
     "pptx": "office",

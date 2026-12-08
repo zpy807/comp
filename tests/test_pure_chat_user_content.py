@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from weknora.chat_pipeline.into_chat import PluginIntoChatMessage, _append_multimodal_and_attachments
-from weknora.chat_pipeline.runner import assemble_pipeline, build_pure_chat_user_content
-from weknora.chat_pipeline.types import ChatManage, EventType, SummaryConfig
-from weknora.types.message_attachment import (
+from ragbase.chat_pipeline.into_chat import PluginIntoChatMessage, _append_multimodal_and_attachments
+from ragbase.chat_pipeline.runner import assemble_pipeline, build_pure_chat_user_content
+from ragbase.chat_pipeline.types import ChatManage, EventType, SummaryConfig
+from ragbase.types.message_attachment import (
     MessageAttachment,
     build_attachments_prompt,
 )
-from weknora.types.search_scope import SearchTarget, SEARCH_TARGET_KB
+from ragbase.types.search_scope import SearchTarget, SEARCH_TARGET_KB
 
 
 def test_build_attachments_prompt_escapes_boundaries():

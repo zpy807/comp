@@ -10,37 +10,37 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from common.models import _utcnow
-from weknora.api.observability_routes import mount_observability_routes
-from weknora.api.soft_compat_routes import mount_soft_compat
-from weknora.logger.llm_logger import (
+from ragbase.api.observability_routes import mount_observability_routes
+from ragbase.api.soft_compat_routes import mount_soft_compat
+from ragbase.logger.llm_logger import (
     LLMCallRecord,
     LLMDebugLog,
     RecordSection,
     configure_llm_debug_log,
     set_request_id,
 )
-from weknora.middleware.auth_public_ratelimit import (
+from ragbase.middleware.auth_public_ratelimit import (
     PublicAuthRateLimitMiddleware,
     reset_public_auth_limiter_for_tests,
 )
-from weknora.middleware.request_logger import RequestIDMiddleware
-from weknora.runtime.server import MarkServerStarted, ServerUptime
-from weknora.services.audit_log import AuditLogService
-from weknora.services.audit_log_retention import resolve_retention_days
-from weknora.services.kb_activity import KBActivityService
-from weknora.services.model_usage import ModelUsageService
-from weknora.services.runtime_queue import RuntimeQueueService
-from weknora.store.db import WekKnowledgeBase, make_weknora_session_factory
-from weknora.tracing.langfuse import Init as InitLangfuse
-from weknora.tracing.langfuse.config import load_config_from_env
-from weknora.tracing.langfuse.manager import GetManager
-from weknora.tracing.langfuse.middleware import should_trace
-from weknora.types.audit_log import AUDIT_ACTION_KB_CREATED, AUDIT_ACTION_SYSTEM_SETTING_CHANGED
-from weknora.types.task_queues import known_queue_names
+from ragbase.middleware.request_logger import RequestIDMiddleware
+from ragbase.runtime.server import MarkServerStarted, ServerUptime
+from ragbase.services.audit_log import AuditLogService
+from ragbase.services.audit_log_retention import resolve_retention_days
+from ragbase.services.kb_activity import KBActivityService
+from ragbase.services.model_usage import ModelUsageService
+from ragbase.services.runtime_queue import RuntimeQueueService
+from ragbase.store.db import RagbaseKnowledgeBase, make_ragbase_session_factory
+from ragbase.tracing.langfuse import Init as InitLangfuse
+from ragbase.tracing.langfuse.config import load_config_from_env
+from ragbase.tracing.langfuse.manager import GetManager
+from ragbase.tracing.langfuse.middleware import should_trace
+from ragbase.types.audit_log import AUDIT_ACTION_KB_CREATED, AUDIT_ACTION_SYSTEM_SETTING_CHANGED
+from ragbase.types.task_queues import known_queue_names
 
 
 def _app(tmp_path: Path) -> tuple[TestClient, object]:
-    SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'obs.db').as_posix()}")
+    SessionLocal = make_ragbase_session_factory(f"sqlite:///{(tmp_path / 'obs.db').as_posix()}")
     MarkServerStarted()
     app = FastAPI()
     app.add_middleware(PublicAuthRateLimitMiddleware)
@@ -192,7 +192,7 @@ def test_runtime_queues_enqueue_list_mutate_purge(tmp_path: Path):
 def test_model_usage_by_reference(tmp_path: Path):
     _, SessionLocal = _app(tmp_path)
     with SessionLocal() as session:
-        kb = WekKnowledgeBase(
+        kb = RagbaseKnowledgeBase(
             id="kb-mu-1",
             name="mu",
             tenant_id=1,
@@ -237,12 +237,12 @@ def test_llm_debug_log_writes_file(tmp_path: Path, monkeypatch):
     files = list(dbg.glob("*.log"))
     assert files
     text = files[0].read_text(encoding="utf-8")
-    assert "Chat" in text
+    assert "和大模型的一次对话" in text
     assert "hello" in text
 
 
 def test_llm_exchange_prints_by_default(capsys, monkeypatch):
-    from weknora.logger.llm_logger import log_llm_exchange
+    from ragbase.logger.llm_logger import log_llm_exchange
 
     monkeypatch.delenv("LLM_DEBUG_LOG", raising=False)
     monkeypatch.setenv("LLM_LOG_PRINT", "1")
@@ -257,17 +257,17 @@ def test_llm_exchange_prints_by_default(capsys, monkeypatch):
         purpose="unit_test",
     )
     err = capsys.readouterr().err
-    assert "DutyChat" in err
+    assert "和大模型的一次对话" in err
     assert "ping-input" in err
     assert "pong-output" in err
 
 
 def test_audit_retention_days_env(monkeypatch):
-    monkeypatch.delenv("WEKNORA_AUDIT_RETENTION_DAYS", raising=False)
+    monkeypatch.delenv("RAGBASE_AUDIT_RETENTION_DAYS", raising=False)
     assert resolve_retention_days() == 90
-    monkeypatch.setenv("WEKNORA_AUDIT_RETENTION_DAYS", "0")
+    monkeypatch.setenv("RAGBASE_AUDIT_RETENTION_DAYS", "0")
     assert resolve_retention_days() == 0
-    monkeypatch.setenv("WEKNORA_AUDIT_RETENTION_DAYS", "30")
+    monkeypatch.setenv("RAGBASE_AUDIT_RETENTION_DAYS", "30")
     assert resolve_retention_days() == 30
 
 
@@ -277,9 +277,9 @@ def test_audit_purge_older_than(tmp_path: Path):
         svc = AuditLogService(session)
         row = svc.Log(tenant_id=1, actor_user_id="u", action="kb.created")
         # 把创建时间拨到很早
-        from weknora.store.db import WekAuditLog
+        from ragbase.store.db import RagbaseAuditLog
 
-        db_row = session.get(WekAuditLog, row["id"])
+        db_row = session.get(RagbaseAuditLog, row["id"])
         db_row.created_at = _utcnow() - timedelta(days=120)
         session.commit()
         n = svc.PurgeOlderThanDays(90)
@@ -300,16 +300,16 @@ def test_public_auth_rate_limit(tmp_path: Path):
 
 
 def test_document_progress_and_spans_tree(tmp_path: Path):
-    from weknora.services.document_progress import DocumentProgressService
-    from weknora.services.knowledge import KnowledgeService
-    from weknora.services.util import new_id
-    from weknora.store.db import WekKnowledge, WekKnowledgeBase, WekKnowledgeSpan
+    from ragbase.services.document_progress import DocumentProgressService
+    from ragbase.services.knowledge import KnowledgeService
+    from ragbase.services.util import new_id
+    from ragbase.store.db import RagbaseKnowledge, RagbaseKnowledgeBase, RagbaseKnowledgeSpan
 
     client, SessionLocal = _app(tmp_path)
     with SessionLocal() as session:
-        kb = WekKnowledgeBase(id=new_id(), name="kb-doc", tenant_id=1)
+        kb = RagbaseKnowledgeBase(id=new_id(), name="kb-doc", tenant_id=1)
         kid = new_id()
-        kn = WekKnowledge(
+        kn = RagbaseKnowledge(
             id=kid,
             tenant_id=1,
             knowledge_base_id=kb.id,
@@ -321,7 +321,7 @@ def test_document_progress_and_spans_tree(tmp_path: Path):
             [
                 kb,
                 kn,
-                WekKnowledgeSpan(
+                RagbaseKnowledgeSpan(
                     id=new_id(),
                     knowledge_id=kid,
                     knowledge_base_id=kb.id,

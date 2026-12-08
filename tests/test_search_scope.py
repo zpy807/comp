@@ -1,6 +1,6 @@
 """对照官方 SearchTargets / HasKnowledgeRetrievalScope。"""
 
-from weknora.types.search_scope import (
+from ragbase.types.search_scope import (
     SEARCH_TARGET_KB,
     SEARCH_TARGET_KNOWLEDGE,
     build_search_targets,

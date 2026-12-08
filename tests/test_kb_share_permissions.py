@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from weknora.access import (
+from ragbase.access import (
     HasKBGrant,
     KBAccess,
     NewKBPermissions,
@@ -10,17 +10,17 @@ from weknora.access import (
     WithSharedAgent,
     kb_read_permissions,
 )
-from weknora.services.kb_share import KBShareService, apply_tenant_role_cap
-from weknora.services.search_targets import build_search_targets_for_session
-from weknora.services.util import new_id
-from weknora.store.db import (
-    WekKnowledge,
-    WekKnowledgeBase,
-    WekOrganization,
-    WekOrgTenantMember,
-    make_weknora_session_factory,
+from ragbase.services.kb_share import KBShareService, apply_tenant_role_cap
+from ragbase.services.search_targets import build_search_targets_for_session
+from ragbase.services.util import new_id
+from ragbase.store.db import (
+    RagbaseKnowledge,
+    RagbaseKnowledgeBase,
+    RagbaseOrganization,
+    RagbaseOrgTenantMember,
+    make_ragbase_session_factory,
 )
-from weknora.types.caller_context import (
+from ragbase.types.caller_context import (
     Caller,
     TenantAPIKeyScope,
     caller_from_context,
@@ -29,9 +29,9 @@ from weknora.types.caller_context import (
     with_execution_tenant,
     with_tenant_api_key_scope,
 )
-from weknora.types.org_roles import ORG_ROLE_ADMIN, ORG_ROLE_EDITOR, ORG_ROLE_VIEWER
-from weknora.types.search_scope import build_search_targets
-from weknora.types.tenant_roles import (
+from ragbase.types.org_roles import ORG_ROLE_ADMIN, ORG_ROLE_EDITOR, ORG_ROLE_VIEWER
+from ragbase.types.search_scope import build_search_targets
+from ragbase.types.tenant_roles import (
     TENANT_ROLE_ADMIN,
     TENANT_ROLE_CONTRIBUTOR,
     TENANT_ROLE_VIEWER,
@@ -132,24 +132,24 @@ def test_build_search_targets_skips_unauthorized_shared_kb():
 
 
 def test_check_tenant_kb_permission_3d_cap_db():
-    factory = make_weknora_session_factory("sqlite:///:memory:")
+    factory = make_ragbase_session_factory("sqlite:///:memory:")
     session = factory()
     org_id = new_id()
     session.add(
-        WekOrganization(id=org_id, name="org", owner_id="u", owner_tenant_id=2)
+        RagbaseOrganization(id=org_id, name="org", owner_id="u", owner_tenant_id=2)
     )
     session.add(
-        WekOrgTenantMember(
+        RagbaseOrgTenantMember(
             id=new_id(), organization_id=org_id, tenant_id=2, role=ORG_ROLE_ADMIN
         )
     )
     session.add(
-        WekOrgTenantMember(
+        RagbaseOrgTenantMember(
             id=new_id(), organization_id=org_id, tenant_id=1, role=ORG_ROLE_EDITOR
         )
     )
     session.add(
-        WekKnowledgeBase(id="kb-shared", name="shared", tenant_id=2, type="document")
+        RagbaseKnowledgeBase(id="kb-shared", name="shared", tenant_id=2, type="document")
     )
     session.commit()
 
@@ -173,29 +173,29 @@ def test_check_tenant_kb_permission_3d_cap_db():
 
 
 def test_build_search_targets_for_session_with_db_share():
-    factory = make_weknora_session_factory("sqlite:///:memory:")
+    factory = make_ragbase_session_factory("sqlite:///:memory:")
     session = factory()
     org_id = new_id()
-    session.add(WekOrganization(id=org_id, name="org", owner_id="u", owner_tenant_id=2))
+    session.add(RagbaseOrganization(id=org_id, name="org", owner_id="u", owner_tenant_id=2))
     session.add(
-        WekOrgTenantMember(
+        RagbaseOrgTenantMember(
             id=new_id(), organization_id=org_id, tenant_id=2, role=ORG_ROLE_ADMIN
         )
     )
     session.add(
-        WekOrgTenantMember(
+        RagbaseOrgTenantMember(
             id=new_id(), organization_id=org_id, tenant_id=1, role=ORG_ROLE_VIEWER
         )
     )
-    session.add(WekKnowledgeBase(id="own", name="own", tenant_id=1, type="document"))
+    session.add(RagbaseKnowledgeBase(id="own", name="own", tenant_id=1, type="document"))
     session.add(
-        WekKnowledgeBase(id="shared", name="shared", tenant_id=2, type="document")
+        RagbaseKnowledgeBase(id="shared", name="shared", tenant_id=2, type="document")
     )
     session.add(
-        WekKnowledgeBase(id="secret", name="secret", tenant_id=2, type="document")
+        RagbaseKnowledgeBase(id="secret", name="secret", tenant_id=2, type="document")
     )
     session.add(
-        WekKnowledge(
+        RagbaseKnowledge(
             id="k-shared",
             tenant_id=2,
             knowledge_base_id="shared",

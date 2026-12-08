@@ -8,14 +8,14 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from weknora.api.automation_routes import mount_automation_routes
-from weknora.automation.instruction import RenderInstruction, RunQuery, RunVars
-from weknora.automation.trigger import InvalidTrigger, parse_trigger
-from weknora.store.db import make_weknora_session_factory
+from ragbase.api.automation_routes import mount_automation_routes
+from ragbase.automation.instruction import RenderInstruction, RunQuery, RunVars
+from ragbase.automation.trigger import InvalidTrigger, parse_trigger
+from ragbase.store.db import make_ragbase_session_factory
 
 
 def _app(tmp_path: Path) -> TestClient:
-    SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'auto.db').as_posix()}")
+    SessionLocal = make_ragbase_session_factory(f"sqlite:///{(tmp_path / 'auto.db').as_posix()}")
     app = FastAPI()
     mount_automation_routes(app, SessionLocal, start_scheduler=False)
     return TestClient(app)
@@ -195,12 +195,12 @@ def test_scheduler_tick_claims_due(tmp_path: Path):
     ).json()["data"]
 
     # 用 update 改成 cron 并拨 next（通过服务层 tick 路径）
-    from weknora.services.automation import AutomationService
-    from weknora.store.db import WekAutomation, make_weknora_session_factory
+    from ragbase.services.automation import AutomationService
+    from ragbase.store.db import RagbaseAutomation, make_ragbase_session_factory
 
-    SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'auto.db').as_posix()}")
+    SessionLocal = make_ragbase_session_factory(f"sqlite:///{(tmp_path / 'auto.db').as_posix()}")
     with SessionLocal() as session:
-        row = session.get(WekAutomation, auto["id"])
+        row = session.get(RagbaseAutomation, auto["id"])
         row.trigger_config = {"type": "cron", "expr": "0 9 * * *", "timezone": "UTC"}
         row.next_run_at = datetime.utcnow() - timedelta(minutes=1)
         row.enabled = True
@@ -213,9 +213,9 @@ def test_scheduler_tick_claims_due(tmp_path: Path):
 
 
 def test_automation_session_blocks_steer_and_tools(tmp_path: Path):
-    from weknora.agent.tools.registry import ToolContext, build_registry
-    from weknora.services.session_steer import SessionSteerService
-    from weknora.store.db import make_weknora_session_factory
+    from ragbase.agent.tools.registry import ToolContext, build_registry
+    from ragbase.services.session_steer import SessionSteerService
+    from ragbase.store.db import make_ragbase_session_factory
 
     c = _app(tmp_path)
     auto = c.post("/api/v1/automations", json=_create_payload()).json()["data"]
@@ -224,7 +224,7 @@ def test_automation_session_blocks_steer_and_tools(tmp_path: Path):
     by_sess = c.get(f"/api/v1/automations/by-session/{run['session_id']}").json()["data"]
     assert by_sess["id"] == auto["id"]
 
-    SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'auto.db').as_posix()}")
+    SessionLocal = make_ragbase_session_factory(f"sqlite:///{(tmp_path / 'auto.db').as_posix()}")
     with SessionLocal() as session:
         try:
             SessionSteerService(session).Enqueue(run["session_id"], query="手动插一句")
@@ -242,18 +242,18 @@ def test_automation_session_blocks_steer_and_tools(tmp_path: Path):
 
 def test_three_failures_auto_pause(tmp_path: Path):
     """连续失败暂停：通过取消制造失败较难，这里直接改服务计数路径用失败 run。"""
-    from weknora.services.automation import AutomationService
-    from weknora.store.db import WekAutomationRun, make_weknora_session_factory
-    from weknora.types.automation import RUN_FAILED
+    from ragbase.services.automation import AutomationService
+    from ragbase.store.db import RagbaseAutomationRun, make_ragbase_session_factory
+    from ragbase.types.automation import RUN_FAILED
 
     c = _app(tmp_path)
     auto = c.post("/api/v1/automations", json=_create_payload(notify_on_success=False)).json()["data"]
 
-    SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'auto.db').as_posix()}")
+    SessionLocal = make_ragbase_session_factory(f"sqlite:///{(tmp_path / 'auto.db').as_posix()}")
     with SessionLocal() as session:
         svc = AutomationService(session)
         for i in range(3):
-            run = WekAutomationRun(
+            run = RagbaseAutomationRun(
                 id=f"fail-{i}",
                 automation_id=auto["id"],
                 tenant_id=1,

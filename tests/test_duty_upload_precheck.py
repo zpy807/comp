@@ -72,15 +72,15 @@ def test_upload_api_rejects_missing_org_node(tmp_path, monkeypatch):
         json={"code": "up1", "name": "上传场景", "framework_mounted": False},
         headers={"Authorization": "Bearer admin"},
     )
-    # 无 org_node_id
+    # 未传 org_node_id 时按文件名/场景自动归属，不应再 400
     r = client.post(
         "/api/materials",
         data={"scene_code": "up1"},
         files={"file": ("a.csv", b"x,y\n1,2\n", "text/csv")},
         headers={"Authorization": "Bearer admin"},
     )
-    assert r.status_code == 400
-    assert "org_node_id" in r.text
+    assert r.status_code == 200, r.text
+    assert r.json().get("org_node_id")
 
 
 def test_material_precheck_failed_without_items(session_factory, tmp_path):

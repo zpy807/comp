@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from weknora.searchutil.imageinfo import (
+from ragbase.searchutil.imageinfo import (
     clear_image_info_text_matching_body,
     enrich_content_with_image_info_for_chat,
     filter_image_info_by_content_urls,

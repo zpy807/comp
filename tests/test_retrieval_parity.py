@@ -9,17 +9,17 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from common.models import _utcnow
-from weknora.retrieve.fusion import fuse_or_deduplicate, fuse_with_rrf, rescale_unbounded_scores
-from weknora.retrieve.registry import reset_default_registry
-from weknora.retrieve.tenant_config import reset_retrieval_config
-from weknora.retrieve.types import IndexWithScore, RetrievalConfig
-from weknora.services.knowledge import KnowledgeService
-from weknora.services.knowledge_base import KnowledgeBaseService
-from weknora.services.quota import reset_tenant_quota
-from weknora.services.retriever import HybridSearchService
-from weknora.services.util import bag_embedding, new_id
-from weknora.store.db import WekChunk, WekKnowledge, make_weknora_session_factory
-from weknora.types.models import MatchType, SearchParams
+from ragbase.retrieve.fusion import fuse_or_deduplicate, fuse_with_rrf, rescale_unbounded_scores
+from ragbase.retrieve.registry import reset_default_registry
+from ragbase.retrieve.tenant_config import reset_retrieval_config
+from ragbase.retrieve.types import IndexWithScore, RetrievalConfig
+from ragbase.services.knowledge import KnowledgeService
+from ragbase.services.knowledge_base import KnowledgeBaseService
+from ragbase.services.quota import reset_tenant_quota
+from ragbase.services.retriever import HybridSearchService
+from ragbase.services.util import bag_embedding, new_id
+from ragbase.store.db import RagbaseChunk, RagbaseKnowledge, make_ragbase_session_factory
+from ragbase.types.models import MatchType, SearchParams
 
 
 @pytest.fixture(autouse=True)
@@ -89,7 +89,7 @@ def test_rescale_leaves_unit_interval():
 def test_hybrid_search_e2e_after_process(tmp_path: Path):
     from common.adapters import LocalFileStore
 
-    SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'r.db').as_posix()}")
+    SessionLocal = make_ragbase_session_factory(f"sqlite:///{(tmp_path / 'r.db').as_posix()}")
     with SessionLocal() as session:
         kb = KnowledgeBaseService(session).CreateKnowledgeBase("kb")
         kn = KnowledgeService(session, LocalFileStore(tmp_path / "f"))
@@ -109,7 +109,7 @@ def test_hybrid_search_e2e_after_process(tmp_path: Path):
 def test_indexing_strategy_disables_keyword(tmp_path: Path):
     from common.adapters import LocalFileStore
 
-    SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'r2.db').as_posix()}")
+    SessionLocal = make_ragbase_session_factory(f"sqlite:///{(tmp_path / 'r2.db').as_posix()}")
     with SessionLocal() as session:
         kb_svc = KnowledgeBaseService(session)
         kb = kb_svc.CreateKnowledgeBase("kb")
@@ -130,7 +130,7 @@ def test_indexing_strategy_disables_keyword(tmp_path: Path):
 
 
 def test_image_vector_disabled_drops_image_chunks(tmp_path: Path):
-    SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'r3.db').as_posix()}")
+    SessionLocal = make_ragbase_session_factory(f"sqlite:///{(tmp_path / 'r3.db').as_posix()}")
     with SessionLocal() as session:
         kb = KnowledgeBaseService(session).CreateKnowledgeBase(
             "kb",
@@ -144,7 +144,7 @@ def test_image_vector_disabled_drops_image_chunks(tmp_path: Path):
         img_id = new_id()
         text = "visible text chunk about drills"
         session.add(
-            WekKnowledge(
+            RagbaseKnowledge(
                 id=kid,
                 knowledge_base_id=kb.id,
                 title="d",
@@ -154,7 +154,7 @@ def test_image_vector_disabled_drops_image_chunks(tmp_path: Path):
             )
         )
         session.add(
-            WekChunk(
+            RagbaseChunk(
                 id=text_id,
                 knowledge_id=kid,
                 knowledge_base_id=kb.id,
@@ -167,7 +167,7 @@ def test_image_vector_disabled_drops_image_chunks(tmp_path: Path):
             )
         )
         session.add(
-            WekChunk(
+            RagbaseChunk(
                 id=img_id,
                 knowledge_id=kid,
                 knowledge_base_id=kb.id,
@@ -190,13 +190,13 @@ def test_image_vector_disabled_drops_image_chunks(tmp_path: Path):
 
 
 def test_vector_store_crud_and_kb_binding(tmp_path: Path):
-    from weknora.api.soft_compat_routes import mount_soft_compat
-    from weknora.api.v1_routes import mount_weknora_v1
-    from weknora.retrieve.registry import get_default_registry
+    from ragbase.api.soft_compat_routes import mount_soft_compat
+    from ragbase.api.v1_routes import mount_ragbase_v1
+    from ragbase.retrieve.registry import get_default_registry
 
-    SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'vs.db').as_posix()}")
+    SessionLocal = make_ragbase_session_factory(f"sqlite:///{(tmp_path / 'vs.db').as_posix()}")
     app = FastAPI()
-    mount_weknora_v1(app, SessionLocal, tmp_path)
+    mount_ragbase_v1(app, SessionLocal, tmp_path)
     mount_soft_compat(app)
     c = TestClient(app)
 
@@ -252,12 +252,12 @@ def test_vector_store_crud_and_kb_binding(tmp_path: Path):
     assert deleted.status_code == 200
 
 
-def test_http_hybrid_search_mount_weknora_v1(tmp_path: Path):
-    from weknora.api.v1_routes import mount_weknora_v1
+def test_http_hybrid_search_mount_ragbase_v1(tmp_path: Path):
+    from ragbase.api.v1_routes import mount_ragbase_v1
 
-    SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'http.db').as_posix()}")
+    SessionLocal = make_ragbase_session_factory(f"sqlite:///{(tmp_path / 'http.db').as_posix()}")
     app = FastAPI()
-    mount_weknora_v1(app, SessionLocal, tmp_path)
+    mount_ragbase_v1(app, SessionLocal, tmp_path)
     c = TestClient(app)
     kb = c.post("/api/v1/knowledge-bases", json={"name": "KB1", "type": "document"})
     kb_id = kb.json()["data"]["id"]
@@ -275,12 +275,12 @@ def test_http_hybrid_search_mount_weknora_v1(tmp_path: Path):
 
 def test_store_rehydrate_after_registry_reset(tmp_path: Path):
     """库里有向量存储、进程注册表清空后，绑定 KB 检索应能按需重建。"""
-    from weknora.api.v1_routes import mount_weknora_v1
-    from weknora.retrieve.registry import get_default_registry, reset_default_registry
+    from ragbase.api.v1_routes import mount_ragbase_v1
+    from ragbase.retrieve.registry import get_default_registry, reset_default_registry
 
-    SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'reh.db').as_posix()}")
+    SessionLocal = make_ragbase_session_factory(f"sqlite:///{(tmp_path / 'reh.db').as_posix()}")
     app = FastAPI()
-    mount_weknora_v1(app, SessionLocal, tmp_path)
+    mount_ragbase_v1(app, SessionLocal, tmp_path)
     c = TestClient(app)
     created = c.post(
         "/api/v1/vector-stores",
@@ -316,13 +316,13 @@ def test_store_rehydrate_after_registry_reset(tmp_path: Path):
 
 
 def test_faq_kb_skips_keyword_path(tmp_path: Path):
-    SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'faq.db').as_posix()}")
+    SessionLocal = make_ragbase_session_factory(f"sqlite:///{(tmp_path / 'faq.db').as_posix()}")
     with SessionLocal() as session:
         kb = KnowledgeBaseService(session).CreateKnowledgeBase("faq-kb", kb_type="faq")
         kid = new_id()
         text = "常见问题：军事训练如何安排"
         session.add(
-            WekKnowledge(
+            RagbaseKnowledge(
                 id=kid,
                 knowledge_base_id=kb.id,
                 title="faq1",
@@ -333,7 +333,7 @@ def test_faq_kb_skips_keyword_path(tmp_path: Path):
             )
         )
         session.add(
-            WekChunk(
+            RagbaseChunk(
                 id=new_id(),
                 knowledge_id=kid,
                 knowledge_base_id=kb.id,
@@ -356,15 +356,15 @@ def test_faq_kb_skips_keyword_path(tmp_path: Path):
 
 def test_default_retrieve_driver_is_postgres(monkeypatch):
     monkeypatch.delenv("RETRIEVE_DRIVER", raising=False)
-    from weknora.retrieve.factory import parse_retrieve_drivers
+    from ragbase.retrieve.factory import parse_retrieve_drivers
 
     assert parse_retrieve_drivers() == ["postgres"]
 
 
 def test_registry_does_not_register_qdrant_stub_for_sqlite(monkeypatch):
     monkeypatch.setenv("RETRIEVE_DRIVER", "sqlite")
-    from weknora.retrieve.bootstrap import init_retrieve_engine_registry
-    from weknora.retrieve.registry import reset_default_registry
+    from ragbase.retrieve.bootstrap import init_retrieve_engine_registry
+    from ragbase.retrieve.registry import reset_default_registry
 
     reset_default_registry()
     # 无 session 时 sqlite 构造会失败并跳过；再显式用 memory 验证「不挂 qdrant stub」
@@ -376,11 +376,11 @@ def test_registry_does_not_register_qdrant_stub_for_sqlite(monkeypatch):
 
 
 def test_sqlite_adapter_batchsave_retrieve_roundtrip(tmp_path: Path):
-    from weknora.retrieve.engines.sqlite import SQLiteRetrieveEngine
-    from weknora.retrieve.types import RetrieveParams, RetrieverType
-    from weknora.services.util import bag_embedding
+    from ragbase.retrieve.engines.sqlite import SQLiteRetrieveEngine
+    from ragbase.retrieve.types import RetrieveParams, RetrieverType
+    from ragbase.services.util import bag_embedding
 
-    SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'lite.db').as_posix()}")
+    SessionLocal = make_ragbase_session_factory(f"sqlite:///{(tmp_path / 'lite.db').as_posix()}")
     with SessionLocal() as session:
         eng = SQLiteRetrieveEngine(session=session, sync_chunks=False)
         text = "年度军事训练计划"
@@ -416,10 +416,10 @@ def test_sqlite_adapter_batchsave_retrieve_roundtrip(tmp_path: Path):
 
 def test_elasticsearch_adapter_skips_without_sdk(monkeypatch):
     monkeypatch.setenv("ELASTICSEARCH_ADDR", "http://localhost:9200")
-    from weknora.retrieve.engines.base import ConfigError
+    from ragbase.retrieve.engines.base import ConfigError
 
     try:
-        from weknora.retrieve.engines.elasticsearch import ElasticsearchRetrieveEngine
+        from ragbase.retrieve.engines.elasticsearch import ElasticsearchRetrieveEngine
 
         try:
             ElasticsearchRetrieveEngine(version="v8")
@@ -434,12 +434,12 @@ def test_elasticsearch_adapter_skips_without_sdk(monkeypatch):
 
 
 def test_dimension_mismatch_raises(tmp_path: Path):
-    SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'dim.db').as_posix()}")
+    SessionLocal = make_ragbase_session_factory(f"sqlite:///{(tmp_path / 'dim.db').as_posix()}")
     with SessionLocal() as session:
         kb = KnowledgeBaseService(session).CreateKnowledgeBase("kb")
         kid = new_id()
         session.add(
-            WekKnowledge(
+            RagbaseKnowledge(
                 id=kid,
                 knowledge_base_id=kb.id,
                 title="d",
@@ -449,7 +449,7 @@ def test_dimension_mismatch_raises(tmp_path: Path):
             )
         )
         session.add(
-            WekChunk(
+            RagbaseChunk(
                 id=new_id(),
                 knowledge_id=kid,
                 knowledge_base_id=kb.id,

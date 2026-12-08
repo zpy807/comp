@@ -7,14 +7,14 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from weknora.api.chat_experience_routes import mount_chat_experience_routes
-from weknora.api.memory_routes import mount_memory_routes
-from weknora.api.page_flow_routes import mount_page_flow
-from weknora.store.db import make_weknora_session_factory
+from ragbase.api.chat_experience_routes import mount_chat_experience_routes
+from ragbase.api.memory_routes import mount_memory_routes
+from ragbase.api.page_flow_routes import mount_page_flow
+from ragbase.store.db import make_ragbase_session_factory
 
 
 def _app(tmp_path: Path) -> TestClient:
-    SessionLocal = make_weknora_session_factory(f"sqlite:///{(tmp_path / 'chat.db').as_posix()}")
+    SessionLocal = make_ragbase_session_factory(f"sqlite:///{(tmp_path / 'chat.db').as_posix()}")
     app = FastAPI()
     mount_page_flow(app, SessionLocal, tmp_path)
     mount_chat_experience_routes(app, SessionLocal, tmp_path)

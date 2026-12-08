@@ -1,0 +1,22 @@
+"""Langfuse 事件属性名常量（对齐 Go）。"""
+
+ATTR_OBS_TYPE = "langfuse.observation.type"
+ATTR_TRACE_NAME = "langfuse.trace.name"
+ATTR_USER_ID = "langfuse.user.id"
+ATTR_SESSION_ID = "langfuse.session.id"
+ATTR_ENVIRONMENT = "langfuse.environment"
+ATTR_RELEASE = "langfuse.release"
+ATTR_TRACE_INPUT = "langfuse.trace.input"
+ATTR_TRACE_OUTPUT = "langfuse.trace.output"
+ATTR_TRACE_METADATA = "langfuse.trace.metadata"
+ATTR_TRACE_TAGS = "langfuse.trace.tags"
+ATTR_GENERATION_MODEL = "langfuse.observation.model.name"
+ATTR_GENERATION_INPUT = "langfuse.observation.input"
+ATTR_GENERATION_OUTPUT = "langfuse.observation.output"
+
+OBS_TYPE_TRACE = "SPAN"
+OBS_TYPE_GENERATION = "GENERATION"
+OBS_TYPE_SPAN = "SPAN"
+
+LANGFUSE_SCOPE_NAME = "ragbase.langfuse"
+LANGFUSE_SCOPE_VERSION = "0.1.0"
